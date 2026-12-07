@@ -1,12 +1,12 @@
 import { Expose, Type } from 'class-transformer'
-import { IsInstance, IsOptional, IsRFC3339, ValidateNested } from 'class-validator'
+import { IsOptional, IsRFC3339, ValidateNested } from 'class-validator'
 import type { JsonObject, SingleOrArray } from '../../../../types'
 import { asArray, JsonTransformer, mapSingleOrArray } from '../../../../utils'
 import { IsInstanceOrArrayOfInstances, IsUri } from '../../../../utils/validators'
 import { CREDENTIALS_CONTEXT_V1_URL } from '../../constants'
 import { IsCredentialJsonLdContext, IsCredentialType } from '../../validators'
 import { W3cCredentialSchema } from './W3cCredentialSchema'
-import { W3cCredentialStatus } from './W3cCredentialStatus'
+import { W3cCredentialStatus, type W3cCredentialStatusOptions } from './W3cCredentialStatus'
 import type { W3cCredentialSubjectOptions } from './W3cCredentialSubject'
 import { IsW3cCredentialSubject, W3cCredentialSubject, W3cCredentialSubjectTransformer } from './W3cCredentialSubject'
 import type { W3cIssuerOptions } from './W3cIssuer'
@@ -20,7 +20,7 @@ export interface W3cCredentialOptions {
   issuanceDate: string
   expirationDate?: string
   credentialSubject: SingleOrArray<W3cCredentialSubjectOptions>
-  credentialStatus?: W3cCredentialStatus
+  credentialStatus?: SingleOrArray<W3cCredentialStatusOptions>
   credentialSchema?: SingleOrArray<W3cCredentialSchema>
 }
 
@@ -41,10 +41,9 @@ export class W3cCredential {
       )
 
       if (options.credentialStatus) {
-        this.credentialStatus =
-          options.credentialStatus instanceof W3cCredentialStatus
-            ? options.credentialStatus
-            : new W3cCredentialStatus(options.credentialStatus)
+        this.credentialStatus = mapSingleOrArray(options.credentialStatus, (status) =>
+          status instanceof W3cCredentialStatus ? status : new W3cCredentialStatus(status)
+        )
       }
 
       if (options.credentialSchema) {
@@ -90,8 +89,8 @@ export class W3cCredential {
   @IsOptional()
   @Type(() => W3cCredentialStatus)
   @ValidateNested({ each: true })
-  @IsInstance(W3cCredentialStatus)
-  public credentialStatus?: W3cCredentialStatus
+  @IsInstanceOrArrayOfInstances({ classType: W3cCredentialStatus })
+  public credentialStatus?: SingleOrArray<W3cCredentialStatus>
 
   public get issuerId(): string {
     return this.issuer instanceof W3cIssuer ? this.issuer.id : this.issuer

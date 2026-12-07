@@ -1,5 +1,6 @@
 import { JsonTransformer } from '../../../../../utils'
 import { W3cCredential } from '../W3cCredential'
+import { W3cCredentialStatus } from '../W3cCredentialStatus'
 
 const validCredential = {
   '@context': ['https://www.w3.org/2018/credentials/v1', 'https://www.w3.org/2018/credentials/examples/v1'],
@@ -215,5 +216,76 @@ describe('W3cCredential', () => {
 
     const transformedJson = JsonTransformer.toJSON(credential)
     expect(transformedJson).toEqual(validCredential)
+  })
+
+  describe('credentialStatus', () => {
+    const revocationEntry = {
+      id: 'https://example.com/credentials/status/3#94567',
+      type: 'BitstringStatusListEntry',
+      statusPurpose: 'revocation',
+      statusListIndex: '94567',
+      statusListCredential: 'https://example.com/credentials/status/3',
+    }
+    const messageEntry = {
+      id: 'https://example.com/credentials/status/4#12',
+      type: 'BitstringStatusListEntry',
+      statusPurpose: 'message',
+      statusListIndex: '12',
+      statusListCredential: 'https://example.com/credentials/status/4',
+      statusSize: 2,
+      statusMessage: [
+        { status: '0x0', message: 'pending_review' },
+        { status: '0x1', message: 'accepted' },
+        { status: '0x2', message: 'rejected' },
+        { status: '0x3', message: 'undefined' },
+      ],
+    }
+
+    test('keeps all properties of each entry, when parsed from JSON', () => {
+      const json = { ...validCredential, credentialStatus: [revocationEntry, messageEntry] }
+      const credential = JsonTransformer.fromJSON(json, W3cCredential)
+
+      expect(credential.credentialStatus).toEqual([expect.any(W3cCredentialStatus), expect.any(W3cCredentialStatus)])
+      expect(JsonTransformer.toJSON(credential)).toEqual(json)
+    })
+
+    test('keeps all properties of each entry, when created with the constructor', () => {
+      const credential = new W3cCredential({
+        type: ['VerifiableCredential'],
+        issuer: 'https://example.edu/issuers/14',
+        issuanceDate: '2010-01-01T19:23:24Z',
+        credentialSubject: { id: 'did:example:ebfeb1f712ebc6f1c276e12ec21' },
+        credentialStatus: revocationEntry,
+      })
+
+      expect(credential.credentialStatus).toBeInstanceOf(W3cCredentialStatus)
+      expect(JsonTransformer.toJSON(credential).credentialStatus).toEqual(revocationEntry)
+
+      const credentialWithEntries = new W3cCredential({
+        type: ['VerifiableCredential'],
+        issuer: 'https://example.edu/issuers/14',
+        issuanceDate: '2010-01-01T19:23:24Z',
+        credentialSubject: { id: 'did:example:ebfeb1f712ebc6f1c276e12ec21' },
+        credentialStatus: [revocationEntry, new W3cCredentialStatus(messageEntry)],
+      })
+
+      expect(JsonTransformer.toJSON(credentialWithEntries).credentialStatus).toEqual([revocationEntry, messageEntry])
+    })
+
+    test('throws an error when an entry has no id or type', () => {
+      expect(() =>
+        JsonTransformer.fromJSON(
+          { ...validCredential, credentialStatus: [revocationEntry, { ...messageEntry, type: undefined }] },
+          W3cCredential
+        )
+      ).toThrow(/credentialStatus\[1\]\.type/)
+
+      expect(() =>
+        JsonTransformer.fromJSON(
+          { ...validCredential, credentialStatus: { ...revocationEntry, id: undefined } },
+          W3cCredential
+        )
+      ).toThrow(/credentialStatus\.id/)
+    })
   })
 })

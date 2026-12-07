@@ -14,6 +14,7 @@ import { SCHEMA_ORG } from './schema_org'
 import { SECP256K1_V1 } from './secp256k1_v1'
 import { SECURITY_V1 } from './security_v1'
 import { SECURITY_V2 } from './security_v2'
+import { STATUS_V1 } from './status_v1'
 import { PRESENTATION_SUBMISSION } from './submission'
 import { VC_REVOCATION_LIST_2020 } from './vc_revocation_list_2020'
 import { X25519_V1 } from './X25519_v1'
@@ -29,6 +30,7 @@ export const DEFAULT_CONTEXTS = {
   'https://w3id.org/security/jwk/v1': JWK_V1,
   'https://www.w3.org/2018/credentials/v1': CREDENTIALS_V1,
   'https://www.w3.org/ns/credentials/v2': CREDENTIALS_V2,
+  'https://www.w3.org/ns/credentials/status/v1': STATUS_V1,
   'https://www.w3.org/ns/cid/v1': CID_V1,
   'https://w3id.org/did/v1': DID_V1,
   'https://www.w3.org/ns/did/v1': DID_V1,

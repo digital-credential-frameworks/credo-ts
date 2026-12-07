@@ -84,7 +84,10 @@ interface W3cVerifyCredentialOptionsBase {
   credential: unknown
 
   /**
-   * whether to verify the credentialStatus, if present.
+   * Whether to verify the credentialStatus, if present. A `BitstringStatusListEntry` is verified by fetching the status
+   * list credential it references. Other status types make the verification fail.
+   *
+   * @default true
    */
   verifyCredentialStatus?: boolean
 
@@ -181,7 +184,10 @@ interface W3cVerifyPresentationOptionsBase {
   domain?: string
 
   /**
-   * Whether to verify the credentialStatus, if present.
+   * Whether to verify the credentialStatus of the credentials, if present. A `BitstringStatusListEntry` is verified by
+   * fetching the status list credential it references. Other status types make the verification fail.
+   *
+   * @default true
    */
   verifyCredentialStatus?: boolean
 

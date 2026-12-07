@@ -14,6 +14,7 @@ import {
 import { defaultDocumentLoader } from '../../jsonld/documentLoader'
 import { JsonLdModuleConfig } from '../../jsonld/JsonLdModuleConfig'
 import { ClaimFormat } from '../../models'
+import { type W3cCredentialStatusVerifier, W3cCredentialStatusVerifierToken } from '../../W3cCredentialStatusVerifier'
 import type {
   W3cV2DiVerifyCredentialOptions,
   W3cV2DiVerifyPresentationOptions,
@@ -253,19 +254,26 @@ describe('W3cV2DataIntegrityCredentialService', () => {
   const testIssuerDid = 'did:key:z6MkhaXgBZDvotDkL5257faWxcERCqyLmqwK8PrMUA34yPv1'
   const testIssuerVerificationMethod = `${testIssuerDid}#z6MkhaXgBZDvotDkL5257faWxcERCqyLmqwK8PrMUA34yPv1`
 
-  function createIssuerResolvingAgentContext() {
+  function createIssuerResolvingAgentContext(credentialStatusVerifier?: W3cCredentialStatusVerifier) {
+    const didResolver = {
+      resolveDidDocument: vi.fn().mockResolvedValue({
+        id: testIssuerDid,
+        dereferenceKey: vi.fn().mockReturnValue({
+          id: testIssuerVerificationMethod,
+          controller: testIssuerDid,
+        }),
+      }),
+    }
+
     return {
       config: { validitySkewSeconds: 30 },
       dependencyManager: {
-        resolve: vi.fn().mockReturnValue({
-          resolveDidDocument: vi.fn().mockResolvedValue({
-            id: testIssuerDid,
-            dereferenceKey: vi.fn().mockReturnValue({
-              id: testIssuerVerificationMethod,
-              controller: testIssuerDid,
-            }),
-          }),
-        }),
+        isRegistered: vi.fn(
+          (token: unknown) => token === W3cCredentialStatusVerifierToken && credentialStatusVerifier !== undefined
+        ),
+        resolve: vi.fn((token: unknown) =>
+          token === W3cCredentialStatusVerifierToken ? credentialStatusVerifier : didResolver
+        ),
       },
     } as never
   }
@@ -358,7 +366,7 @@ describe('W3cV2DataIntegrityCredentialService', () => {
       expect(result.validations.credentialStatus?.isValid).toBe(true)
     })
 
-    test('marks DI credentialStatus as unsupported when status verification is enabled', async () => {
+    test('fails DI credentialStatus when status verification is enabled and no status verifier is registered', async () => {
       const proofService = {
         verifyProof: vi.fn().mockResolvedValue({
           verified: true,
@@ -396,8 +404,63 @@ describe('W3cV2DataIntegrityCredentialService', () => {
 
       expect(result.isValid).toBe(false)
       expect(result.validations.credentialStatus?.isValid).toBe(false)
-      expect(result.validations.credentialStatus?.error?.message).toContain('not supported')
-      expect(result.validations.credentialStatus?.error?.message).toContain('DI')
+      expect(result.validations.credentialStatus?.error?.message).toContain(
+        'no credential status verifier is registered'
+      )
+    })
+
+    test('verifies DI credentialStatus with the registered status verifier when status verification is enabled', async () => {
+      const proofService = {
+        verifyProof: vi.fn().mockResolvedValue({
+          verified: true,
+          verifiedDocument: {
+            id: 'urn:example:test',
+          },
+          mediaType: null,
+        }),
+        verifyProofSetAndChain: vi.fn(),
+        createProof: vi.fn(),
+      } as unknown as DataIntegrityProofService
+
+      const contextPolicyValidator = {
+        validate: vi.fn().mockResolvedValue({
+          validated: true,
+          validatedDocument: null,
+          warnings: [],
+          errors: [],
+        } satisfies W3cV2DataIntegrityContextValidationResult),
+      }
+
+      const credentialStatusVerifier = {
+        verifyCredentialStatus: vi.fn().mockResolvedValue({
+          isValid: false,
+          error: new CredoError('The credential is revoked'),
+        }),
+      }
+
+      const credentialStatus = {
+        type: 'BitstringStatusListEntry',
+        statusPurpose: 'revocation',
+        statusListIndex: '1',
+        statusListCredential: 'https://example.org/status/1',
+      }
+
+      const service = new W3cV2DataIntegrityCredentialService(proofService, contextPolicyValidator as never)
+
+      const result = await service.verifyCredential(createIssuerResolvingAgentContext(credentialStatusVerifier), {
+        verifyCredentialStatus: true,
+        credential: createCredentialWithIssuer({ credentialStatus }),
+      } as unknown as W3cV2DiVerifyCredentialOptions)
+
+      expect(credentialStatusVerifier.verifyCredentialStatus).toHaveBeenCalledTimes(1)
+      expect(credentialStatusVerifier.verifyCredentialStatus.mock.calls[0]?.[1]).toEqual({
+        credentialIssuerId: testIssuerDid,
+        credentialStatus,
+        trustedIssuers: undefined,
+      })
+      expect(result.isValid).toBe(false)
+      expect(result.validations.credentialStatus?.isValid).toBe(false)
+      expect(result.validations.credentialStatus?.error?.message).toBe('The credential is revoked')
     })
   })
 

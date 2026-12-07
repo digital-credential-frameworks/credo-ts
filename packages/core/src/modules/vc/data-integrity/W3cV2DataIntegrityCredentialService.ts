@@ -2,6 +2,7 @@ import type { AgentContext } from '../../../agent/context'
 import { TrustedIssuerContext } from '../../../agent/TrustedIssuerContext'
 import { CredoError } from '../../../error'
 import { injectable } from '../../../plugins'
+import type { SingleOrArray } from '../../../types'
 import { JsonTransformer, MessageValidator } from '../../../utils'
 import {
   createW3cDataIntegrityCredoError as createDataIntegrityCredoError,
@@ -17,11 +18,8 @@ import type { W3cV2VerifiablePresentation } from '../models/presentation/W3cV2Ve
 import type { W3cV2VerifyCredentialResult, W3cV2VerifyPresentationResult } from '../models/W3cV2VerifyResult'
 import type { SingleValidationResult } from '../models/W3cVerifyResult'
 import { type ResolvedSigner, validateSignerIsExpectedParty } from '../resolveSigner'
-import {
-  validateVc2ContextBaseline,
-  validateVc2CredentialStatus,
-  validateVc2CredentialValidityPeriod,
-} from '../validators'
+import { validateVc2ContextBaseline, validateVc2CredentialValidityPeriod } from '../validators'
+import { verifyW3cCredentialStatusIfValid, type W3cCredentialStatusEntry } from '../W3cCredentialStatusVerifier'
 import type {
   W3cV2DiSignCredentialOptions,
   W3cV2DiSignPresentationOptions,
@@ -112,12 +110,6 @@ export class W3cV2DataIntegrityCredentialService {
       now: options.now,
     })
 
-    const credentialStatus = validateVc2CredentialStatus({
-      credentialStatus: securedCredential.credentialStatus,
-      credentialFormat: 'DI',
-      verifyCredentialStatus: options.verifyCredentialStatus,
-    })
-
     const { validation: issuerIsSigner, signer: issuer } = await this.verifySignerIsExpectedParty(
       agentContext,
       securedCredential,
@@ -126,11 +118,10 @@ export class W3cV2DataIntegrityCredentialService {
       'issuer'
     )
 
-    const validations = {
+    const validations: W3cV2VerifyCredentialResult['validations'] = {
       dataModel: { isValid: true },
       validityPeriod,
       signature: { isValid: true },
-      credentialStatus,
       issuerIsSigner,
     }
 
@@ -149,8 +140,16 @@ export class W3cV2DataIntegrityCredentialService {
       }
     }
 
+    validations.credentialStatus = await verifyW3cCredentialStatusIfValid(agentContext, {
+      credentialIssuerId: options.credential.resolvedCredential.issuerId,
+      credentialStatus: securedCredential.credentialStatus as SingleOrArray<W3cCredentialStatusEntry> | undefined,
+      verifyCredentialStatus: options.verifyCredentialStatus,
+      trustedIssuers: options.trustedIssuers,
+      validations,
+    })
+
     return {
-      isValid: Object.values(validations).every((validation) => validation.isValid),
+      isValid: Object.values(validations).every((validation) => validation?.isValid === true),
       validations,
     }
   }

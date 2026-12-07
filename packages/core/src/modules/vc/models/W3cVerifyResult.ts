@@ -49,7 +49,8 @@ interface W3cCredentialValidations {
 
   /**
    * NOTE: this validation is currently only present for ldp_vc credentials.
-   * When this validation is present, ALL OTHER validations will be skipped.
+   * When this validation is present, all other validations are skipped, except
+   * `credentialStatus`, which is present when the credential status was verified.
    *
    * Whether the presentation is valid according to the [vc.js](https://github.com/digitalbazaar/vc)
    * library. As the library handles all validations, it is not possible to include the other
@@ -77,9 +78,10 @@ interface W3cPresentationValidations {
    *
    * For jwt_vp presentations each entry extends the credential verification result with an
    * additional `credentialSubjectAuthentication`. For ldp_vp presentations the credential
-   * signature/status/data-model validations are not broken out per credential (they are all
+   * signature/data-model validations are not broken out per credential (they are all
    * covered by the single `vcJs` result), so each entry only contains
-   * `credentialSubjectAuthentication` and its `isValid` reflects that check alone.
+   * `credentialSubjectAuthentication`, and `credentialStatus` when the credential status
+   * was verified, and its `isValid` reflects those checks alone.
    */
   credentials: W3cVerifyResult<
     W3cCredentialValidations & {

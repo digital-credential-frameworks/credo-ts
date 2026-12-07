@@ -1,4 +1,6 @@
 import { CredoError } from '../error'
+import { BitstringStatusListModule } from '../modules/bitstring-status-list/BitstringStatusListModule'
+import type { BitstringStatusListModuleConfigOptions } from '../modules/bitstring-status-list/BitstringStatusListModuleConfig'
 import { CacheModule, type CacheModuleOptions, SingleContextStorageLruCache } from '../modules/cache'
 import { DcqlModule } from '../modules/dcql/DcqlModule'
 import { DidsModule } from '../modules/dids'
@@ -149,6 +151,7 @@ function getDefaultAgentModules() {
     mdoc: () => new MdocModule(),
     kms: (options: KeyManagementModuleConfigOptions = {}) => new KeyManagementModule(options),
     tokenStatusList: (options?: TokenStatusListModuleConfigOptions) => new TokenStatusListModule(options),
+    bitstringStatusList: (options?: BitstringStatusListModuleConfigOptions) => new BitstringStatusListModule(options),
   } as const
 }
 

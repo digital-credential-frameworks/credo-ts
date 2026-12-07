@@ -12,7 +12,6 @@ import { CREDENTIALS_CREDENTIAL_SUBJECT_URL } from '../constants'
 import { JsonLdModuleConfig } from '../jsonld'
 import jsonld from '../jsonld/jsonld'
 import type { SingleValidationResult, W3cVerifyCredentialResult, W3cVerifyPresentationResult } from '../models'
-import type { W3cJsonCredential } from '../models/credential/W3cJsonCredential'
 import { assertControlledByDid } from '../resolveSigner'
 import { validateCredentialSubjectAuthentication, w3cDate } from '../util'
 import type {
@@ -21,6 +20,7 @@ import type {
   W3cJsonLdVerifyCredentialOptions,
   W3cJsonLdVerifyPresentationOptions,
 } from '../W3cCredentialServiceOptions'
+import { verifyW3cCredentialStatus } from '../W3cCredentialStatusVerifier'
 import vc from './adapters/vc-adapter'
 import { W3cJsonLdVerifiableCredential } from './models/W3cJsonLdVerifiableCredential'
 import { W3cJsonLdVerifiablePresentation } from './models/W3cJsonLdVerifiablePresentation'
@@ -113,15 +113,8 @@ export class W3cJsonLdCredentialService {
         suite: suites,
         documentLoader: this.jsonLdModuleConfig.documentLoader(agentContext),
         maxClockSkew: agentContext.config.validitySkewSeconds,
-        checkStatus: ({ credential }: { credential: W3cJsonCredential }) => {
-          // Only throw error if credentialStatus is present
-          if (verifyCredentialStatus && 'credentialStatus' in credential) {
-            throw new CredoError('Verifying credential status for JSON-LD credentials is currently not supported')
-          }
-          return {
-            verified: true,
-          }
-        },
+        // vc-js requires this for a credential with a credentialStatus. The status is verified below, once the proofs are
+        checkStatus: () => ({ verified: true }),
       }
 
       // this is a hack because vcjs throws if purpose is passed as undefined or null
@@ -131,26 +124,36 @@ export class W3cJsonLdCredentialService {
 
       const result = await vc.verifyCredential(verifyOptions)
 
-      const { verified: isValid, ...remainingResult } = result
+      const { verified, ...remainingResult } = result
 
-      if (!isValid) {
+      if (!verified) {
         agentContext.config.logger.debug(`Credential verification failed: ${result.error?.message}`, {
           stack: result.error?.stack,
         })
       }
 
+      const credentialStatus =
+        verified && verifyCredentialStatus && options.credential.credentialStatus
+          ? await verifyW3cCredentialStatus(agentContext, {
+              credentialIssuerId: options.credential.issuerId,
+              credentialStatus: options.credential.credentialStatus,
+              trustedIssuers: options.trustedIssuers,
+            })
+          : undefined
+
       // We map the result to our own result type to make it easier to work with
       // however, for now we just add a single vcJs validation result as we don't
       // have access to the internal validation results of vc-js
       return {
-        isValid,
+        isValid: verified && (credentialStatus?.isValid ?? true),
         validations: {
           vcJs: {
-            isValid,
+            isValid: verified,
             ...remainingResult,
           },
+          ...(credentialStatus ? { credentialStatus } : {}),
         },
-        error: result.error,
+        error: result.error ?? credentialStatus?.error,
       }
     } catch (error) {
       return {
@@ -209,6 +212,8 @@ export class W3cJsonLdCredentialService {
     try {
       this.assertNoAnonCredsW3cCredentialProof(options.presentation.proof)
 
+      const verifyCredentialStatus = options.verifyCredentialStatus ?? true
+
       // create keyPair
       const WalletKeyPair = createKmsKeyPairClass(agentContext)
 
@@ -253,6 +258,8 @@ export class W3cJsonLdCredentialService {
         domain: options.domain,
         documentLoader: this.jsonLdModuleConfig.documentLoader(agentContext),
         maxClockSkew: agentContext.config.validitySkewSeconds,
+        // vc-js requires this for a credential with a credentialStatus. The status is verified below, once the proofs are
+        checkStatus: () => ({ verified: true }),
       }
 
       // this is a hack because vcjs throws if purpose is passed as undefined or null
@@ -291,29 +298,42 @@ export class W3cJsonLdCredentialService {
       ])
 
       // Surfaced per credential under `credentials[]` to mirror the jwt_vp result shape. The
-      // library-level signature/status validations remain lumped in `vcJs`, so each entry here
-      // only carries the credentialSubjectAuthentication check.
-      const credentialValidations = credentialsSubjectIds.map((credentialSubjectIds) => {
-        // A credential without subject identifiers is treated as a bearer credential,
-        // so there is no subject to authenticate.
-        const isAuthenticated =
-          credentialSubjectIds.length === 0 ||
-          holders.some((holder) => validateCredentialSubjectAuthentication(credentialSubjectIds, holder).isValid)
+      // library-level signature validations remain lumped in `vcJs`, so each entry here only
+      // carries the credentialSubjectAuthentication check, and the credentialStatus check when
+      // it was performed.
+      const credentialValidations = await Promise.all(
+        credentialsSubjectIds.map(async (credentialSubjectIds, index) => {
+          // A credential without subject identifiers is treated as a bearer credential,
+          // so there is no subject to authenticate.
+          const isAuthenticated =
+            credentialSubjectIds.length === 0 ||
+            holders.some((holder) => validateCredentialSubjectAuthentication(credentialSubjectIds, holder).isValid)
 
-        const credentialSubjectAuthentication: SingleValidationResult = isAuthenticated
-          ? { isValid: true }
-          : {
-              isValid: false,
-              error: new CredoError(
-                'Presentation does not authenticate the credentialSubject of one or more included credentials'
-              ),
-            }
+          const credentialSubjectAuthentication: SingleValidationResult = isAuthenticated
+            ? { isValid: true }
+            : {
+                isValid: false,
+                error: new CredoError(
+                  'Presentation does not authenticate the credentialSubject of one or more included credentials'
+                ),
+              }
 
-        return {
-          isValid: credentialSubjectAuthentication.isValid,
-          validations: { credentialSubjectAuthentication },
-        }
-      })
+          const credential = credentials[index]
+          const credentialStatus =
+            isValid && isAuthenticated && verifyCredentialStatus && credential.credentialStatus
+              ? await verifyW3cCredentialStatus(agentContext, {
+                  credentialIssuerId: credential.issuerId,
+                  credentialStatus: credential.credentialStatus,
+                  trustedIssuers: options.trustedIssuers,
+                })
+              : undefined
+
+          return {
+            isValid: credentialSubjectAuthentication.isValid && (credentialStatus?.isValid ?? true),
+            validations: { credentialSubjectAuthentication, ...(credentialStatus ? { credentialStatus } : {}) },
+          }
+        })
+      )
 
       // We map the result to our own result type to make it easier to work with. The library
       // validations are lumped into a single vcJs result as we don't have access to the internal
@@ -328,10 +348,7 @@ export class W3cJsonLdCredentialService {
           },
           credentials: credentialValidations,
         },
-        error:
-          result.error ??
-          credentialValidations.find((credential) => !credential.isValid)?.validations.credentialSubjectAuthentication
-            .error,
+        error: result.error ?? this.getFirstCredentialValidationError(credentialValidations),
       }
     } catch (error) {
       return {
@@ -339,6 +356,15 @@ export class W3cJsonLdCredentialService {
         validations: {},
         error,
       }
+    }
+  }
+
+  private getFirstCredentialValidationError(
+    credentialValidations: Array<{ validations: Record<string, SingleValidationResult | undefined> }>
+  ) {
+    for (const { validations } of credentialValidations) {
+      const failedValidation = Object.values(validations).find((validation) => validation && !validation.isValid)
+      if (failedValidation) return failedValidation.error
     }
   }
 

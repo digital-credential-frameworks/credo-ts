@@ -19,6 +19,7 @@ import type {
   W3cJwtVerifyCredentialOptions,
   W3cJwtVerifyPresentationOptions,
 } from '../W3cCredentialServiceOptions'
+import { verifyW3cCredentialStatusIfValid } from '../W3cCredentialStatusVerifier'
 import { getJwtPayloadFromCredential } from './credentialTransformer'
 import { getJwtPayloadFromPresentation } from './presentationTransformer'
 import { W3cJwtVerifiableCredential } from './W3cJwtVerifiableCredential'
@@ -183,16 +184,14 @@ export class W3cJwtCredentialService {
         ? validateSignerIsExpectedParty(issuer, credential.issuerId, 'issuer')
         : { isValid: false, error: new CredoError('Credential is not signed by the issuer of the credential') }
 
-      // Validate credentialStatus
-      if (verifyCredentialStatus && !credential.credentialStatus) {
-        validationResults.validations.credentialStatus = {
-          isValid: true,
-        }
-      } else if (verifyCredentialStatus && credential.credentialStatus) {
-        validationResults.validations.credentialStatus = {
-          isValid: false,
-          error: new CredoError('Verifying credential status is not supported for JWT VCs'),
-        }
+      if (verifyCredentialStatus) {
+        validationResults.validations.credentialStatus = await verifyW3cCredentialStatusIfValid(agentContext, {
+          credentialIssuerId: credential.issuerId,
+          credentialStatus: credential.credentialStatus,
+          verifyCredentialStatus,
+          trustedIssuers: options.trustedIssuers,
+          validations: validationResults.validations,
+        })
       }
 
       validationResults.isValid = Object.values(validationResults.validations).every((v) => v.isValid)
