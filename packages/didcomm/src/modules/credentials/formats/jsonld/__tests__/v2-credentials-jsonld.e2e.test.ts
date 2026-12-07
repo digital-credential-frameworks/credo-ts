@@ -2,7 +2,12 @@ import { transformPrivateKeyToPrivateJwk } from '../../../../../../../askar/src'
 import { TypedArrayEncoder } from '../../../../../../../core/src/utils'
 import { JsonTransformer } from '../../../../../../../core/src/utils/JsonTransformer'
 import type { EventReplaySubject, JsonLdTestsAgent } from '../../../../../../../core/tests'
-import { setupJsonLdTests, testLogger, waitForCredentialRecordSubject } from '../../../../../../../core/tests'
+import {
+  getDefaultDidCommVersionForTests,
+  setupJsonLdTests,
+  testLogger,
+  waitForCredentialRecordSubject,
+} from '../../../../../../../core/tests'
 import { DidCommCredentialState } from '../../../models'
 import { DidCommCredentialExchangeRecord } from '../../../repository/DidCommCredentialExchangeRecord'
 
@@ -117,6 +122,8 @@ describe('V2 JSON-LD credentials - Ed25519', () => {
       state: DidCommCredentialState.OfferReceived,
     })
 
+    // Over DIDComm v2 the thread's messages carry the out-of-band invitation id as pthid, and a received message has the envelope's created_time
+    const isDidCommV2 = getDefaultDidCommVersionForTests() === 'v2'
     const offerMessage = await aliceAgent.didcomm.credentials.findOfferMessage(aliceCredentialRecord.id)
     expect(JsonTransformer.toJSON(offerMessage)).toMatchObject({
       '@type': 'https://didcomm.org/issue-credential/2.0/offer-credential',
@@ -139,14 +146,14 @@ describe('V2 JSON-LD credentials - Ed25519', () => {
       ],
       '~thread': {
         thid: expect.any(String),
-        pthid: undefined,
+        pthid: isDidCommV2 ? expect.any(String) : undefined,
         sender_order: undefined,
         received_orders: undefined,
       },
       '~service': undefined,
       '~attach': undefined,
       '~please_ack': undefined,
-      '~timing': undefined,
+      '~timing': isDidCommV2 ? { out_time: expect.any(Date) } : undefined,
       '~transport': undefined,
       '~l10n': undefined,
       credential_preview: expect.any(Object),
@@ -224,7 +231,7 @@ describe('V2 JSON-LD credentials - Ed25519', () => {
       ],
       '~thread': {
         thid: expect.any(String),
-        pthid: undefined,
+        pthid: isDidCommV2 ? expect.any(String) : undefined,
         sender_order: undefined,
         received_orders: undefined,
       },
