@@ -1,5 +1,18 @@
 # @credo-ts/askar-to-drizzle-storage-migration
 
+## 0.7.6
+
+### Patch Changes
+
+- 2aaf03c: Added support for `@openwallet-foundation/askar-shared` 0.7. Older versions stay supported. The new versions are ESM only, and `@openwallet-foundation/askar-nodejs` 0.7 requires Node.js 22.12 or newer.
+- Updated dependencies [2aaf03c]
+- Updated dependencies [231037f]
+- Updated dependencies [9863c11]
+  - @credo-ts/askar@0.7.6
+  - @credo-ts/drizzle-storage@0.7.6
+  - @credo-ts/core@0.7.6
+  - @credo-ts/tenants@0.7.6
+
 ## 0.7.5
 
 ### Patch Changes
