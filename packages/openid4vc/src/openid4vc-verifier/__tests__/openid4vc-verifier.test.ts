@@ -84,6 +84,71 @@ describe('OpenId4VcVerifier', () => {
       expect(verificationSession.expiresAt).toEqual(utils.addSecondsToDate(verificationSession.createdAt, 60 * 60))
     })
 
+    it('creates the authorization request uri with a custom scheme as base uri', async () => {
+      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+      const { authorizationRequest } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+        requestSigner: {
+          method: 'did',
+          didUrl: verifier.kid,
+        },
+        verifierId: openIdVerifier.verifierId,
+        dcql: {
+          query: openBadgeDcqlQuery,
+        },
+        baseUri: 'haip-vp://',
+      })
+
+      expect(
+        authorizationRequest.startsWith(
+          `haip-vp://?client_id=${encodeURIComponent(`decentralized_identifier:${verifier.did}`)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
+            openIdVerifier.verifierId
+          }%2Fauthorization-requests%2F`
+        )
+      ).toBe(true)
+    })
+
+    it('creates an unsigned authorization request uri with an https url as base uri', async () => {
+      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+      const { authorizationRequest, verificationSession } =
+        await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+          requestSigner: {
+            method: 'none',
+          },
+          verifierId: openIdVerifier.verifierId,
+          dcql: {
+            query: openBadgeDcqlQuery,
+          },
+          baseUri: 'https://wallet.example.com/authorize',
+        })
+
+      const authorizationRequestUrl = new URL(authorizationRequest)
+      expect(`${authorizationRequestUrl.origin}${authorizationRequestUrl.pathname}`).toEqual(
+        'https://wallet.example.com/authorize'
+      )
+      expect(authorizationRequestUrl.searchParams.get('client_id')).toEqual(
+        `redirect_uri:http://redirect-uri/${openIdVerifier.verifierId}/authorize?session=${verificationSession.authorizationRequestId}`
+      )
+      expect(authorizationRequestUrl.searchParams.get('dcql_query')).toEqual(JSON.stringify(openBadgeDcqlQuery))
+    })
+
+    it('throws when a base uri is provided for a digital credentials api request', async () => {
+      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+      await expect(
+        verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+          requestSigner: {
+            method: 'none',
+          },
+          verifierId: openIdVerifier.verifierId,
+          dcql: {
+            query: openBadgeDcqlQuery,
+          },
+          responseMode: 'dc_api',
+          baseUri: 'haip-vp://',
+        })
+      ).rejects.toThrow("'baseUri' cannot be used with response mode 'dc_api' and 'dc_api.jwt'.")
+    })
+
     it('throws when creating a draft 21 request with the x509_hash client id prefix', async () => {
       const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
       const certificate = await verifier.agent.x509.createCertificate({

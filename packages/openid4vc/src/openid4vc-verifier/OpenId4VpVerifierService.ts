@@ -192,6 +192,10 @@ export class OpenId4VpVerifierService {
       )
     }
 
+    if (isDcApiRequest && options.baseUri) {
+      throw new CredoError("'baseUri' cannot be used with response mode 'dc_api' and 'dc_api.jwt'.")
+    }
+
     if (typeof options.expirationInSeconds !== 'undefined' && options.expirationInSeconds <= 0) {
       throw new CredoError('Authorization request expiration must be a positive integer if provided.')
     }
@@ -347,6 +351,7 @@ export class OpenId4VpVerifierService {
 
     const openid4vpVerifier = this.getOpenid4vpVerifier(agentContext)
     const authorizationRequest = await openid4vpVerifier.createOpenId4vpAuthorizationRequest({
+      scheme: options.baseUri,
       jar: jwtIssuer
         ? {
             jwtSigner: jwtIssuer,
