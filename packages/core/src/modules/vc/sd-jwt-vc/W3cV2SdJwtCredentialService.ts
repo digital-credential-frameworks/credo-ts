@@ -38,11 +38,8 @@ import {
   validateAndResolveVerificationMethod,
   withUndefinedTermsContext,
 } from '../v2-jwt-utils'
-import {
-  validateVc2ContextBaseline,
-  validateVc2CredentialStatus,
-  validateVc2CredentialValidityPeriod,
-} from '../validators'
+import { validateVc2ContextBaseline, validateVc2CredentialValidityPeriod } from '../validators'
+import { verifyW3cCredentialStatusIfValid } from '../W3cCredentialStatusVerifier'
 import type {
   W3cV2SdJwtSignCredentialOptions,
   W3cV2SdJwtSignPresentationOptions,
@@ -169,12 +166,6 @@ export class W3cV2SdJwtCredentialService {
           skewSeconds: agentContext.config.validitySkewSeconds,
           now: options.now,
         })
-
-        validationResults.validations.credentialStatus = validateVc2CredentialStatus({
-          credentialStatus: credential.resolvedCredential.credentialStatus,
-          credentialFormat: 'SD-JWT',
-          verifyCredentialStatus: options.verifyCredentialStatus,
-        })
       } catch (error) {
         validationResults.validations.dataModel = {
           isValid: false,
@@ -238,6 +229,14 @@ export class W3cV2SdJwtCredentialService {
         credential.resolvedCredential.issuerId,
         'issuer'
       )
+
+      validationResults.validations.credentialStatus = await verifyW3cCredentialStatusIfValid(agentContext, {
+        credentialIssuerId: credential.resolvedCredential.issuerId,
+        credentialStatus: credential.resolvedCredential.credentialStatus,
+        verifyCredentialStatus: options.verifyCredentialStatus,
+        trustedIssuers: options.trustedIssuers,
+        validations: validationResults.validations,
+      })
 
       validationResults.isValid = Object.values(validationResults.validations).every(
         (validation) => validation?.isValid === true

@@ -302,7 +302,11 @@ export class W3cV2CredentialService {
             agentContext,
             entry,
             signer,
-            { trustedIssuers: options.trustedIssuers, now: options.now },
+            {
+              trustedIssuers: options.trustedIssuers,
+              now: options.now,
+              verifyCredentialStatus: options.verifyCredentialStatus,
+            },
             {
               nonce: options.challenge,
               audience: options.domain,
@@ -322,7 +326,7 @@ export class W3cV2CredentialService {
     agentContext: AgentContext,
     entry: W3cV2PresentationCredentialEntry,
     signer: ResolvedSigner,
-    verifyOptions: Pick<W3cV2VerifyPresentationOptions, 'trustedIssuers' | 'now'>,
+    verifyOptions: Pick<W3cV2VerifyPresentationOptions, 'trustedIssuers' | 'now' | 'verifyCredentialStatus'>,
     presentationBinding: { nonce: string; audience?: string }
   ): Promise<W3cV2PresentationCredentialEntryResult[]> {
     if (entry instanceof W3cV2DataIntegrityVerifiablePresentation) {

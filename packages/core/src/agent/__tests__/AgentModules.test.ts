@@ -1,3 +1,4 @@
+import { BitstringStatusListModule } from '../../modules/bitstring-status-list/BitstringStatusListModule'
 import { CacheModule } from '../../modules/cache'
 import { DcqlModule } from '../../modules/dcql'
 import { DidsModule } from '../../modules/dids'
@@ -67,6 +68,7 @@ describe('AgentModules', () => {
         x509: expect.any(X509Module),
         cache: expect.any(CacheModule),
         tokenStatusList: expect.any(TokenStatusListModule),
+        bitstringStatusList: expect.any(BitstringStatusListModule),
       })
     })
 
@@ -91,6 +93,7 @@ describe('AgentModules', () => {
         mdoc: expect.any(MdocModule),
         x509: expect.any(X509Module),
         tokenStatusList: expect.any(TokenStatusListModule),
+        bitstringStatusList: expect.any(BitstringStatusListModule),
         myModule,
       })
     })
@@ -118,6 +121,7 @@ describe('AgentModules', () => {
         mdoc: expect.any(MdocModule),
         x509: expect.any(X509Module),
         tokenStatusList: expect.any(TokenStatusListModule),
+        bitstringStatusList: expect.any(BitstringStatusListModule),
         myModule,
       })
     })

@@ -69,6 +69,7 @@
     "jsonld-signatures": "^11.6.0",
     "lru-cache": "^11.2.5",
     "object-inspect": "^1.13.4",
+    "pako": "^3.0.3",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
     "tsyringe": "catalog:",

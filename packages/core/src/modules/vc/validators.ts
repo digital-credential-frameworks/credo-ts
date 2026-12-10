@@ -151,25 +151,6 @@ export function validateVc2ContextBaseline(context: unknown): ValidationResult {
   }
 }
 
-export function validateVc2CredentialStatus(options: {
-  credentialStatus?: unknown
-  credentialFormat: 'JWT' | 'SD-JWT' | 'DI'
-  verifyCredentialStatus?: boolean
-}): ValidationResult {
-  if (!options.verifyCredentialStatus || !options.credentialStatus) {
-    return {
-      isValid: true,
-    }
-  }
-
-  return {
-    isValid: false,
-    error: new CredoError(
-      `Verifying credential status is not supported for W3C VC2 ${options.credentialFormat} credentials`
-    ),
-  }
-}
-
 export function validateVc2CredentialValidityPeriod(
   options: ValidateVc2CredentialValidityPeriodOptions
 ): ValidationResult {

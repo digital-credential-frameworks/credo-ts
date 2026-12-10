@@ -113,7 +113,8 @@ interface W3cV2VerifyCredentialOptionsBase<Credential = unknown> {
   credential: Credential
 
   /**
-   * Whether to verify credentialStatus, if present.
+   * Whether to verify credentialStatus, if present. A `BitstringStatusListEntry` is verified by fetching the status list
+   * credential it references. Other status types make the verification fail.
    *
    * When false/undefined, VC2 verification does not fail on credentialStatus presence.
    */
@@ -200,6 +201,14 @@ interface W3cV2VerifyPresentationOptionsBase<Presentation = unknown> {
    * The domain / aud to be used in the proof to assert the intended recipient.
    */
   domain?: string
+
+  /**
+   * Whether to verify the credentialStatus of the credentials, if present. A `BitstringStatusListEntry` is verified by
+   * fetching the status list credential it references. Other status types make the verification fail.
+   *
+   * When false/undefined, VC2 verification does not fail on credentialStatus presence.
+   */
+  verifyCredentialStatus?: boolean
 
   /**
    * Trusted issuers for the verification, or a callback that resolves them for each credential.
