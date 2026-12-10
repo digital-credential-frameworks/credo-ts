@@ -6,7 +6,9 @@ import { X509ModuleConfig } from '../X509ModuleConfig'
 import { X509Service } from '../X509Service'
 import { X509RevocationCheckMode } from '../X509ValidationOptions'
 
-const agentContext = getAgentContext({ agentConfig: getAgentConfig('X509Service chain') })
+const agentContext = getAgentContext({
+  agentConfig: getAgentConfig('X509Service chain', {}, { validitySkewSeconds: 30 }),
+})
 const kmsApi = new KeyManagementApi(
   new KeyManagementModuleConfig({
     backends: [new NodeKeyManagementService(new NodeInMemoryKeyManagementStorage())],
@@ -598,6 +600,29 @@ describe('X509Service chain signatures', () => {
       await expect(
         validate({ ...options, verificationDate: new Date(validity.notBefore.getTime() - day) })
       ).rejects.toThrow('used before it is allowed')
+    })
+
+    it('accepts a trusted leaf that is expired or not yet valid within the validity skew', async () => {
+      const options = { certificateChain: [leaf], trustedCertificates: [leaf] }
+
+      await expect(
+        validate({ ...options, verificationDate: new Date(validity.notAfter.getTime() + 10 * 1000) })
+      ).resolves.toEqual([leaf])
+      await expect(
+        validate({ ...options, verificationDate: new Date(validity.notBefore.getTime() - 10 * 1000) })
+      ).resolves.toEqual([leaf])
+    })
+
+    it('completes the chain with a trusted root that is not yet valid within the validity skew', async () => {
+      const futureRoot = await createRoot('Future root', {
+        notBefore: new Date(Date.now() + 10 * 1000),
+        notAfter: new Date(Date.now() + 30 * day),
+      })
+      const leafOfFutureRoot = await createLeaf(futureRoot)
+
+      await expect(
+        validate({ certificateChain: [leafOfFutureRoot], trustedCertificates: [futureRoot.certificate] })
+      ).resolves.toEqual([futureRoot.certificate, leafOfFutureRoot])
     })
 
     it('does not check the validity of certificates above the trusted certificate', async () => {
