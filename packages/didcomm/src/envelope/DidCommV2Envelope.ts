@@ -209,6 +209,13 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
       throw new CredoError('Message is not a DIDComm v2 encrypted envelope')
     }
 
+    // The sender is not authenticated yet, and resolving each recipient costs storage lookups
+    const recipientCount = encryptedMessage.recipients.length
+    const maxRecipients = this.config.maxV2EnvelopeRecipients
+    if (recipientCount > maxRecipients) {
+      throw new CredoError(`DIDComm v2 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+    }
+
     const resolved = await this.keyResolver.resolveRecipientKey(agentContext, encryptedMessage)
     if (!resolved) {
       throw new CredoError('No matching recipient key found for DIDComm v2 message')

@@ -30,6 +30,7 @@ import {
   type DidCommV2EncryptedMessage,
   DidCommV2EnvelopeService,
   type DidCommV2KeyAgreementJwk,
+  DidCommV2KeyResolver,
   type DidCommV2PlaintextMessage,
 } from '../../v2'
 import { computeApu, computeApv } from '../../v2/apuApv'
@@ -503,6 +504,33 @@ describe('DidCommV2Envelope', () => {
 
     expect(recipientDid).toBe(routingDid)
     expect(plaintextMessage.next).toBe(new DidKey(recipient.publicJwk).did)
+  })
+
+  it('resolves no recipient of a message with more recipients than the maximum', async () => {
+    const recipient = { header: { kid: 'did:example:alice#key-1' }, encrypted_key: '' }
+    const messageWithRecipients = (count: number): DidCommV2EncryptedMessage => ({
+      protected: JsonEncoder.toBase64Url({ typ: 'application/didcomm-encrypted+json', alg: 'ECDH-ES+A256KW' }),
+      recipients: Array(count).fill(recipient),
+      iv: 'iv',
+      ciphertext: 'ciphertext',
+      tag: 'tag',
+    })
+    const envelope = agent.dependencyManager.resolve(DidCommV2Envelope)
+    const resolveRecipientKey = vi.spyOn(DidCommV2KeyResolver.prototype, 'resolveRecipientKey').mockResolvedValue(null)
+
+    try {
+      await expect(envelope.unpack(agent.context, messageWithRecipients(9))).rejects.toThrow(
+        'has 9 recipients, the maximum is 8'
+      )
+      expect(resolveRecipientKey).not.toHaveBeenCalled()
+
+      await expect(envelope.unpack(agent.context, messageWithRecipients(8))).rejects.toThrow(
+        'No matching recipient key found'
+      )
+      expect(resolveRecipientKey).toHaveBeenCalledTimes(1)
+    } finally {
+      resolveRecipientKey.mockRestore()
+    }
   })
 
   describe('authcrypt sender binding', () => {

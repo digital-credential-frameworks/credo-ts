@@ -85,6 +85,14 @@ export interface DidCommModuleConfigOptions {
   maxV1EnvelopeRecipients?: number
 
   /**
+   * Most recipients a DIDComm v2 encrypted message may have before it is rejected unread. A message has one
+   * recipient for each keyAgreement key of our DID on the same curve.
+   *
+   * @default 8
+   */
+  maxV2EnvelopeRecipients?: number
+
+  /**
    * Configuration for the connection module.
    *
    * The connection module is always enabled
@@ -310,5 +318,9 @@ export class DidCommModuleConfig<Options extends DidCommModuleConfigOptions = Di
 
   public get maxV1EnvelopeRecipients(): number {
     return this.options.maxV1EnvelopeRecipients ?? 8
+  }
+
+  public get maxV2EnvelopeRecipients(): number {
+    return this.options.maxV2EnvelopeRecipients ?? 8
   }
 }
