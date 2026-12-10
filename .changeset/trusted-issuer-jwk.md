@@ -3,7 +3,7 @@
 '@credo-ts/openid4vc': minor
 ---
 
-Signers are no longer trusted by default. Before, a did signer was trusted when the `getTrustedIssuersForVerification` callback returned no result. Now verification fails with `No trusted issuers configured for signer method 'did'`, the same as for x509 signers. This applies to every did signed credential (SD-JWT VC, W3C JWT, JSON-LD and data integrity, and VCDM 2.0 JWT and SD-JWT), also when a holder receives a credential. Configure the trusted issuers with the new `trustedIssuers` agent config option, or return them from the callback.
+Signers are no longer trusted by default. Before, a did signer was trusted when the `getTrustedIssuersForVerification` callback returned no result. Now verification fails with `No trusted issuers configured for signer method 'did'`, the same as for x509 signers. This applies to every did signed credential (SD-JWT VC, W3C JWT, JSON-LD and data integrity, and VCDM 2.0 JWT and SD-JWT), also when a holder receives a credential. AnonCreds credentials are excluded, because in AnonCreds the verifier sets the trusted issuers and credential definitions in the proof request restrictions. Configure the trusted issuers with the new `trustedIssuers` agent config option, or return them from the callback.
 
 The callback now also supports `jwk` signers. Return a `jwk` trusted issuer to trust a public key:
 
