@@ -62,7 +62,6 @@ import {
   Openid4vpVerifier,
   type ParsedOpenid4vpAuthorizationResponse,
   type TransactionDataHashesCredentials,
-  zOpenid4vpAuthorizationResponse,
 } from '@openid4vc/openid4vp'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import type {
@@ -491,11 +490,8 @@ export class OpenId4VpVerifierService {
         verificationSession,
       }
     } catch (error) {
-      const parsed = zOpenid4vpAuthorizationResponse.safeParse(
-        parsedAuthorizationResponse?.authorizationResponsePayload
-      )
-
-      verificationSession.authorizationResponsePayload = parsed.success ? parsed.data : undefined
+      verificationSession.rawInvalidAuthorizationResponsePayload =
+        parsedAuthorizationResponse?.authorizationResponsePayload ?? authorizationResponse
       verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
 
@@ -769,6 +765,7 @@ export class OpenId4VpVerifierService {
         presentationExchange: pexResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error
@@ -787,6 +784,7 @@ export class OpenId4VpVerifierService {
         verifiedAuthorizationResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error
