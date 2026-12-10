@@ -13,8 +13,16 @@ describe('fetchStatusListResponse', () => {
       .get('/status-list')
       .reply(200, statusList, { 'Content-Type': 'application/statuslist+jwt' })
 
+  beforeAll(() => {
+    nock.disableNetConnect()
+  })
+
   afterEach(() => {
     nock.cleanAll()
+  })
+
+  afterAll(() => {
+    nock.enableNetConnect()
   })
 
   test('shares a running download of the same status list', async () => {

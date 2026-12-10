@@ -172,7 +172,7 @@ export class RedisCache implements Cache {
       await this.run((client) => client.del(...namespacedKeys))
     } catch (error) {
       agentContext.config.logger.error(
-        `Error removing key '${key}' from the redis cache. It can be served outdated until it expires.`,
+        `Error removing key '${keys.join("', '")}' from the redis cache. It can be served outdated until it expires.`,
         { error }
       )
     }
