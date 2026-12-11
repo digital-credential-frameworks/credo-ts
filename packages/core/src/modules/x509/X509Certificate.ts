@@ -499,8 +499,10 @@ export class X509Certificate {
   ) {
     const isSignatureValid = skipSignatureVerification ? true : await this.verifySignature(publicJwk, webCrypto)
 
-    const isNotBeforeValid = this.x509Certificate.notBefore <= addSecondsToDate(verificationDate, skewSeconds)
-    const isNotAfterValid = subtractSecondsFromDate(verificationDate, skewSeconds) <= this.x509Certificate.notAfter
+    const isNotBeforeValid =
+      this.x509Certificate.notBefore.getTime() <= addSecondsToDate(verificationDate, skewSeconds).getTime()
+    const isNotAfterValid =
+      subtractSecondsFromDate(verificationDate, skewSeconds).getTime() <= this.x509Certificate.notAfter.getTime()
 
     if (!isSignatureValid) {
       throw new X509Error(`Certificate: '${this.x509Certificate.subject}' has an invalid signature`)
