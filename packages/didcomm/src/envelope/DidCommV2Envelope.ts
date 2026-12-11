@@ -240,12 +240,14 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
 
     // Sign-then-encrypt: the decrypted bytes are a JWS. Verify it and use the inner plaintext.
     let unwrapped: DidCommV2PlaintextMessage = plaintext
+    let signerDid: string | undefined
     if (isDidCommV2SignedMessage(plaintext as unknown)) {
       const verified = await this.verifySignedPlaintext(
         agentContext,
         plaintext as unknown as DidCommV2SignedMessageWire
       )
       unwrapped = verified.plaintext
+      signerDid = verified.signerDid
       agentContext.config.logger.debug('Verified nested DIDComm v2 signed message', {
         type: unwrapped.type,
         from: unwrapped.from,
@@ -264,7 +266,9 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
       }
     }
 
-    const authenticatedSenderDid = senderDid ? assertAuthcryptFrom(unwrapped.from, senderDid) : undefined
+    // anoncrypt(sign(plaintext)): the signature authenticates the sender, whose DID verification checked is `from`
+    // https://identity.foundation/didcomm-messaging/spec/v2.1/#iana-media-types
+    const authenticatedSenderDid = senderDid ? assertAuthcryptFrom(unwrapped.from, senderDid) : signerDid
 
     this.warnIfNotAddressedToUs(agentContext, unwrapped.to, matchedKid)
 
