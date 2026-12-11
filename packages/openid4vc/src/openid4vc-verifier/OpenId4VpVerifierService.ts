@@ -24,7 +24,6 @@ import {
   joinUriParts,
   Kms,
   type Logger,
-  legacyTrustedCertificatesToTrustedIssuers,
   Mdoc,
   MdocDeviceResponse,
   type MdocSessionTranscriptOptions,
@@ -47,7 +46,6 @@ import {
   W3cJwtVerifiablePresentation,
   W3cV2CredentialService,
   W3cV2SdJwtVerifiablePresentation,
-  X509ModuleConfig,
   X509Service,
 } from '@credo-ts/core'
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
@@ -1224,7 +1222,6 @@ export class OpenId4VpVerifierService {
       }
     | { verified: false; reason: string; cause?: Error }
   > {
-    const x509Config = agentContext.dependencyManager.resolve(X509ModuleConfig)
     const sdJwtVcApi = agentContext.dependencyManager.resolve(SdJwtVcApi)
 
     const { presentation, format } = options
@@ -1274,32 +1271,20 @@ export class OpenId4VpVerifierService {
               : ({ method: 'did', didUrl: issuer.didUrl } as const)
 
           trustedIssuers = (
-            await TrustedIssuerContext.getTrustedIssuersForVerification(agentContext, {
-              signer,
-              verification: {
-                type: 'openId4VpCredential',
-                credential: sdJwtVc,
-                openId4VcVerificationSessionRecord: options.verificationSession,
-                dcql: options.dcql,
-              } satisfies OpenId4VcVerificationTypes,
-            })
-          )?.trustedIssuers
-
-          if (!trustedIssuers && signer.method === 'x509') {
-            const legacyTrustedCertificates =
-              (await x509Config.getTrustedCertificatesForVerification?.(agentContext, {
-                certificateChain: signer.certificateChain,
+            await TrustedIssuerContext.getTrustedIssuersForVerification(
+              agentContext,
+              {
+                signer,
                 verification: {
-                  type: 'credential',
+                  type: 'openId4VpCredential',
                   credential: sdJwtVc,
-                  openId4VcVerificationSessionId: options.verificationSession.id,
-                },
-              })) ?? x509Config.trustedCertificates
-
-            if (legacyTrustedCertificates) {
-              trustedIssuers = legacyTrustedCertificatesToTrustedIssuers(legacyTrustedCertificates)
-            }
-          }
+                  openId4VcVerificationSessionRecord: options.verificationSession,
+                  dcql: options.dcql,
+                } satisfies OpenId4VcVerificationTypes,
+              },
+              { fallbackToConfig: false }
+            )
+          )?.trustedIssuers
         }
 
         const verificationResult = await sdJwtVcApi.verify({
@@ -1331,7 +1316,7 @@ export class OpenId4VpVerifierService {
             X509Service.parseCertificate(agentContext, { encodedCertificate: cert })
           )
 
-          const trustedCertificates =
+          const trustedIssuers =
             (
               await TrustedIssuerContext.getTrustedIssuersForVerification(agentContext, {
                 signer: {
@@ -1345,17 +1330,7 @@ export class OpenId4VpVerifierService {
                   dcql: options.dcql,
                 } satisfies OpenId4VcVerificationTypes,
               })
-            )?.trustedIssuers ??
-            (await x509Config.getTrustedCertificatesForVerification?.(agentContext, {
-              certificateChain,
-              verification: {
-                type: 'credential',
-                credential: mdoc,
-                openId4VcVerificationSessionId: options.verificationSession.id,
-              },
-            })) ??
-            x509Config.trustedCertificates ??
-            []
+            )?.trustedIssuers ?? []
 
           let sessionTranscriptOptions: MdocSessionTranscriptOptions
           if (options.origin && options.version === 'v1') {
@@ -1402,7 +1377,7 @@ export class OpenId4VpVerifierService {
 
           await documentResponse.verify(agentContext, {
             sessionTranscriptOptions,
-            trustedCertificates,
+            trustedIssuers,
           })
         }
         // TODO: extract transaction data hashes once https://github.com/openid/OpenID4VP/pull/330 is resolved
@@ -1484,15 +1459,19 @@ export class OpenId4VpVerifierService {
   ): GetTrustedIssuersForCredential {
     return async ({ signer, verification }) =>
       (
-        await TrustedIssuerContext.getTrustedIssuersForVerification(agentContext, {
-          signer,
-          verification: {
-            type: 'openId4VpCredential',
-            credential: verification.credential,
-            openId4VcVerificationSessionRecord: verificationSession,
-            dcql,
-          } satisfies OpenId4VcVerificationTypes,
-        })
+        await TrustedIssuerContext.getTrustedIssuersForVerification(
+          agentContext,
+          {
+            signer,
+            verification: {
+              type: 'openId4VpCredential',
+              credential: verification.credential,
+              openId4VcVerificationSessionRecord: verificationSession,
+              dcql,
+            } satisfies OpenId4VcVerificationTypes,
+          },
+          { fallbackToConfig: false }
+        )
       )?.trustedIssuers
   }
 

@@ -58,12 +58,13 @@ describe('resolveAnonCredsMigrationProvider', () => {
   test('propagates repository resolution failures', async () => {
     const provider = new AnonCredsDidCommMigrationProvider()
     const dependencyManager = createDependencyManager(provider)
+    const agentContext = getAgentContext({ dependencyManager })
     const error = new Error('Repository dependency is unavailable')
     vi.spyOn(dependencyManager, 'resolve').mockImplementation(() => {
       throw error
     })
     await expect(
-      provider.relinkCredentialExchangeRecord(getAgentContext({ dependencyManager }), {
+      provider.relinkCredentialExchangeRecord(agentContext, {
         legacyCredentialId: 'legacy',
         w3cCredentialRecordId: 'w3c',
       })
