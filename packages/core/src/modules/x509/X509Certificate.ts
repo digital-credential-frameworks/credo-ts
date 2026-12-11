@@ -5,7 +5,7 @@ import type { AgentContext } from '../../agent'
 import { CredoWebCrypto, CredoWebCryptoKey } from '../../crypto/webcrypto'
 import { publicJwkToCryptoKeyAlgorithm, spkiToPublicJwk } from '../../crypto/webcrypto/utils'
 import { TypedArrayEncoder } from '../../utils'
-import { DEFAULT_SKEW_TIME } from '../../utils/timestamp'
+import { addSecondsToDate, DEFAULT_SKEW_TIME, subtractSecondsFromDate } from '../../utils/timestamp'
 import { asymmetricPublicJwkMatches, PublicJwk } from '../kms'
 import {
   convertName,
@@ -498,12 +498,9 @@ export class X509Certificate {
     webCrypto: CredoWebCrypto
   ) {
     const isSignatureValid = skipSignatureVerification ? true : await this.verifySignature(publicJwk, webCrypto)
-    const time = verificationDate.getTime()
 
-    const skewMs = skewSeconds * 1000
-
-    const isNotBeforeValid = this.x509Certificate.notBefore.getTime() <= time + skewMs
-    const isNotAfterValid = time - skewMs <= this.x509Certificate.notAfter.getTime()
+    const isNotBeforeValid = this.x509Certificate.notBefore <= addSecondsToDate(verificationDate, skewSeconds)
+    const isNotAfterValid = subtractSecondsFromDate(verificationDate, skewSeconds) <= this.x509Certificate.notAfter
 
     if (!isSignatureValid) {
       throw new X509Error(`Certificate: '${this.x509Certificate.subject}' has an invalid signature`)
