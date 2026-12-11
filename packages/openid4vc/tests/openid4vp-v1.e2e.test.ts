@@ -1435,18 +1435,19 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       const resolvedAuthorizationRequest =
         await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(authorizationRequest)
 
-      const { serverResponse } = await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
-        authorizationRequestPayload: resolvedAuthorizationRequest.authorizationRequestPayload,
-        dcql: {
-          credentials: {
-            degree: [
-              { claimFormat: ClaimFormat.SdJwtDc, credentialRecord, disclosedPayload: { university: 'innsbruck' } },
-            ],
+      const { serverResponse, authorizationResponsePayload } =
+        await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
+          authorizationRequestPayload: resolvedAuthorizationRequest.authorizationRequestPayload,
+          dcql: {
+            credentials: {
+              degree: [
+                { claimFormat: ClaimFormat.SdJwtDc, credentialRecord, disclosedPayload: { university: 'innsbruck' } },
+              ],
+            },
           },
-        },
-      })
+        })
 
-      return { serverResponse, verificationSession }
+      return { serverResponse, authorizationResponsePayload, verificationSession }
     }
 
     it('awaits the handler with the verified response before the wallet gets its response', async () => {
@@ -1469,6 +1470,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
       const storedSession = await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)
       expect(storedSession.state).toEqual(OpenId4VcVerificationSessionState.ResponseVerified)
+      expect(storedSession.rawInvalidAuthorizationResponsePayload).toBeUndefined()
     })
 
     it('answers the wallet with an error and moves the session to Error when the handler throws', async () => {
@@ -1476,7 +1478,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
         throw new Error('message bus unavailable')
       }
 
-      const { serverResponse, verificationSession } = await presentOpenBadge()
+      const { serverResponse, authorizationResponsePayload, verificationSession } = await presentOpenBadge()
 
       expect(serverResponse).toMatchObject({
         status: 500,
@@ -1486,6 +1488,8 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       const storedSession = await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)
       expect(storedSession.state).toEqual(OpenId4VcVerificationSessionState.Error)
       expect(storedSession.errorMessage).toEqual('message bus unavailable')
+      expect(storedSession.rawInvalidAuthorizationResponsePayload).toEqual(authorizationResponsePayload)
+      expect(storedSession.authorizationResponsePayload).toBeUndefined()
     })
 
     it('answers the wallet with the error response of an Oauth2ServerErrorResponseError thrown by the handler', async () => {
@@ -3913,12 +3917,13 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       resolvedAuthorizationRequest.dcql.queryResult
     )
 
-    const { serverResponse } = await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
-      authorizationRequestPayload: resolvedAuthorizationRequest.authorizationRequestPayload,
-      dcql: {
-        credentials: selectedCredentials,
-      },
-    })
+    const { serverResponse, authorizationResponsePayload } =
+      await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
+        authorizationRequestPayload: resolvedAuthorizationRequest.authorizationRequestPayload,
+        dcql: {
+          credentials: selectedCredentials,
+        },
+      })
 
     expect(serverResponse).toEqual({
       status: 400,
@@ -3935,6 +3940,8 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       verificationSessionId,
     })
 
+    expect(verificationSession.rawInvalidAuthorizationResponsePayload).toEqual(authorizationResponsePayload)
+    expect(verificationSession.authorizationResponsePayload).toBeUndefined()
     expect(verificationSession.errorMessage).toEqual(`Presentation submission does not satisfy presentation request.
 {
   "error": "invalid_request",
@@ -3988,6 +3995,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(updatedVerificationSession.errorMessage).toEqual(
       `The wallet returned an openid4vp authorization error response.\n${JSON.stringify(errorResponse, null, 2)}`
     )
+    expect(updatedVerificationSession.rawInvalidAuthorizationResponsePayload).toEqual(errorResponse)
   })
 
   it('returns redirect_uri for a failed verification, but not when the response is replayed', async () => {
@@ -4132,6 +4140,10 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       error_description: 'session expired',
       redirect_uri: 'https://example.com/redirect',
     })
+
+    const expiredSession = await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)
+    expect(expiredSession.rawInvalidAuthorizationResponsePayload).toBeUndefined()
+    expect(expiredSession.authorizationResponsePayload).toBeUndefined()
 
     const replayResponse = await postAuthorizationResponse()
     expect(replayResponse.status).toEqual(400)

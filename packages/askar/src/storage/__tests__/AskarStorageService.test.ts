@@ -499,7 +499,7 @@ describe('AskarStorageService', () => {
     })
 
     // FIXME: this should actually return 1 record, but we currently return 2
-    // See https://github.com/openwallet-foundation/credo-ts/issues/2315
+    // See https://github.com/digital-credential-frameworks/credo-ts/issues/2315
     it.fails('should not return records with null tag values', async () => {
       const expectedRecord = await insertRecord({ tags: { myTag: 'foobar' } })
       await insertRecord({ tags: { myTag: null } })

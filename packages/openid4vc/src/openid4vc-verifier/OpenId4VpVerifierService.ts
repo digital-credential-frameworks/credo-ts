@@ -62,7 +62,6 @@ import {
   Openid4vpVerifier,
   type ParsedOpenid4vpAuthorizationResponse,
   type TransactionDataHashesCredentials,
-  zOpenid4vpAuthorizationResponse,
 } from '@openid4vc/openid4vp'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import type {
@@ -191,6 +190,10 @@ export class OpenId4VpVerifierService {
       throw new CredoError(
         "'authorizationResponseRedirectUri' cannot be be used with response mode 'dc_api' and 'dc_api.jwt'."
       )
+    }
+
+    if (isDcApiRequest && options.baseUri) {
+      throw new CredoError("'baseUri' cannot be used with response mode 'dc_api' and 'dc_api.jwt'.")
     }
 
     if (typeof options.expirationInSeconds !== 'undefined' && options.expirationInSeconds <= 0) {
@@ -348,6 +351,7 @@ export class OpenId4VpVerifierService {
 
     const openid4vpVerifier = this.getOpenid4vpVerifier(agentContext)
     const authorizationRequest = await openid4vpVerifier.createOpenId4vpAuthorizationRequest({
+      scheme: options.baseUri,
       jar: jwtIssuer
         ? {
             jwtSigner: jwtIssuer,
@@ -491,11 +495,8 @@ export class OpenId4VpVerifierService {
         verificationSession,
       }
     } catch (error) {
-      const parsed = zOpenid4vpAuthorizationResponse.safeParse(
-        parsedAuthorizationResponse?.authorizationResponsePayload
-      )
-
-      verificationSession.authorizationResponsePayload = parsed.success ? parsed.data : undefined
+      verificationSession.rawInvalidAuthorizationResponsePayload =
+        parsedAuthorizationResponse?.authorizationResponsePayload ?? authorizationResponse
       verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
 
@@ -769,6 +770,7 @@ export class OpenId4VpVerifierService {
         presentationExchange: pexResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error
@@ -787,6 +789,7 @@ export class OpenId4VpVerifierService {
         verifiedAuthorizationResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error

@@ -71,7 +71,7 @@ jobs:
     name: Release Unstable
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: "always() && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'openwallet-foundation/credo-ts') || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release): new version'))"
+    if: "always() && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digital-credential-frameworks/credo-ts') || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release): new version'))"
     steps:
       - uses: snnaplab/get-labels-action@v1
         if: github.event_name == 'pull_request'
