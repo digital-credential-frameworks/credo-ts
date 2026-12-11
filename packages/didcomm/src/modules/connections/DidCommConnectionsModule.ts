@@ -28,6 +28,7 @@ import {
   DidCommTrustPingMessageHandler,
   DidCommTrustPingResponseMessageHandler,
 } from './handlers'
+import { DidCommTrustPingMessage, DidCommTrustPingV2Message } from './messages'
 import { DidCommDidExchangeRole, DidCommDidRotateRole } from './models'
 import { DidCommConnectionRepository } from './repository'
 import { DidCommConnectionService } from './services/DidCommConnectionService'
@@ -112,7 +113,8 @@ export class DidCommConnectionsModule implements Module {
       new DidCommProtocol({
         id: 'https://didcomm.org/did-rotate/1.0',
         roles: [DidCommDidRotateRole.RotatingParty, DidCommDidRotateRole.ObservingParty],
-      })
+      }),
+      new DidCommProtocol({ id: DidCommTrustPingMessage.type.protocolUri, roles: ['sender', 'receiver'] })
     )
 
     // The handlers only accept the message classes; a v1-only agent still validates a misdirected v2 message
@@ -121,7 +123,10 @@ export class DidCommConnectionsModule implements Module {
 
     // The empty message only travels in DIDComm v2 envelopes, so only a v2 agent advertises it
     if (agentContext.resolve(DidCommModuleConfig).isSupported('v2')) {
-      featureRegistry.register(new DidCommProtocol({ id: 'https://didcomm.org/empty/1.0', roles: [] }))
+      featureRegistry.register(
+        new DidCommProtocol({ id: 'https://didcomm.org/empty/1.0', roles: [] }),
+        new DidCommProtocol({ id: DidCommTrustPingV2Message.type.protocolUri, roles: ['sender', 'receiver'] })
+      )
     }
   }
 }

@@ -72,6 +72,36 @@ describe('DidCommConnectionsModule', () => {
         id: 'https://didcomm.org/did-rotate/1.0',
         roles: [DidCommDidRotateRole.RotatingParty, DidCommDidRotateRole.ObservingParty],
       }),
+      new DidCommProtocol({ id: 'https://didcomm.org/trust_ping/1.0', roles: ['sender', 'receiver'] }),
     ])
+  })
+
+  test('registers the DIDComm v2 only features when v2 is supported', async () => {
+    const featureRegistry = new DidCommFeatureRegistry()
+    const agentContext = getAgentContext({
+      registerInstances: [
+        [DidCommFeatureRegistry, featureRegistry],
+        [DidCommMessageHandlerRegistry, new DidCommMessageHandlerRegistry()],
+        [DidCommModuleConfig, new DidCommModuleConfig({ didcommVersions: ['v1', 'v2'] })],
+        [DidCommConnectionService, {} as unknown as DidCommConnectionService],
+        [DidCommOutOfBandService, {} as unknown as DidCommOutOfBandService],
+        [DidCommRoutingService, {} as unknown as DidCommRoutingService],
+        [DidRepository, {} as unknown as DidRepository],
+        [DidResolverService, {} as unknown as DidResolverService],
+        [DidCommTrustPingService, {} as unknown as DidCommTrustPingService],
+        [DidExchangeProtocol, {} as unknown as DidExchangeProtocol],
+        [DidCommDidRotateService, {} as unknown as DidCommDidRotateService],
+        [DidCommDidRotateV2Service, {} as unknown as DidCommDidRotateV2Service],
+      ],
+    })
+    await new DidCommConnectionsModule().initialize(agentContext)
+
+    expect(featureRegistry.query({ featureType: 'protocol', match: '*' })).toEqual(
+      expect.arrayContaining([
+        new DidCommProtocol({ id: 'https://didcomm.org/trust_ping/1.0', roles: ['sender', 'receiver'] }),
+        new DidCommProtocol({ id: 'https://didcomm.org/trust-ping/2.0', roles: ['sender', 'receiver'] }),
+        new DidCommProtocol({ id: 'https://didcomm.org/empty/1.0', roles: [] }),
+      ])
+    )
   })
 })

@@ -268,7 +268,7 @@ describe('Agent', () => {
 
     const protocols = registry.query({ featureType: 'protocol', match: '*' }).map((p) => p.id)
 
-    expect(protocols.length).toEqual(11)
+    expect(protocols.length).toEqual(12)
     expect(protocols).not.toContain('https://didcomm.org/revocation_notification/2.0')
 
     expect(protocols).toEqual(
@@ -284,6 +284,7 @@ describe('Agent', () => {
         'https://didcomm.org/messagepickup/1.0',
         'https://didcomm.org/messagepickup/2.0',
         'https://didcomm.org/out-of-band/1.1',
+        'https://didcomm.org/trust_ping/1.0',
       ])
     )
   })
