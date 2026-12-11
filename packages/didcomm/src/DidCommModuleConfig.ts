@@ -1,3 +1,4 @@
+import { CredoError } from '@credo-ts/core'
 import { DID_COMM_TRANSPORT_QUEUE } from './constants'
 import type {
   DidCommConnectionsModuleConfigOptions,
@@ -145,6 +146,15 @@ export class DidCommModuleConfig<Options extends DidCommModuleConfigOptions = Di
     this._inboundTransports = options?.transports?.inbound ?? []
     this._outboundTransports = options?.transports?.outbound ?? []
     this._queueTransportRepository = options?.queueTransportRepository ?? new InMemoryQueueTransportRepository()
+
+    // A value that is not a number, like NaN from an unset environment variable, would switch the limit off with no error
+    const maxV1EnvelopeRecipients = this.options.maxV1EnvelopeRecipients
+    if (
+      maxV1EnvelopeRecipients !== undefined &&
+      (!Number.isInteger(maxV1EnvelopeRecipients) || maxV1EnvelopeRecipients < 1)
+    ) {
+      throw new CredoError(`maxV1EnvelopeRecipients must be a positive integer, received '${maxV1EnvelopeRecipients}'`)
+    }
 
     this.enabledModules = {
       connections: true,
