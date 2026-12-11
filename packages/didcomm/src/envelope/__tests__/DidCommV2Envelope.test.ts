@@ -779,6 +779,73 @@ describe('DidCommV2Envelope', () => {
       )
     })
 
+    const packAnoncryptTo = (
+      payload: DidCommV2PlaintextMessage | DidCommV2EncryptedMessage,
+      recipient: Awaited<ReturnType<typeof createKeyAgreementDid>>
+    ) =>
+      agent.dependencyManager
+        .resolve(DidCommV2EnvelopeService)
+        .packAnoncrypt(agent.context, JsonEncoder.toUint8Array(payload), {
+          recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+        })
+
+    it('unwraps an authcrypt envelope nested in an anoncrypt one (protect_sender)', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const authcrypted = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      const encrypted = await packAnoncryptTo(authcrypted, recipient)
+
+      const { authenticatedSenderDid, plaintextMessage, senderKey } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(authenticatedSenderDid).toBe(sender.did)
+      expect(plaintextMessage['@type']).toBe(DidCommTrustPingMessage.type.messageTypeUri)
+      expect(plaintextMessage.from).toBe(sender.did)
+      expect(senderKey?.fingerprint).toBe(sender.publicJwk.fingerprint)
+    })
+
+    it('rejects an anoncrypt envelope nested in an anoncrypt one', async () => {
+      const recipient = await createKeyAgreementDid()
+      const inner = await packAnoncryptTo(
+        { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, to: [recipient.did] },
+        recipient
+      )
+      const encrypted = await packAnoncryptTo(inner, recipient)
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'only accepts an authcrypt envelope nested in an anoncrypt envelope'
+      )
+    })
+
+    it('rejects an envelope nested in an authcrypt one', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const inner = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      const encrypted = await agent.dependencyManager
+        .resolve(DidCommV2EnvelopeService)
+        .pack(agent.context, JsonEncoder.toUint8Array(inner), {
+          senderKey: sender.publicJwk,
+          senderKeySkid: sender.didUrl,
+          recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+        })
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'only accepts an authcrypt envelope nested in an anoncrypt envelope'
+      )
+    })
+
+    it('rejects anoncrypt(anoncrypt(authcrypt)) nesting', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const authcrypted = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      const encrypted = await packAnoncryptTo(await packAnoncryptTo(authcrypted, recipient), recipient)
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'only accepts an authcrypt envelope nested in an anoncrypt envelope'
+      )
+    })
+
     it.each([
       { case: 'names the recipient DID', to: 'recipient', warns: false },
       { case: 'is absent', to: undefined, warns: false },
