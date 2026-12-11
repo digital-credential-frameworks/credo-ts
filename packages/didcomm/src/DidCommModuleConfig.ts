@@ -215,6 +215,14 @@ export class DidCommModuleConfig<Options extends DidCommModuleConfigOptions = Di
       throw new CredoError(`v2KeyAgreementCurve '${this.options.v2KeyAgreementCurve}' requires 'v2' in didcommVersions`)
     }
 
+    // A value that is not a number, like NaN from an unset environment variable, would switch the limit off with no error
+    for (const name of ['maxV1EnvelopeRecipients', 'maxV2EnvelopeRecipients'] as const) {
+      const value = this.options[name]
+      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+        throw new CredoError(`${name} must be a positive integer, received '${value}'`)
+      }
+    }
+
     this.enabledModules = {
       connections: true,
       oob: true,
