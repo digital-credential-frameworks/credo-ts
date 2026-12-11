@@ -6,10 +6,14 @@ on:
     - cron: '0 0 * * 0/3'
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   delete-caches:
     name: 'Delete Actions caches'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
 
     steps:
       - name: 'Wipe Github Actions cache'

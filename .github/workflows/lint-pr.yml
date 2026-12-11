@@ -9,12 +9,14 @@ on:
 
 permissions:
   pull-requests: read
-  statuses: write
 
 jobs:
   main:
     name: Validate PR title
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      statuses: write
     steps:
       # Please look up the latest version from
       # https://github.com/amannn/action-semantic-pull-request/releases
