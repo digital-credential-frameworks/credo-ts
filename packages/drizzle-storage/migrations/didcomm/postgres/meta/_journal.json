@@ -43,6 +43,13 @@
       "when": 1795093587680,
       "tag": "0005_add_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797010843809,
+      "tag": "0006_add_pickup_inbox",
+      "breakpoints": true
     }
   ]
 }

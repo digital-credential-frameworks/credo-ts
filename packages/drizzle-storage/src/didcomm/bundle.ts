@@ -7,6 +7,7 @@ import { didcommMessageDrizzleRecord } from './didcomm-message-record'
 import { didcommMediationDrizzleRecord } from './mediation-record'
 import { didcommMediatorRoutingDrizzleRecord } from './mediator-routing-record'
 import { didcommOutOfBandDrizzleRecord } from './out-of-band-record'
+import { didcommPickupInboxDrizzleRecord } from './pickup-inbox-record'
 import { didcommProofExchangeDrizzleRecord } from './proof-exchange-record'
 
 export const didcommBundle = {
@@ -19,6 +20,7 @@ export const didcommBundle = {
     didcommMediationDrizzleRecord,
     didcommMediatorRoutingDrizzleRecord,
     didcommOutOfBandDrizzleRecord,
+    didcommPickupInboxDrizzleRecord,
     didcommProofExchangeDrizzleRecord,
   ],
 
