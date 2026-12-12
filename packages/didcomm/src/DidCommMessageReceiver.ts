@@ -51,6 +51,7 @@ import type { DidCommEncryptedMessage, DidCommPlaintextMessage } from './types'
 import { isDidCommV2SignedMessage } from './util/didcommVersion'
 import { isValidJweStructure } from './util/JWE'
 import { parseMessageType } from './util/messageType'
+import { toRecordFormRecipients } from './util/recordForm'
 import type { DidCommV2KeyAgreementJwk, DidCommV2SignedMessageWire } from './v2'
 
 const FIRST_MESSAGE_CONNECTION_ID_NAMESPACE = '6b238103-2e51-4a24-9fd0-8d4223f63b08'
@@ -184,8 +185,23 @@ export class DidCommMessageReceiver {
         )
       }
     } else {
+      // One query finds the connections with the signer however long `to` is, and `to` decides between them
+      const candidates = await this.connectionService.findAllByQuery(agentContext, {
+        $or: [{ theirDid: signerDid }, { previousTheirDids: [signerDid] }],
+      })
       const to = getRecipientDids(plaintextMessage)
-      const found = await this.findConnectionByDids(agentContext, signerDid, to)
+      const currentPeerOf = candidates.filter((candidate) => candidate.theirDid === signerDid)
+      // A pair of DIDs needs one current DID, so a message between DIDs that both parties rotated away from has none
+      const signedFor = candidates.filter((candidate) => {
+        const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
+          (did): did is string => did !== undefined
+        )
+        return toRecordFormRecipients(to, ourDids).some((did) => ourDids.includes(did))
+      })
+      const found =
+        signedFor.find((candidate) => candidate.theirDid === signerDid) ??
+        signedFor[0] ??
+        (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
 
       // DIDComm v2.1 DID Rotation: messages sent before a rotation that arrive after it MUST be ignored
       if (found && this.isSupersededTheirDid(found, signerDid)) {
@@ -198,9 +214,7 @@ export class DidCommMessageReceiver {
 
       // Nothing but `to` ties a signature to a recipient, so a message signed for someone else gets no connection:
       // https://identity.foundation/didcomm-messaging/spec/v2.1/#didcomm-signed-messages
-      const isSignedForUs = [found?.did, ...(found?.previousDids ?? [])].some(
-        (ourDid) => ourDid !== undefined && to.some((did) => areEquivalentDidPeer4Forms(did, ourDid))
-      )
+      const isSignedForUs = found !== null && signedFor.includes(found)
       const signerIsPeer = found?.theirDid !== undefined && areEquivalentDidPeer4Forms(found.theirDid, signerDid)
       // As for encrypted messages, only a ready connection reaches the handlers
       connection = found?.isReady && signerIsPeer && isSignedForUs ? found : undefined
@@ -214,7 +228,17 @@ export class DidCommMessageReceiver {
       }
     }
 
-    const message = await this.transformAndValidate(agentContext, plaintextMessage, connection)
+    // As for an encrypted message, handlers get our DID in `to` in the form of its stored record
+    const ourDids = [connection?.did, ...(connection?.previousDids ?? [])].filter(
+      (did): did is string => did !== undefined
+    )
+    const message = await this.transformAndValidate(
+      agentContext,
+      ourDids.length > 0 && plaintextMessage.to !== undefined
+        ? { ...plaintextMessage, to: toRecordFormRecipients(plaintextMessage.to, ourDids) }
+        : plaintextMessage,
+      connection
+    )
     const messageContext = new DidCommInboundMessageContext(message, {
       connection,
       senderDid: signerDid,

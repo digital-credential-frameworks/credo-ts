@@ -9,6 +9,7 @@ import {
   getShortFormDidPeer4,
   injectable,
   Kms,
+  parseDid,
   toAbsoluteDidUrl,
   utils,
 } from '@credo-ts/core'
@@ -27,6 +28,7 @@ import { DidCommForwardV2Message } from '../modules/routing/protocol/v2/messages
 import { DidCommDocumentService } from '../services/DidCommDocumentService'
 import type { DidCommEncryptedMessage, DidCommPlaintextMessage } from '../types'
 import { isDidCommV2EncryptedMessage, isDidCommV2SignedMessage } from '../util/didcommVersion'
+import { toRecordFormRecipients } from '../util/recordForm'
 import type {
   DidCommV2EnvelopeRecipient,
   DidCommV2KeyAgreementJwk,
@@ -223,8 +225,10 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
     }
     const { recipientKey, matchedKid } = resolved
     // A kid or a skid can name a did:peer:4 by its short form. The rest of the agent gets the form of the
-    // stored record, which is the long form, so that it finds the connection of the two DIDs.
-    const recipientDid = resolved.recipientDid ?? matchedKid.split('#')[0]
+    // stored record, which is the long form, so that it finds the connection of the two DIDs. A kid that names our
+    // key and not our DID gives no recipient DID, so its own DID is put in that form, which `to` is compared with.
+    const recipientDid =
+      resolved.recipientDid ?? (await this.keyResolver.toRecordFormDid(agentContext, parseDid(matchedKid).did))
 
     let resolvedSenderDid: string | undefined
     const { plaintext, senderKey, senderKid } = await this.envelopeService.unpack(agentContext, encryptedMessage, {
@@ -268,15 +272,8 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
 
     this.warnIfNotAddressedToUs(agentContext, unwrapped.to, matchedKid)
 
-    const toInRecordForm = Array.isArray(unwrapped.to)
-      ? [
-          ...new Set(
-            unwrapped.to.map((entry) =>
-              typeof entry === 'string' && areEquivalentDidPeer4Forms(entry, recipientDid) ? recipientDid : entry
-            )
-          ),
-        ]
-      : unwrapped.to
+    // A JWE is encrypted to one DID, so only a bare form of that DID in `to` names us and is converted
+    const toInRecordForm = toRecordFormRecipients(unwrapped.to, [recipientDid])
 
     agentContext.config.logger.debug('Raw DIDComm v2 plaintext (on-wire format, before normalization)', {
       id: unwrapped.id,
@@ -327,20 +324,9 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
       `Verified DIDComm v2 signed message of type '${plaintext.type}' from '${plaintext.from}'`
     )
 
-    // As for an encrypted message, the rest of the agent gets a did:peer:4 in the form of its stored record.
-    // No kid names the recipient of a signed message, so the store tells which entries of `to` it holds.
-    const to = Array.isArray(plaintext.to)
-      ? [
-          ...new Set(
-            await Promise.all(
-              plaintext.to.map((entry) =>
-                typeof entry === 'string' ? this.keyResolver.toRecordFormDid(agentContext, entry) : entry
-              )
-            )
-          ),
-        ]
-      : plaintext.to
-
+    // No kid names the recipient of a signed message, so `to` keeps its DIDs as sent, without duplicates. The message
+    // receiver converts our DID in it once it knows the connection, without looking up each entry
+    const to = Array.isArray(plaintext.to) ? [...new Set(plaintext.to)] : plaintext.to
     return { plaintextMessage: normalizeV2PlaintextToV1({ ...plaintext, to }, agentContext.config.logger), signerDid }
   }
 
