@@ -93,6 +93,40 @@ describe('DidCommV2Envelope', () => {
     expect(plaintextMessage.from).toBe(current.did)
   })
 
+  it('names our DID by its long form when the kid names our key in the short form and the lookup gives no DID', async () => {
+    const recipient = await createKeyAgreementDid()
+    const shortFormDid = getShortFormDidPeer4(recipient.did)
+    expect(shortFormDid).not.toBe(recipient.did)
+    const encrypted = await agent.dependencyManager.resolve(DidCommV2EnvelopeService).packAnoncrypt(
+      agent.context,
+      { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, to: [recipient.did] },
+      {
+        recipients: [
+          { key: recipient.publicJwk, kid: `${shortFormDid}${recipient.didUrl.slice(recipient.did.length)}` },
+        ],
+      }
+    )
+    // The mediator routing and did:key lookups find our key without the DID it belongs to
+    const resolveRecipientKey = DidCommV2KeyResolver.prototype.resolveRecipientKey
+    const withoutRecipientDid = vi
+      .spyOn(DidCommV2KeyResolver.prototype, 'resolveRecipientKey')
+      .mockImplementation(async function (this: DidCommV2KeyResolver, ...args) {
+        const resolved = await resolveRecipientKey.apply(this, args)
+        return resolved && { ...resolved, recipientDid: undefined }
+      })
+
+    try {
+      const { recipientDid, plaintextMessage } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(recipientDid).toBe(recipient.did)
+      expect(plaintextMessage.to).toEqual([recipient.did])
+    } finally {
+      withoutRecipientDid.mockRestore()
+    }
+  })
+
   it('keeps the addressed key when the current DID has no key on the peer curve', async () => {
     const current = await createKeyAgreementDid()
     const createP256Key = async () =>

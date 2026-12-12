@@ -1,4 +1,12 @@
-import { getShortFormDidPeer4, JsonEncoder, toAbsoluteDidUrl, utils } from '@credo-ts/core'
+import {
+  type BaseRecord,
+  getShortFormDidPeer4,
+  InjectionSymbols,
+  JsonEncoder,
+  type StorageService,
+  toAbsoluteDidUrl,
+  utils,
+} from '@credo-ts/core'
 import { firstValueFrom } from 'rxjs'
 import { Agent } from '../../../core/src/agent/Agent'
 import { type EventReplaySubject, setupEventReplaySubjects } from '../../../core/tests'
@@ -16,9 +24,8 @@ import { DidCommProblemReportV2Message } from '../messages'
 import { DidCommBasicMessageEventTypes } from '../modules/basic-messages/DidCommBasicMessageEvents'
 import { DidCommConnectionEventTypes } from '../modules/connections/DidCommConnectionEvents'
 import { DidCommDidRotateMessage, DidCommHangupMessage, DidCommTrustPingMessage } from '../modules/connections/messages'
-import { DidCommDidExchangeState } from '../modules/connections/models'
-import type { DidCommConnectionRecord } from '../modules/connections/repository'
-import { DidCommConnectionService } from '../modules/connections/services/DidCommConnectionService'
+import { DidCommDidExchangeRole, DidCommDidExchangeState } from '../modules/connections/models'
+import { DidCommConnectionRecord, DidCommConnectionRepository } from '../modules/connections/repository'
 import { toDidUrlOfDid } from '../modules/connections/services/helpers'
 import { isDidCommV2EncryptedMessage, isDidCommV2SignedMessage } from '../util/didcommVersion'
 import { DidCommV2EnvelopeService, type DidCommV2PlaintextMessage } from '../v2'
@@ -247,8 +254,6 @@ describe('DidCommMessageReceiver', () => {
           to: [bobShortDid],
         })
         const dispatch = vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch').mockResolvedValue()
-        // Our DID from `to` selects the connection when several connections have the same peer DID
-        const findByDids = vi.spyOn(bobAgent.dependencyManager.resolve(DidCommConnectionService), 'findByDids')
 
         await receive(signed)
 
@@ -256,7 +261,68 @@ describe('DidCommMessageReceiver', () => {
         expect(messageContext.connection?.id).toBe(bobAliceConnection.id)
         // The handlers get the DIDs in the form of the connection record
         expect(messageContext.senderDid).toBe(aliceDid)
-        expect(findByDids).toHaveBeenCalledWith(expect.anything(), { ourDid: bobDid, theirDid: aliceDid })
+        expect(messageContext.message.to).toEqual([bobDid])
+      })
+
+      it('does as many storage queries for a long `to` as for a `to` with one DID', async () => {
+        const bobDid = bobAliceConnection.did as string
+        const storageService = bobAgent.dependencyManager.resolve<StorageService<BaseRecord>>(
+          InjectionSymbols.StorageService
+        )
+        vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch').mockResolvedValue()
+        const findByQuery = vi.spyOn(storageService, 'findByQuery')
+        const queriesToReceive = async (to: string[]) => {
+          const signed = await signAs(aliceAgent, aliceBobConnection.did as string, { ...ping, to })
+          findByQuery.mockClear()
+          await receive(signed)
+          return findByQuery.mock.calls.length
+        }
+        // Short forms of did:peer:4s that the agent does not hold, which a lookup of each entry would query storage for
+        const otherShortFormDids = Array.from(
+          { length: 20 },
+          (_, i) => `did:peer:4zQm${'abcdefghijkmnopqrstuvwxyz'[i]}${'a'.repeat(43)}`
+        )
+
+        expect(await queriesToReceive([...otherShortFormDids, bobDid])).toBe(await queriesToReceive([bobDid]))
+      })
+
+      it('goes with the connection that `to` names when we have several with the signer and `to` names another party first', async () => {
+        const aliceDid = aliceBobConnection.did as string
+        const bobDid = bobAliceConnection.did as string
+        await bobAgent.dependencyManager.resolve(DidCommConnectionRepository).save(
+          bobAgent.context,
+          new DidCommConnectionRecord({
+            role: DidCommDidExchangeRole.Responder,
+            state: DidCommDidExchangeState.Completed,
+            did: 'did:example:another-did-of-bob',
+            theirDid: aliceDid,
+            didcommVersion: 'v2',
+          })
+        )
+        const signed = await signAs(aliceAgent, aliceDid, { ...ping, to: ['did:example:someone-else', bobDid] })
+        const dispatch = vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch').mockResolvedValue()
+
+        await receive(signed)
+
+        const [messageContext] = dispatch.mock.calls[0]
+        expect(messageContext.connection?.id).toBe(bobAliceConnection.id)
+      })
+
+      it('gives the handlers our DID in `to` by its long form when the transport gives the connection', async () => {
+        const bobDid = bobAliceConnection.did as string
+        const signed = await signAs(aliceAgent, aliceBobConnection.did as string, {
+          ...ping,
+          to: [getShortFormDidPeer4(bobDid)],
+        })
+        const dispatch = vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch').mockResolvedValue()
+
+        await bobAgent.dependencyManager
+          .resolve(DidCommMessageReceiver)
+          .receiveMessage(signed, { connection: bobAliceConnection })
+
+        const [messageContext] = dispatch.mock.calls[0]
+        expect(messageContext.connection?.id).toBe(bobAliceConnection.id)
+        expect(messageContext.message.to).toEqual([bobDid])
       })
 
       it.each([
