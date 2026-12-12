@@ -12,6 +12,15 @@ export default function timestamp(): Uint8Array {
 }
 
 /**
+ * The maximum allowed clock skew time in seconds. If an time based validation
+ * is performed against current time (`now`), the validation can be of by the skew
+ * time.
+ *
+ * See https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.5
+ */
+export const DEFAULT_SKEW_TIME = 30
+
+/**
  * Returns the current time in seconds
  */
 export function nowInSeconds() {
@@ -20,6 +29,10 @@ export function nowInSeconds() {
 
 export function addSecondsToDate(date: Date, seconds: number) {
   return new Date(date.getTime() + seconds * 1000)
+}
+
+export function subtractSecondsFromDate(date: Date, seconds: number) {
+  return addSecondsToDate(date, -seconds)
 }
 
 export function dateToSeconds(date: Date) {

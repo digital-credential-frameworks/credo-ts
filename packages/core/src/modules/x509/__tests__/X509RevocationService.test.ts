@@ -50,7 +50,7 @@ describe('X509RevocationService', () => {
   let otherIssuerKey: PublicJwk
 
   beforeAll(async () => {
-    ;({ agent, agentContext, kmsApi, cache } = await setupCrlAgent())
+    ;({ agent, agentContext, kmsApi, cache } = await setupCrlAgent({ validitySkewSeconds: 30 }))
 
     issuerKey = await createP256Key(kmsApi)
     otherIssuerKey = await createP256Key(kmsApi)
@@ -651,6 +651,31 @@ describe('X509RevocationService', () => {
     expect(result.isValid).toBe(true)
   })
 
+  it('accepts a CRL whose thisUpdate is ahead of the verifier clock within the validity skew', async () => {
+    const leaf = await createLeaf({ serialNumber: '3002', crlDistributionPoints: { urls: [FULL_URL] } })
+    mockCrl(FULL_URL, await crlBytes({ entries: [], thisUpdate: new Date(Date.now() + 10 * 1000) }))
+
+    const result = await checkRevocation(leaf, issuerCertificate, { mode: X509RevocationCheckMode.Require })
+    expect(result.isValid).toBe(true)
+  })
+
+  it('rejects a CRL whose thisUpdate is ahead of the verifier clock by more than the validity skew', async () => {
+    const leaf = await createLeaf({ serialNumber: '3003', crlDistributionPoints: { urls: [FULL_URL] } })
+    mockCrl(FULL_URL, await crlBytes({ entries: [], thisUpdate: new Date(Date.now() + 120 * 1000) }))
+
+    const result = await checkRevocation(leaf, issuerCertificate, { mode: X509RevocationCheckMode.Require })
+    expect(result.isValid).toBe(false)
+    expect(result.error?.message).toContain('not yet valid')
+  })
+
+  it('accepts a CRL whose nextUpdate passed within the validity skew', async () => {
+    const leaf = await createLeaf({ serialNumber: '3004', crlDistributionPoints: { urls: [FULL_URL] } })
+    mockCrl(FULL_URL, await crlBytes({ entries: [], nextUpdate: new Date(Date.now() - 10 * 1000) }))
+
+    const result = await checkRevocation(leaf, issuerCertificate, { mode: X509RevocationCheckMode.Require })
+    expect(result.isValid).toBe(true)
+  })
+
   describe('CRL scope and type validation', () => {
     // These CRLs are correctly signed and verify, but their own extensions (delta indicator /
     // issuing distribution point) mean they cannot be treated as an authoritative complete CRL for
@@ -994,6 +1019,39 @@ describe('X509RevocationService', () => {
       })
       expect(result.isValid).toBe(false)
       expect(result.error?.message).toContain('not yet valid')
+    })
+
+    it('reuses the summary for a verification date before thisUpdate within the validity skew', async () => {
+      const leaf = await createLeaf({ serialNumber: '5007', crlDistributionPoints: { urls: [FULL_URL] } })
+      mockCrl(FULL_URL, await crlBytes({ entries: [] }), { times: 2 })
+
+      const first = await checkRevocation(leaf, issuerCertificate, { mode: X509RevocationCheckMode.Require })
+      expect(first.isValid).toBe(true)
+
+      const result = await checkRevocation(leaf, issuerCertificate, {
+        mode: X509RevocationCheckMode.Require,
+        verificationDate: new Date(lastMonth.getTime() - 10 * 1000),
+      })
+      expect(result.isValid).toBe(true)
+      expect(nock.pendingMocks()).toHaveLength(1)
+    })
+
+    it('reuses the summary for a verification date after nextUpdate within the validity skew', async () => {
+      const leaf = await createLeaf({ serialNumber: '5008', crlDistributionPoints: { urls: [FULL_URL] } })
+      mockCrl(FULL_URL, await crlBytes({ entries: [] }), { times: 2 })
+
+      const first = await checkRevocation(leaf, issuerCertificate, {
+        mode: X509RevocationCheckMode.Require,
+        verificationDate: new Date(nextMonth.getTime() - 60 * 1000),
+      })
+      expect(first.isValid).toBe(true)
+
+      const result = await checkRevocation(leaf, issuerCertificate, {
+        mode: X509RevocationCheckMode.Require,
+        verificationDate: new Date(nextMonth.getTime() + 10 * 1000),
+      })
+      expect(result.isValid).toBe(true)
+      expect(nock.pendingMocks()).toHaveLength(1)
     })
 
     it('reports a revoked certificate identically from the summary, including serial normalization', async () => {

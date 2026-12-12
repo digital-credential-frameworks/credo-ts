@@ -98,6 +98,7 @@ export class X509Service {
         providedChain,
         parsedTrustedCertificates,
         verificationDate,
+        agentContext.config.validitySkewSeconds,
         webCrypto
       )
 
@@ -133,7 +134,10 @@ export class X509Service {
 
       // Dates: every certificate from the trust anchor down to the leaf is valid on the verification date
       for (const cert of parsedChain) {
-        await cert.verify({ verificationDate, skipSignatureVerification: true }, webCrypto)
+        await cert.verify(
+          { verificationDate, skipSignatureVerification: true, skewSeconds: agentContext.config.validitySkewSeconds },
+          webCrypto
+        )
       }
 
       validations.chain = { isValid: true }
@@ -224,6 +228,7 @@ export class X509Service {
     presentedChain: X509Certificate[],
     trustedCertificates: X509Certificate[],
     verificationDate: Date,
+    skewSeconds: number,
     webCrypto: CredoWebCrypto
   ) {
     // The issuer name and key identifier of `certificate` point to `issuer`, and the key of `issuer` made its signature
@@ -235,7 +240,7 @@ export class X509Service {
     const isSelfSigned = (certificate: X509Certificate) => isSignedBy(certificate, certificate)
 
     const isValidOnVerificationDate = (certificate: X509Certificate) =>
-      certificate.verify({ verificationDate, skipSignatureVerification: true }, webCrypto).then(
+      certificate.verify({ verificationDate, skipSignatureVerification: true, skewSeconds }, webCrypto).then(
         () => true,
         () => false
       )
