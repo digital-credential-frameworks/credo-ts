@@ -128,7 +128,8 @@ export class JwsService {
     }
 
     if (typeof jws === 'string') {
-      if (!JWS_COMPACT_FORMAT_MATCHER.test(jws)) throw new JwsMalformedError('Invalid JWS. The JWS in not in compact format.')
+      if (!JWS_COMPACT_FORMAT_MATCHER.test(jws))
+        throw new JwsMalformedError('Invalid JWS. The JWS is not in compact format.')
 
       const [protectedHeader, _payload, signature] = jws.split('.')
 
