@@ -51,12 +51,18 @@ export type VerifiedOpenId4VcCredentialHolderBinding = {
   proofType: 'jwt' | 'attestation'
 
   /**
-   * The key attestation that was provided to attest the keys.
+   * The key attestation that was provided to attest the keys. One key attestation covers all `keys`, and `keys[i]`
+   * is `attested_keys[i]` of its payload.
    * Always defined if `proofType` is `attestation`, as well
    * as when `key_attestations_required` is defined in the
    * credential issuer metadata
    */
-  keyAttestation?: VerifiedCredentialRequestAttestationProof | VerifiedCredentialRequestJwtProof
+  keyAttestation?: (VerifiedCredentialRequestAttestationProof | VerifiedCredentialRequestJwtProof) & {
+    /**
+     * The compact key attestation JWT.
+     */
+    jwt: string
+  }
 
   /**
    * The binding method of the keys.

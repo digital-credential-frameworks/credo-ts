@@ -1196,10 +1196,12 @@ describe('OpenId4VcIssuer', () => {
     await handleCredentialResponse(holder.context, credentialResponse.credential, openBadgeCredential)
   })
 
-  describe('credential of another type or format than the requested credential configuration', () => {
+  describe('credential that does not match the credential request', () => {
     const createCredentialResponse = async (
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats & { id: string },
-      credentialRequestToCredentialMapper: OpenId4VciCredentialRequestToCredentialMapper
+      credentialRequestToCredentialMapper: OpenId4VciCredentialRequestToCredentialMapper,
+      createRequest = (options: { issuerMetadata: OpenId4VciMetadata; nonce: string }) =>
+        createCredentialRequest(holder.context, { ...options, credentialConfiguration, kid: holderKid })
     ) => {
       const result = await issuer.openid4vc.issuer.createCredentialOffer({
         issuerId: openId4VcIssuer.issuerId,
@@ -1226,12 +1228,7 @@ describe('OpenId4VcIssuer', () => {
         },
         credentialRequestToCredentialMapper,
         parsedCredentialRequest: await parseCredentialRequestAsWallet(
-          await createCredentialRequest(holder.context, {
-            credentialConfiguration,
-            issuerMetadata,
-            kid: holderKid,
-            nonce: cNonce,
-          })
+          await createRequest({ issuerMetadata, nonce: cNonce })
         ),
       })
     }
@@ -1304,6 +1301,88 @@ describe('OpenId4VcIssuer', () => {
         }))
       ).rejects.toThrow(
         "Invalid credential format returned by sign options. Expected 'dc+sd-jwt', received 'vc+sd-jwt'."
+      )
+    })
+
+    it('rejects an SD-JWT VC credential bound to another key than the holder binding keys', async () => {
+      await expect(
+        createCredentialResponse(universityDegreeCredentialSdJwt, () => ({
+          type: 'credentials',
+          format: 'dc+sd-jwt',
+          credentials: [
+            {
+              payload: { vct: 'UniversityDegreeCredential' },
+              issuer: { method: 'did', didUrl: issuerVerificationMethod.id },
+              holder: { method: 'did', didUrl: issuerVerificationMethod.id },
+            },
+          ],
+        }))
+      ).rejects.toThrow(
+        "Credential request to credential mapper returned credential 0, which is not bound to 'holderBinding.keys[0]'"
+      )
+    })
+
+    it('rejects a jwt_vc_json credential for another credential subject than the holder binding keys', async () => {
+      await expect(
+        createCredentialResponse(openBadgeCredential, () => ({
+          type: 'credentials',
+          format: 'jwt_vc',
+          credentials: [
+            {
+              credential: new W3cCredential({
+                type: openBadgeCredential.credential_definition.type,
+                issuer: new W3cIssuer({ id: issuerDid }),
+                credentialSubject: new W3cCredentialSubject({ id: issuerDid }),
+                issuanceDate: w3cDate(Date.now()),
+              }),
+              verificationMethod: issuerVerificationMethod.id,
+            },
+          ],
+        }))
+      ).rejects.toThrow(
+        "Credential request to credential mapper returned credential 0, which is not bound to 'holderBinding.keys[0]'"
+      )
+    })
+
+    it('rejects SD-JWT VC credentials that are not bound to the holder binding key at the same index', async () => {
+      const createJwkProof = async (issuerMetadata: OpenId4VciMetadata, nonce: string) => {
+        const { keyId, publicJwk } = await holder.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+        return jwsService.createJwsCompact(holder.context, {
+          protectedHeaderOptions: {
+            alg: 'EdDSA',
+            jwk: Kms.PublicJwk.fromPublicJwk(publicJwk),
+            typ: 'openid4vci-proof+jwt',
+          },
+          payload: new JwtPayload({
+            iat: utils.dateToSeconds(new Date()),
+            aud: issuerMetadata.credentialIssuer.credential_issuer,
+            additionalClaims: { nonce },
+          }),
+          key: { keyId },
+        })
+      }
+
+      await expect(
+        createCredentialResponse(
+          universityDegreeCredentialSdJwt,
+          ({ holderBinding }) => ({
+            type: 'credentials',
+            format: 'dc+sd-jwt',
+            credentials: holderBinding.keys.map(() => ({
+              payload: { vct: 'UniversityDegreeCredential' },
+              issuer: { method: 'did', didUrl: issuerVerificationMethod.id },
+              holder: { method: 'jwk', jwk: holderBinding.keys[0].jwk },
+            })),
+          }),
+          async ({ issuerMetadata, nonce }) => ({
+            credential_configuration_id: universityDegreeCredentialSdJwt.id,
+            proofs: {
+              jwt: [await createJwkProof(issuerMetadata, nonce), await createJwkProof(issuerMetadata, nonce)],
+            },
+          })
+        )
+      ).rejects.toThrow(
+        "Credential request to credential mapper returned credential 1, which is not bound to 'holderBinding.keys[1]'"
       )
     })
   })

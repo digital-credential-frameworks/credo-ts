@@ -49,6 +49,11 @@ export interface OpenId4VcIssuanceSessionWalletAttestation {
    * must match in later requests as well.
    */
   confirmationJwkThumbprint?: string
+
+  /**
+   * The latest wallet attestation JWT that Credo verified for this session.
+   */
+  clientAttestationJwt?: string
 }
 
 export interface OpenId4VcIssuanceSessionAuthorization {

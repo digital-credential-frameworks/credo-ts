@@ -27,7 +27,7 @@ import { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig'
 import { OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import type { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuerRecord } from '../repository'
 import { getPkceFromAuthorizationRequest } from '../util/pkce'
-import { getClientAttestationToVerify } from '../util/walletAttestation'
+import { getClientAttestationToVerify, getVerifiedClientAttestation } from '../util/walletAttestation'
 import { handlePushedAuthorizationRequest } from './pushedAuthorizationRequestEndpoint'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
@@ -210,6 +210,7 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
         },
       },
       request,
+      authorizationChallengeRequest: parseResult.authorizationChallengeRequest,
     })
 
     throw new Oauth2ServerErrorResponseError({
@@ -278,6 +279,15 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
     required: config.clientAttestationPopChallengeRequired,
   })
 
+  const verifiedClientAttestation = getVerifiedClientAttestation(parseResult.clientAttestation, clientAttestation)
+  await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+    type: 'authorizationChallengeRequest',
+    issuanceSession,
+    authorizationChallengeRequest,
+    clientAttestation: verifiedClientAttestation,
+    dpop,
+  })
+
   // Bind dpop jwk thumbprint to session
   if (dpop)
     issuanceSession.dpop = {
@@ -290,6 +300,7 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
       // If client attestation is provided at the start, it's required from now on.
       required: true,
       confirmationJwkThumbprint: clientAttestation.clientAttestation.confirmationJwkThumbprint,
+      clientAttestationJwt: verifiedClientAttestation?.jwt,
     }
   }
 
@@ -542,6 +553,20 @@ async function handleAuthorizationChallengeWithAuthSession(options: {
       }
     })
 
+  const verifiedClientAttestation = getVerifiedClientAttestation(parseResult.clientAttestation, clientAttestation)
+  await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+    type: 'authorizationChallengeRequest',
+    issuanceSession,
+    authorizationChallengeRequest,
+    clientAttestation: verifiedClientAttestation,
+    dpop,
+  })
+
+  // Only a session with `walletAttestation` stores it, as this request doesn't decide its `required` value
+  if (verifiedClientAttestation && issuanceSession.walletAttestation) {
+    issuanceSession.walletAttestation.clientAttestationJwt = verifiedClientAttestation.jwt
+  }
+
   // Grant authorization
   const kms = agentContext.resolve(Kms.KeyManagementApi)
   const authorizationCode = TypedArrayEncoder.toBase64Url(kms.randomBytes({ length: 32 }))
@@ -557,6 +582,7 @@ async function handleAuthorizationChallengeWithAuthSession(options: {
         code: authorizationCode,
         codeExpiresAt: authorizationCodeExpiresAt,
       }
+      record.walletAttestation = issuanceSession.walletAttestation
     },
     error: new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidSession,
