@@ -1,3 +1,4 @@
+import { CredoError } from '@credo-ts/core'
 import { DID_COMM_TRANSPORT_QUEUE } from './constants'
 import type {
   DidCommConnectionsModuleConfigOptions,
@@ -26,6 +27,15 @@ export interface DidCommModuleConfigOptions {
   didCommMimeType?: string
   useDidKeyInProtocols?: boolean
   queueTransportRepository?: DidCommQueueTransportRepository
+
+  /**
+   * Most recipients a DIDComm v1 encrypted message may have before it is rejected unread. Each recipient
+   * costs storage lookups before the sender is authenticated, and a message to one service rarely has
+   * more than one or two.
+   *
+   * @default 8
+   */
+  maxV1EnvelopeRecipients?: number
 
   /**
    * Configuration for the connection module.
@@ -137,6 +147,15 @@ export class DidCommModuleConfig<Options extends DidCommModuleConfigOptions = Di
     this._outboundTransports = options?.transports?.outbound ?? []
     this._queueTransportRepository = options?.queueTransportRepository ?? new InMemoryQueueTransportRepository()
 
+    // A value that is not a number, like NaN from an unset environment variable, would switch the limit off with no error
+    const maxV1EnvelopeRecipients = this.options.maxV1EnvelopeRecipients
+    if (
+      maxV1EnvelopeRecipients !== undefined &&
+      (!Number.isInteger(maxV1EnvelopeRecipients) || maxV1EnvelopeRecipients < 1)
+    ) {
+      throw new CredoError(`maxV1EnvelopeRecipients must be a positive integer, received '${maxV1EnvelopeRecipients}'`)
+    }
+
     this.enabledModules = {
       connections: true,
       oob: true,
@@ -208,5 +227,9 @@ export class DidCommModuleConfig<Options extends DidCommModuleConfigOptions = Di
    */
   public get queueTransportRepository() {
     return this._queueTransportRepository
+  }
+
+  public get maxV1EnvelopeRecipients(): number {
+    return this.options.maxV1EnvelopeRecipients ?? 8
   }
 }
