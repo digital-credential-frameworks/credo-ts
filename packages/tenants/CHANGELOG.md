@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.6
+
+### Patch Changes
+
+- b090d56: A DIDComm v1 encrypted message with more recipients than `maxV1EnvelopeRecipients` in the DIDComm module config is rejected before the agent looks for the tenant of the message. Before, every recipient cost a storage lookup with no limit, so an unauthenticated sender could keep an agent with tenants busy with one large message.
+- Updated dependencies [b090d56]
+- Updated dependencies [9863c11]
+  - @credo-ts/didcomm@0.7.6
+  - @credo-ts/core@0.7.6
+
 ## 0.7.5
 
 ### Patch Changes
