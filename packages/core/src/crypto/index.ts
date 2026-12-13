@@ -9,6 +9,7 @@ export type {
   JweKeyAgreementEncryptOptions,
   JweRecipientOptions,
 } from './JweTypes'
+export { JwsMalformedError } from './JwsMalformedError'
 export { JwsService } from './JwsService'
 export type { JwsSigner, JwsSignerDid, JwsSignerJwk, JwsSignerWithJwk, JwsSignerX5c } from './JwsSigner'
 export type {

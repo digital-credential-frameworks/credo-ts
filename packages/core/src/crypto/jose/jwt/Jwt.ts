@@ -43,7 +43,7 @@ export class Jwt {
 
   public static fromSerializedJwt(serializedJwt: string) {
     if (typeof serializedJwt !== 'string' || !Jwt.format.test(serializedJwt)) {
-      throw new CredoError(`Invalid JWT. '${serializedJwt}' does not match JWT regex`)
+      throw new CredoError('Invalid JWT. The JWT is not in compact format.')
     }
 
     const [header, payload, signature] = serializedJwt.split('.')

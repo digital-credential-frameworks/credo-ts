@@ -17,6 +17,7 @@ import { type EncodedX509Certificate } from '../modules/x509/X509ServiceOptions'
 import { injectable } from '../plugins'
 import { isJsonObject } from '../types'
 import { JsonEncoder, TypedArrayEncoder } from '../utils'
+import { JwsMalformedError } from './JwsMalformedError'
 import type { JwsSigner, JwsSignerWithJwk } from './JwsSigner'
 import type {
   Jws,
@@ -102,7 +103,8 @@ export class JwsService {
   }
 
   /**
-   * Verify a JWS
+   * Verify a JWS. Throws a {@link JwsMalformedError} for a JWS that cannot be parsed and an `X509Error` for an
+   * untrusted `x5c` chain, and returns `isValid: false` for a signature that does not verify.
    */
   public async verifyJws(
     agentContext: AgentContext,
@@ -126,7 +128,7 @@ export class JwsService {
     }
 
     if (typeof jws === 'string') {
-      if (!JWS_COMPACT_FORMAT_MATCHER.test(jws)) throw new CredoError(`Invalid JWS compact format for value '${jws}'.`)
+      if (!JWS_COMPACT_FORMAT_MATCHER.test(jws)) throw new JwsMalformedError('Invalid JWS. The JWS in not in compact format.')
 
       const [protectedHeader, _payload, signature] = jws.split('.')
 
@@ -145,7 +147,7 @@ export class JwsService {
     }
 
     if (signatures.length === 0) {
-      throw new CredoError('Unable to verify JWS, no signatures present in JWS.')
+      throw new JwsMalformedError('Unable to verify JWS, no signatures present in JWS.')
     }
 
     const jwsFlattened = {
@@ -155,14 +157,19 @@ export class JwsService {
 
     const jwsSigners: JwsSignerWithJwk[] = []
     for (const jws of signatures) {
-      const protectedJson = JsonEncoder.fromBase64Url(jws.protected)
+      let protectedJson: unknown
+      try {
+        protectedJson = JsonEncoder.fromBase64Url(jws.protected)
+      } catch {
+        // Not kept as the cause, as the JSON parse error quotes the start of the header.
+      }
 
       if (!isJsonObject(protectedJson)) {
-        throw new CredoError('Unable to verify JWS, protected header is not a valid JSON object.')
+        throw new JwsMalformedError('Unable to verify JWS, protected header is not a valid JSON object.')
       }
 
       if (!protectedJson.alg || typeof protectedJson.alg !== 'string') {
-        throw new CredoError('Unable to verify JWS, protected header alg is not provided or not a string.')
+        throw new JwsMalformedError('Unable to verify JWS, protected header alg is not provided or not a string.')
       }
 
       this.assertNoUnsupportedHeaderParameters(protectedJson)
