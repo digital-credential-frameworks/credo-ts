@@ -2,7 +2,12 @@ import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { AskarKeyManagementService, AskarModuleConfig } from '../../../../../askar/src'
 import { AskarStoreManager } from '../../../../../askar/src/AskarStoreManager'
 import { NodeFileSystem } from '../../../../../node/src/NodeFileSystem'
-import { getAgentConfig, getAgentContext, getAskarStoreConfig } from '../../../../tests/helpers'
+import {
+  getAgentConfig,
+  getAgentContext,
+  getAskarStoreConfig,
+  mockDereferenceVerificationMethod,
+} from '../../../../tests/helpers'
 import type { AgentContext } from '../../../agent/context'
 import { MultiBaseEncoder, TypedArrayEncoder } from '../../../utils'
 import { DidKey, DidsApi, parseDid } from '../../dids'
@@ -139,8 +144,10 @@ const unsupportedKeyMessage =
 
 // did:key documents are derived from the identifier, the KMS key ids come from the imported spec keys
 function mockDidsApi(kmsKeyIdsByDid: Record<string, string>) {
+  const resolveDidDocument = vi.fn(async (didUrl: string) => DidKey.fromDid(parseDid(didUrl).did).didDocument)
   return {
-    resolveDidDocument: vi.fn(async (didUrl: string) => DidKey.fromDid(parseDid(didUrl).did).didDocument),
+    resolveDidDocument,
+    dereferenceVerificationMethod: mockDereferenceVerificationMethod(resolveDidDocument),
     getCreatedDids: vi.fn(async ({ did }: { did: string }) => {
       const kmsKeyId = kmsKeyIdsByDid[did]
       if (!kmsKeyId) return []
