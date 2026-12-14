@@ -46,10 +46,7 @@ describe('DIDComm v2 modules', () => {
       await aliceAgent.initialize()
       ;[faberReplay, aliceReplay] = setupEventReplaySubjects(
         [faberAgent, aliceAgent],
-        [
-          DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-          DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-        ]
+        [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
       )
       ;[faberConnection, aliceConnection] = await makeConnection(faberAgent, aliceAgent, { didCommVersion: 'v2' })
       expect(faberConnection.didcommVersion).toBe('v2')
@@ -61,7 +58,10 @@ describe('DIDComm v2 modules', () => {
     })
 
     it('exchanges basic messages over DIDComm v2', async () => {
-      const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'Hello over v2')
+      const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceConnection.id,
+        content: 'Hello over v2',
+      })
       expect(helloRecord.content).toBe('Hello over v2')
 
       const receivedHello = await waitForBasicMessageSubject(faberReplay, {
@@ -70,7 +70,10 @@ describe('DIDComm v2 modules', () => {
       })
       expect(receivedHello.content).toBe('Hello over v2')
 
-      const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage(faberConnection.id, 'How are you? (v2)')
+      const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberConnection.id,
+        content: 'How are you? (v2)',
+      })
       expect(replyRecord.content).toBe('How are you? (v2)')
 
       const receivedReply = await waitForBasicMessageSubject(aliceReplay, {
@@ -81,7 +84,10 @@ describe('DIDComm v2 modules', () => {
     })
 
     it('sends basic message with parentThreadId over DIDComm v2', async () => {
-      const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'Threaded hello')
+      const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceConnection.id,
+        content: 'Threaded hello',
+      })
       expect(helloRecord.content).toBe('Threaded hello')
 
       const helloMessage = await waitForBasicMessageSubject(faberReplay, {
@@ -89,13 +95,13 @@ describe('DIDComm v2 modules', () => {
         content: 'Threaded hello',
       })
 
-      const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage(
-        faberConnection.id,
-        'Threaded reply',
-        helloMessage.id
-      )
+      const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberConnection.id,
+        content: 'Threaded reply',
+        parentThreadId: helloMessage.threadId,
+      })
       expect(replyRecord.content).toBe('Threaded reply')
-      expect(replyRecord.parentThreadId).toBe(helloMessage.id)
+      expect(replyRecord.parentThreadId).toBe(helloMessage.threadId)
 
       await waitForBasicMessageSubject(aliceReplay, {
         threadId: replyRecord.threadId,

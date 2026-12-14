@@ -252,7 +252,7 @@ export class Faber extends BaseAgent {
 
   public async sendMessage(message: string) {
     const connectionRecord = await this.getConnectionRecord()
-    await this.agent.didcomm.basicMessages.sendMessage(connectionRecord.id, message)
+    await this.agent.didcomm.basicMessages.sendMessage({ connectionId: connectionRecord.id, content: message })
   }
 
   public async exit() {

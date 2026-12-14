@@ -125,7 +125,10 @@ export async function e2eTest(
   )
 
   const message = 'hello, world'
-  const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage(senderConnection.id, message)
+  const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage({
+    connectionId: senderConnection.id,
+    content: message,
+  })
 
   const basicMessage = await waitForBasicMessageSubject(receiverReplay, {
     threadId,

@@ -1,9 +1,11 @@
 import type { Query, QueryOptions } from '@credo-ts/core'
-import { AgentContext, injectable } from '@credo-ts/core'
+import { AgentContext, CredoError, injectable } from '@credo-ts/core'
 import { DidCommMessageSender } from '../../DidCommMessageSender'
 import { DidCommModuleConfig } from '../../DidCommModuleConfig'
 import { DidCommOutboundMessageContext } from '../../models'
 import { DidCommConnectionService } from '../connections/services'
+import type { SendBasicMessageOptions } from './DidCommBasicMessagesApiOptions'
+import type { DidCommBasicMessageProtocolVersion } from './DidCommBasicMessagesModuleConfig'
 import { DidCommBasicMessagesModuleConfig } from './DidCommBasicMessagesModuleConfig'
 import { DidCommBasicMessageV2Service } from './protocol/v2'
 import type { DidCommBasicMessageRecord } from './repository/DidCommBasicMessageRecord'
@@ -38,46 +40,56 @@ export class DidCommBasicMessagesApi {
   }
 
   /**
-   * Send a message to an active connection
+   * Send a basic message to an active connection
    *
-   * @param connectionId Connection Id
-   * @param message Message contents
-   * @param parentThreadId Thread id of the parent thread, if any
-   * @param lang Language of the message contents, such as `en`. Omitted, the message gives no language.
    * @throws {RecordNotFoundError} If connection is not found
    * @throws {MessageSendingError} If message is undeliverable
    * @returns the created record
    */
-  public async sendMessage(connectionId: string, message: string, parentThreadId?: string, lang?: string) {
-    const connection = await this.connectionService.getById(this.agentContext, connectionId)
+  public async sendMessage(options: SendBasicMessageOptions): Promise<DidCommBasicMessageRecord> {
+    const { connectionId, content, parentThreadId, lang } = options
+    const connectionRecord = await this.connectionService.getById(this.agentContext, connectionId)
 
-    const useBmV2 =
-      this.config.protocols.includes('v2') &&
-      this.didcommModuleConfig.didcommVersions.includes('v2') &&
-      connection.didcommVersion === 'v2'
+    const protocolVersion =
+      options.protocolVersion ??
+      (connectionRecord.didcommVersion === 'v2' && this.isProtocolEnabled('v2') ? 'v2' : 'v1')
+    const basicMessageService = this.getService(protocolVersion)
 
-    const { message: basicMessage, record: basicMessageRecord } = useBmV2
-      ? await this.basicMessageV2Service.createMessage(this.agentContext, message, connection, parentThreadId, lang)
-      : await this.basicMessageService.createMessage(this.agentContext, message, connection, parentThreadId, lang)
+    const { message, record } = await basicMessageService.createMessage(this.agentContext, {
+      content,
+      connectionRecord,
+      parentThreadId,
+      lang,
+    })
 
-    const outboundMessageContext = new DidCommOutboundMessageContext(basicMessage, {
+    const outboundMessageContext = new DidCommOutboundMessageContext(message, {
       agentContext: this.agentContext,
-      connection,
-      associatedRecord: basicMessageRecord,
+      connection: connectionRecord,
+      associatedRecord: record,
     })
 
     await this.messageSender.sendMessage(outboundMessageContext)
-    return basicMessageRecord
+    return record
   }
 
   /**
-   * Retrieve all basic messages matching a given query
+   * Retrieve all basic message records
    *
-   * @param query The query
-   * @param queryOptions The query options
-   * @returns array containing all matching records
+   * @returns List containing all basic message records
    */
-  public async findAllByQuery(query: Query<DidCommBasicMessageRecord>, queryOptions?: QueryOptions) {
+  public getAll(): Promise<DidCommBasicMessageRecord[]> {
+    return this.basicMessageService.getAll(this.agentContext)
+  }
+
+  /**
+   * Retrieve all basic message records matching a given query
+   *
+   * @returns List containing all basic message records matching the query
+   */
+  public findAllByQuery(
+    query: Query<DidCommBasicMessageRecord>,
+    queryOptions?: QueryOptions
+  ): Promise<DidCommBasicMessageRecord[]> {
     return this.basicMessageService.findAllByQuery(this.agentContext, query, queryOptions)
   }
 
@@ -86,11 +98,20 @@ export class DidCommBasicMessagesApi {
    *
    * @param basicMessageRecordId The basic message record id
    * @throws {RecordNotFoundError} If no record is found
-   * @return The basic message record
-   *
+   * @returns The basic message record
    */
-  public async getById(basicMessageRecordId: string) {
+  public getById(basicMessageRecordId: string): Promise<DidCommBasicMessageRecord> {
     return this.basicMessageService.getById(this.agentContext, basicMessageRecordId)
+  }
+
+  /**
+   * Find a basic message record by id
+   *
+   * @param basicMessageRecordId The basic message record id
+   * @returns The basic message record or null if not found
+   */
+  public findById(basicMessageRecordId: string): Promise<DidCommBasicMessageRecord | null> {
+    return this.basicMessageService.findById(this.agentContext, basicMessageRecordId)
   }
 
   /**
@@ -99,19 +120,35 @@ export class DidCommBasicMessagesApi {
    * @param threadId The thread id
    * @throws {RecordNotFoundError} If no record is found
    * @throws {RecordDuplicateError} If multiple records are found
-   * @returns The connection record
+   * @returns The basic message record
    */
-  public async getByThreadId(basicMessageRecordId: string) {
-    return this.basicMessageService.getByThreadId(this.agentContext, basicMessageRecordId)
+  public getByThreadId(threadId: string): Promise<DidCommBasicMessageRecord> {
+    return this.basicMessageService.getByThreadId(this.agentContext, threadId)
   }
 
   /**
    * Delete a basic message record by id
    *
-   * @param connectionId the basic message record id
+   * @param basicMessageRecordId The basic message record id
    * @throws {RecordNotFoundError} If no record is found
    */
-  public async deleteById(basicMessageRecordId: string) {
+  public async deleteById(basicMessageRecordId: string): Promise<void> {
     await this.basicMessageService.deleteById(this.agentContext, basicMessageRecordId)
+  }
+
+  // A protocol version is registered only when the DIDComm version of the same name is enabled
+  private isProtocolEnabled(protocolVersion: DidCommBasicMessageProtocolVersion) {
+    return (
+      this.config.protocols.includes(protocolVersion) &&
+      this.didcommModuleConfig.didcommVersions.includes(protocolVersion)
+    )
+  }
+
+  private getService(protocolVersion: DidCommBasicMessageProtocolVersion) {
+    if (!this.isProtocolEnabled(protocolVersion)) {
+      throw new CredoError(`No basic message protocol registered for protocol version ${protocolVersion}`)
+    }
+
+    return protocolVersion === 'v2' ? this.basicMessageV2Service : this.basicMessageService
   }
 }

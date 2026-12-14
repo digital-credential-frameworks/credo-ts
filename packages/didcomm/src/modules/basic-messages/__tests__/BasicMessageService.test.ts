@@ -35,8 +35,11 @@ describe('BasicMessageService', () => {
   })
 
   describe('createMessage', () => {
-    it('creates message and record, and emits message and basic message record', async () => {
-      const { message } = await basicMessageService.createMessage(agentContext, 'hello', mockConnectionRecord)
+    it('creates message and record, and emits the basic message record', async () => {
+      const { message } = await basicMessageService.createMessage(agentContext, {
+        content: 'hello',
+        connectionRecord: mockConnectionRecord,
+      })
 
       expect(message.content).toBe('hello')
       expect(message.l10n).toBeUndefined()
@@ -52,28 +55,26 @@ describe('BasicMessageService', () => {
             content: 'hello',
             role: DidCommBasicMessageRole.Sender,
           }),
-          message,
         },
       })
     })
   })
 
   describe('createMessage with a language', () => {
-    it('sets ~l10n only when a locale is given', async () => {
-      const { message } = await basicMessageService.createMessage(
-        agentContext,
-        'bonjour',
-        mockConnectionRecord,
-        undefined,
-        'fr'
-      )
+    it('sets ~l10n only when a language is given', async () => {
+      const { message, record } = await basicMessageService.createMessage(agentContext, {
+        content: 'bonjour',
+        connectionRecord: mockConnectionRecord,
+        lang: 'fr',
+      })
 
       expect(message.l10n?.locale).toBe('fr')
+      expect(record.lang).toBe('fr')
     })
   })
 
   describe('save', () => {
-    it('stores record and emits message and basic message record', async () => {
+    it('stores record and emits the basic message record', async () => {
       const basicMessage = new DidCommBasicMessage({
         id: '123',
         content: 'message',
@@ -94,19 +95,33 @@ describe('BasicMessageService', () => {
             content: basicMessage.content,
             role: DidCommBasicMessageRole.Receiver,
           }),
-          message: messageContext.message,
         },
       })
     })
   })
 
-  describe('createMessage (v2 service)', () => {
-    it('creates v2 message and record with protocolVersion 2.0', async () => {
-      const { message, record } = await basicMessageV2Service.createMessage(
-        agentContext,
-        'hello v2',
+  describe('save with a language', () => {
+    it.each([
+      ['1.0', () => basicMessageService, new DidCommBasicMessage({ content: 'bonjour', locale: 'fr' })],
+      ['2.0', () => basicMessageV2Service, new DidCommBasicMessageV2({ content: 'bonjour', lang: 'fr' })],
+    ] as const)('stores the language of a received basic message %s', async (_, getService, message) => {
+      vi.mocked(basicMessageRepository.save).mockClear()
+
+      await getService().save(
+        new DidCommInboundMessageContext(message, { agentContext }) as never,
         mockConnectionRecord
       )
+
+      expect(vi.mocked(basicMessageRepository.save).mock.calls[0][1].lang).toBe('fr')
+    })
+  })
+
+  describe('createMessage (v2 service)', () => {
+    it('creates v2 message and record with protocolVersion 2.0', async () => {
+      const { message, record } = await basicMessageV2Service.createMessage(agentContext, {
+        content: 'hello v2',
+        connectionRecord: mockConnectionRecord,
+      })
 
       expect(message).toBeInstanceOf(DidCommBasicMessageV2)
       expect(message.content).toBe('hello v2')
@@ -114,7 +129,7 @@ describe('BasicMessageService', () => {
 
       expect(basicMessageRepository.save).toHaveBeenCalledWith(agentContext, expect.any(DidCommBasicMessageRecord))
       expect(eventEmitter.emit).toHaveBeenCalledWith(agentContext, {
-        type: 'DidCommBasicMessageV2StateChanged',
+        type: 'DidCommBasicMessageStateChanged',
         payload: {
           basicMessageRecord: expect.objectContaining({
             connectionId: mockConnectionRecord.id,
@@ -122,44 +137,40 @@ describe('BasicMessageService', () => {
             role: DidCommBasicMessageRole.Sender,
             protocolVersion: 'v2',
           }),
-          message: expect.any(DidCommBasicMessageV2),
         },
       })
     })
 
     it('creates v2 message with parentThreadId', async () => {
-      const { message, record } = await basicMessageV2Service.createMessage(
-        agentContext,
-        'reply',
-        mockConnectionRecord,
-        'parent-thread-id'
-      )
+      const { message, record } = await basicMessageV2Service.createMessage(agentContext, {
+        content: 'reply',
+        connectionRecord: mockConnectionRecord,
+        parentThreadId: 'parent-thread-id',
+      })
 
       expect(message.thread?.parentThreadId).toBe('parent-thread-id')
       expect(record.parentThreadId).toBe('parent-thread-id')
     })
 
     it('sets lang only when a language is given', async () => {
-      const { message: withoutLang } = await basicMessageV2Service.createMessage(
-        agentContext,
-        'hello',
-        mockConnectionRecord
-      )
-      const { message: withLang } = await basicMessageV2Service.createMessage(
-        agentContext,
-        'hola',
-        mockConnectionRecord,
-        undefined,
-        'es'
-      )
+      const { message: withoutLang } = await basicMessageV2Service.createMessage(agentContext, {
+        content: 'hello',
+        connectionRecord: mockConnectionRecord,
+      })
+      const { message: withLang, record } = await basicMessageV2Service.createMessage(agentContext, {
+        content: 'hola',
+        connectionRecord: mockConnectionRecord,
+        lang: 'es',
+      })
 
       expect(withoutLang.lang).toBeUndefined()
       expect(withLang.lang).toBe('es')
+      expect(record.lang).toBe('es')
     })
   })
 
   describe('save (v2 service)', () => {
-    it('stores v2 record and emits DidCommBasicMessageV2StateChanged', async () => {
+    it('stores v2 record and emits DidCommBasicMessageStateChanged', async () => {
       const basicMessageV2 = new DidCommBasicMessageV2({
         id: '123',
         content: 'message v2',
@@ -179,7 +190,7 @@ describe('BasicMessageService', () => {
       expect(savedRecord.role).toBe(DidCommBasicMessageRole.Receiver)
 
       expect(eventEmitter.emit).toHaveBeenCalledWith(agentContext, {
-        type: 'DidCommBasicMessageV2StateChanged',
+        type: 'DidCommBasicMessageStateChanged',
         payload: {
           basicMessageRecord: expect.objectContaining({
             connectionId: mockConnectionRecord.id,
@@ -187,7 +198,6 @@ describe('BasicMessageService', () => {
             role: DidCommBasicMessageRole.Receiver,
             protocolVersion: 'v2',
           }),
-          message: messageContext.message,
         },
       })
     })

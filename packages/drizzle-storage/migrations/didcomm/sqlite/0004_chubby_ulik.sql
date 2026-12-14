@@ -1,0 +1,1 @@
+ALTER TABLE `DidcommBasicMessage` ADD `lang` text;

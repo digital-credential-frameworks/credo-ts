@@ -1,7 +1,6 @@
 import type { Agent } from '@credo-ts/core'
 import type {
   DidCommBasicMessageStateChangedEvent,
-  DidCommBasicMessageV2StateChangedEvent,
   DidCommCredentialExchangeRecord,
   DidCommCredentialStateChangedEvent,
   DidCommProofExchangeRecord,
@@ -95,16 +94,7 @@ export class Listener {
       DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
       async (event: DidCommBasicMessageStateChangedEvent) => {
         if (event.payload.basicMessageRecord.role === DidCommBasicMessageRole.Receiver) {
-          showReceivedMessage(event.payload.message.content)
-        }
-      }
-    )
-
-    agent.events.on(
-      DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-      async (event: DidCommBasicMessageV2StateChangedEvent) => {
-        if (event.payload.basicMessageRecord.role === DidCommBasicMessageRole.Receiver) {
-          showReceivedMessage(event.payload.message.content)
+          showReceivedMessage(event.payload.basicMessageRecord.content)
         }
       }
     )

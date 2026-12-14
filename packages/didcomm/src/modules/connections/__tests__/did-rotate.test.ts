@@ -133,11 +133,11 @@ describe('Rotation E2E tests', () => {
       expect(bobAliceConnection?.theirDid).toEqual(oldDid)
 
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -164,11 +164,11 @@ describe('Rotation E2E tests', () => {
       expect(newBobAliceConnection.previousTheirDids).toContain(oldDid)
 
       // Send message to new did
-      const { threadId: newDidMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: newDidMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello new did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello new did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, {
         threadId: newDidMessageThreadId,
@@ -179,11 +179,11 @@ describe('Rotation E2E tests', () => {
 
     test('Rotate succesfully and send messages to previous did afterwards', async () => {
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -235,7 +235,10 @@ describe('Rotation E2E tests', () => {
       expect((await aliceAgent.didcomm.connections.getById(aliceBobConnection.id)).did).toEqual(longFormDid)
       expect((await bobAgent.didcomm.connections.getById(bobAliceConnection.id)).theirDid).toEqual(longFormDid)
 
-      const { threadId } = await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection.id, 'Hello new did')
+      const { threadId } = await bobAgent.didcomm.basicMessages.sendMessage({
+        connectionId: bobAliceConnection.id,
+        content: 'Hello new did',
+      })
       await expect(
         waitForBasicMessageSubject(aliceReplay, { threadId, connectionId: aliceBobConnection.id })
       ).resolves.toMatchObject({ content: 'Hello new did' })
@@ -248,11 +251,11 @@ describe('Rotation E2E tests', () => {
       expect(bobAliceConnection?.theirDid).toEqual(oldDid)
 
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -314,11 +317,11 @@ describe('Rotation E2E tests', () => {
       expect(newBobAliceConnection.previousTheirDids).toContain(oldDid)
 
       // Send message to new did
-      const { threadId: newDidMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: newDidMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello new did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello new did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, {
         threadId: newDidMessageThreadId,
@@ -329,11 +332,11 @@ describe('Rotation E2E tests', () => {
 
     test('Rotate succesfully and send messages to previous did afterwards', async () => {
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -421,11 +424,11 @@ describe('Rotation E2E tests', () => {
 
     test('Rotate failed and send messages to previous did afterwards', async () => {
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -483,11 +486,11 @@ describe('Rotation E2E tests', () => {
       })
 
       // Send message to stored did (should be the previous one)
-      const { threadId: messageAfterFailureThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: messageAfterFailureThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Message after did rotation failure'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Message after did rotation failure',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, {
         threadId: messageAfterFailureThreadId,
@@ -580,11 +583,11 @@ describe('Rotation E2E tests', () => {
   describe('Hangup', () => {
     test('Hangup without record deletion', async () => {
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -631,8 +634,11 @@ describe('Rotation E2E tests', () => {
 
       // If Bob attempts to send a message to Alice after they received the hangup, framework should reject it
       await expect(
-        // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection?.id!, 'Message after hangup')
+        bobAgent.didcomm.basicMessages.sendMessage({
+          // biome-ignore lint/style/noNonNullAssertion: no explanation
+          connectionId: bobAliceConnection?.id!,
+          content: 'Message after hangup',
+        })
       ).rejects.toThrow()
 
       // Subscribe before sending, as delivery may be synchronous
@@ -651,11 +657,11 @@ describe('Rotation E2E tests', () => {
 
     test('Hangup and delete connection record', async () => {
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -696,11 +702,11 @@ describe('Rotation E2E tests', () => {
 
     test('Event emitted after processing hangup', async () => {
       // Send message to initial did
-      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage(
+      const { threadId: initialMessageThreadId } = await bobAgent.didcomm.basicMessages.sendMessage({
         // biome-ignore lint/style/noNonNullAssertion: no explanation
-        bobAliceConnection?.id!,
-        'Hello initial did'
-      )
+        connectionId: bobAliceConnection?.id!,
+        content: 'Hello initial did',
+      })
 
       await waitForBasicMessageSubject(aliceReplay, { threadId: initialMessageThreadId, content: 'Hello initial did' })
 
@@ -748,7 +754,6 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
       [aliceAgent, bobAgent],
       [
         DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-        DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
         DidCommConnectionEventTypes.DidCommConnectionDidRotated,
       ]
     )
@@ -1022,8 +1027,11 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
     // biome-ignore lint/style/noNonNullAssertion: no explanation
     expect(JsonEncoder.fromBase64Url(rotation!.fromPriorJwt.split('.')[0]).kid).toMatch(`${oldAliceDid}#`)
 
-    // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await aliceAgent.didcomm.basicMessages.sendMessage(aliceBobConnection?.id!, 'hello rotated')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      // biome-ignore lint/style/noNonNullAssertion: no explanation
+      connectionId: aliceBobConnection?.id!,
+      content: 'hello rotated',
+    })
     await waitForBasicMessageSubject(bobReplay, { content: 'hello rotated' })
 
     // biome-ignore lint/style/noNonNullAssertion: no explanation
@@ -1033,7 +1041,7 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
 
     // Bob replies to the new DID; this acknowledges the rotation and Alice clears the pending JWT.
     // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection?.id!, 'ack')
+    await bobAgent.didcomm.basicMessages.sendMessage({ connectionId: bobAliceConnection?.id!, content: 'ack' })
     await waitForBasicMessageSubject(aliceReplay, { content: 'ack' })
 
     // biome-ignore lint/style/noNonNullAssertion: no explanation
@@ -1056,8 +1064,11 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
     expect(aliceAfter?.did).toEqual(newDid)
     expect(aliceAfter?.previousDids).toContain(oldAliceDid)
 
-    // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await aliceAgent.didcomm.basicMessages.sendMessage(aliceBobConnection?.id!, 'after rotate')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      // biome-ignore lint/style/noNonNullAssertion: no explanation
+      connectionId: aliceBobConnection?.id!,
+      content: 'after rotate',
+    })
     await waitForBasicMessageSubject(bobReplay, { content: 'after rotate' })
 
     // biome-ignore lint/style/noNonNullAssertion: no explanation
@@ -1080,7 +1091,10 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
     expect(newDid).toEqual(longFormDid)
     expect((await aliceAgent.didcomm.connections.getById(aliceBobConnection.id)).did).toEqual(longFormDid)
 
-    const sent = await aliceAgent.didcomm.basicMessages.sendMessage(aliceBobConnection.id, 'after rotate to short form')
+    const sent = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceBobConnection.id,
+      content: 'after rotate to short form',
+    })
     await expect(
       waitForBasicMessageSubject(bobReplay, { threadId: sent.threadId, connectionId: bobAliceConnection.id })
     ).resolves.toMatchObject({ content: 'after rotate to short form' })
@@ -1088,7 +1102,10 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
     const bobAfter = await bobAgent.didcomm.connections.getById(bobAliceConnection.id)
     expect(bobAfter.theirDid).toEqual(longFormDid)
 
-    const reply = await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection.id, 'reply to long form')
+    const reply = await bobAgent.didcomm.basicMessages.sendMessage({
+      connectionId: bobAliceConnection.id,
+      content: 'reply to long form',
+    })
     await expect(
       waitForBasicMessageSubject(aliceReplay, { threadId: reply.threadId, connectionId: aliceBobConnection.id })
     ).resolves.toMatchObject({ content: 'reply to long form' })
@@ -1126,7 +1143,9 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
       connection.did = did
       connection.metadata.set(DidCommConnectionMetadataKeys.DidRotateV2, { fromPriorJwt, priorDid: did, newDid: did })
       await connectionService.update(aliceAgent.context, connection)
-      return captureFromAlice(() => aliceAgent.didcomm.basicMessages.sendMessage(connection.id, content))
+      return captureFromAlice(() =>
+        aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: connection.id, content })
+      )
     }
 
     const receiveOnBob = (message: DidCommV2EncryptedMessage) =>
@@ -1190,7 +1209,10 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
 
       const verifyFromPrior = vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDidRotateV2Service), 'verifyFromPrior')
       try {
-        await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'retransmitted rotation')
+        await aliceAgent.didcomm.basicMessages.sendMessage({
+          connectionId: aliceConnection.id,
+          content: 'retransmitted rotation',
+        })
         await waitForBasicMessageSubject(bobReplay, { content: 'retransmitted rotation' })
         expect(verifyFromPrior).not.toHaveBeenCalled()
       } finally {
@@ -1278,7 +1300,7 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
       // biome-ignore lint/style/noNonNullAssertion: no explanation
       const rotationJwt = aliceRotateService().getPendingFromPrior(aliceConnection)!
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection!.id, 'ack')
+      await bobAgent.didcomm.basicMessages.sendMessage({ connectionId: bobAliceConnection!.id, content: 'ack' })
       await waitForBasicMessageSubject(aliceReplay, { content: 'ack' })
 
       const fromPrior = signAgain
@@ -1484,8 +1506,11 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
 
     test('a message sent from the old DID that arrives after the rotation is ignored', async () => {
       const stale = await captureFromAlice(() =>
-        // biome-ignore lint/style/noNonNullAssertion: no explanation
-        aliceAgent.didcomm.basicMessages.sendMessage(aliceBobConnection!.id, 'sent before rotation')
+        aliceAgent.didcomm.basicMessages.sendMessage({
+          // biome-ignore lint/style/noNonNullAssertion: no explanation
+          connectionId: aliceBobConnection!.id,
+          content: 'sent before rotation',
+        })
       )
       const newDid = await rotateAlice()
 
@@ -1498,11 +1523,11 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
     test('a message authcrypted by another DID with the key of a superseded peer DID is ignored', async () => {
       const supersededDid = await rotateAlice()
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection!.id, 'ack first')
+      await bobAgent.didcomm.basicMessages.sendMessage({ connectionId: bobAliceConnection!.id, content: 'ack first' })
       await waitForBasicMessageSubject(aliceReplay, { content: 'ack first' })
       await rotateAlice()
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection!.id, 'ack second')
+      await bobAgent.didcomm.basicMessages.sendMessage({ connectionId: bobAliceConnection!.id, content: 'ack second' })
       await waitForBasicMessageSubject(aliceReplay, { content: 'ack second' })
       expect((await getBobConnection()).previousTheirDids).toContain(supersededDid)
 
@@ -1597,8 +1622,11 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
       if (!didState.did) throw new Error('P-256 DID was not created')
 
       const p256Did = await rotateAlice(didState.did)
-      // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await bobAgent.didcomm.basicMessages.sendMessage(bobAliceConnection!.id, 'reached p-256 did')
+      await bobAgent.didcomm.basicMessages.sendMessage({
+        // biome-ignore lint/style/noNonNullAssertion: no explanation
+        connectionId: bobAliceConnection!.id,
+        content: 'reached p-256 did',
+      })
       await waitForBasicMessageSubject(aliceReplay, { content: 'reached p-256 did' })
 
       const newDid = await rotateAlice()
@@ -1668,10 +1696,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     await accepterTwo.initialize()
     ;[inviterReplay, accepterReplay, accepterTwoReplay] = setupEventReplaySubjects(
       [inviter, accepter, accepterTwo],
-      [
-        DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-        DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-      ]
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
     )
   })
 
@@ -1696,8 +1721,11 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     expect(accepterConnection?.theirDid).toEqual(invitationDid)
 
     // First inbound from accepter to invitation DID triggers inviter-side auto-create + rotation.
-    // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(accepterConnection?.id!, 'hi from accepter')
+    await accepter.didcomm.basicMessages.sendMessage({
+      // biome-ignore lint/style/noNonNullAssertion: no explanation
+      connectionId: accepterConnection?.id!,
+      content: 'hi from accepter',
+    })
     await waitForBasicMessageSubject(inviterReplay, { content: 'hi from accepter' })
 
     const inviterConnections = await inviter.didcomm.connections.findAllByOutOfBandId(invitation.id)
@@ -1711,7 +1739,10 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     expect(pending?.newDid).toEqual(inviterConnection.did)
     expect(pending?.fromPriorJwt).toBeDefined()
 
-    await inviter.didcomm.basicMessages.sendMessage(inviterConnection.id, 'hi from inviter (rotated)')
+    await inviter.didcomm.basicMessages.sendMessage({
+      connectionId: inviterConnection.id,
+      content: 'hi from inviter (rotated)',
+    })
     await waitForBasicMessageSubject(accepterReplay, { content: 'hi from inviter (rotated)' })
 
     // biome-ignore lint/style/noNonNullAssertion: no explanation
@@ -1721,7 +1752,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
 
     // Accepter now replies to the inviter's new DID; inviter clears pending rotation.
     // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(accepterConnection?.id!, 'ack')
+    await accepter.didcomm.basicMessages.sendMessage({ connectionId: accepterConnection?.id!, content: 'ack' })
     await waitForBasicMessageSubject(inviterReplay, { content: 'ack' })
 
     const inviterCleared = await inviter.didcomm.connections.findById(inviterConnection.id)
@@ -1741,8 +1772,11 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
       { label: '' }
     )
     expect(firstAccepterConnection?.theirDid).toEqual(invitationDid)
-    // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(firstAccepterConnection?.id!, 'first hello')
+    await accepter.didcomm.basicMessages.sendMessage({
+      // biome-ignore lint/style/noNonNullAssertion: no explanation
+      connectionId: firstAccepterConnection?.id!,
+      content: 'first hello',
+    })
     await waitForBasicMessageSubject(inviterReplay, { content: 'first hello' })
 
     const { connectionRecord: secondAccepterConnection } = await accepterTwo.didcomm.oob.receiveInvitation(
@@ -1750,8 +1784,11 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
       { label: '' }
     )
     expect(secondAccepterConnection?.theirDid).toEqual(invitationDid)
-    // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepterTwo.didcomm.basicMessages.sendMessage(secondAccepterConnection?.id!, 'second hello')
+    await accepterTwo.didcomm.basicMessages.sendMessage({
+      // biome-ignore lint/style/noNonNullAssertion: no explanation
+      connectionId: secondAccepterConnection?.id!,
+      content: 'second hello',
+    })
     await waitForBasicMessageSubject(inviterReplay, { content: 'second hello' })
 
     const inviterConnections = await inviter.didcomm.connections.findAllByOutOfBandId(invitation.id)
@@ -1788,8 +1825,14 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
 
     // Each accepter receives the inviter's own per-pair rotated DID, not the invitation DID nor the
     // other accepter's per-pair DID.
-    await inviter.didcomm.basicMessages.sendMessage(inviterToFirst.id, 'hello first (rotated)')
-    await inviter.didcomm.basicMessages.sendMessage(inviterToSecond.id, 'hello second (rotated)')
+    await inviter.didcomm.basicMessages.sendMessage({
+      connectionId: inviterToFirst.id,
+      content: 'hello first (rotated)',
+    })
+    await inviter.didcomm.basicMessages.sendMessage({
+      connectionId: inviterToSecond.id,
+      content: 'hello second (rotated)',
+    })
     await waitForBasicMessageSubject(accepterReplay, { content: 'hello first (rotated)' })
     await waitForBasicMessageSubject(accepterTwoReplay, { content: 'hello second (rotated)' })
 
@@ -1850,8 +1893,11 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
       invitation.outOfBandInvitation,
       { label: '' }
     )
-    // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(attackerConnection!.id, 'hi from attacker')
+    await accepter.didcomm.basicMessages.sendMessage({
+      // biome-ignore lint/style/noNonNullAssertion: no explanation
+      connectionId: attackerConnection!.id,
+      content: 'hi from attacker',
+    })
     await waitForBasicMessageSubject(inviterReplay, { content: 'hi from attacker' })
     const [inviterConnection] = await inviter.didcomm.connections.findAllByOutOfBandId(invitation.id)
     // biome-ignore lint/style/noNonNullAssertion: no explanation
@@ -1920,7 +1966,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
       { label: '' }
     )
     // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(firstConnection!.id, 'first')
+    await accepter.didcomm.basicMessages.sendMessage({ connectionId: firstConnection!.id, content: 'first' })
     await waitForBasicMessageSubject(inviterReplay, { content: 'first' })
     expect((await inviter.didcomm.oob.getById(invitation.id)).state).toEqual(DidCommOutOfBandState.Done)
     const [inviterConnection] = await inviter.didcomm.connections.getAll()
@@ -1932,7 +1978,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     )
     await waitUntilInviterReceives(() =>
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      accepterTwo.didcomm.basicMessages.sendMessage(secondConnection!.id, 'second')
+      accepterTwo.didcomm.basicMessages.sendMessage({ connectionId: secondConnection!.id, content: 'second' })
     )
 
     expect(await inviter.didcomm.connections.getAll()).toHaveLength(0)
@@ -1961,7 +2007,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     )
     try {
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await accepter.didcomm.basicMessages.sendMessage(accepterConnection!.id, 'short form')
+      await accepter.didcomm.basicMessages.sendMessage({ connectionId: accepterConnection!.id, content: 'short form' })
       await waitForBasicMessageSubject(inviterReplay, { content: 'short form' })
     } finally {
       shortFormTo.mockRestore()
@@ -1983,8 +2029,10 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
         pack(agentContext, { ...(payload as DidCommV2PlaintextMessage), to }, keys)
       )
     try {
-      // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await waitUntilInviterReceives(() => accepter.didcomm.basicMessages.sendMessage(connectionRecord!.id, 'first'))
+      await waitUntilInviterReceives(() =>
+        // biome-ignore lint/style/noNonNullAssertion: no explanation
+        accepter.didcomm.basicMessages.sendMessage({ connectionId: connectionRecord!.id, content: 'first' })
+      )
     } finally {
       rewriteTo.mockRestore()
     }
@@ -2022,8 +2070,10 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
         )
       )
     try {
-      // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await waitUntilInviterReceives(() => accepter.didcomm.basicMessages.sendMessage(connectionRecord!.id, 'first'))
+      await waitUntilInviterReceives(() =>
+        // biome-ignore lint/style/noNonNullAssertion: no explanation
+        accepter.didcomm.basicMessages.sendMessage({ connectionId: connectionRecord!.id, content: 'first' })
+      )
     } finally {
       queryOperatorPthid.mockRestore()
     }
@@ -2039,7 +2089,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
       { label: '' }
     )
     // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(accepterConnection!.id, 'hello')
+    await accepter.didcomm.basicMessages.sendMessage({ connectionId: accepterConnection!.id, content: 'hello' })
     await waitForBasicMessageSubject(inviterReplay, { content: 'hello' })
     const [inviterConnection] = await inviter.didcomm.connections.findAllByOutOfBandId(invitation.id)
     // biome-ignore lint/style/noNonNullAssertion: no explanation
@@ -2053,7 +2103,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     // biome-ignore lint/style/noNonNullAssertion: no explanation
     const strangerConnectionId = strangerConnection!.id
     await waitUntilInviterReceives(() =>
-      accepterTwo.didcomm.basicMessages.sendMessage(strangerConnectionId, 'long form')
+      accepterTwo.didcomm.basicMessages.sendMessage({ connectionId: strangerConnectionId, content: 'long form' })
     )
 
     const envelopeService = accepterTwo.dependencyManager.resolve(DidCommV2EnvelopeService)
@@ -2070,7 +2120,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     )
     try {
       await waitUntilInviterReceives(() =>
-        accepterTwo.didcomm.basicMessages.sendMessage(strangerConnectionId, 'short form')
+        accepterTwo.didcomm.basicMessages.sendMessage({ connectionId: strangerConnectionId, content: 'short form' })
       )
     } finally {
       shortFormTo.mockRestore()
@@ -2095,7 +2145,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
         label: '',
       })
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      await invitee.didcomm.basicMessages.sendMessage(connectionRecord!.id, content)
+      await invitee.didcomm.basicMessages.sendMessage({ connectionId: connectionRecord!.id, content })
       await waitForBasicMessageSubject(inviterReplay, { content })
     }
 
@@ -2111,7 +2161,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
       label: '',
     })
     // biome-ignore lint/style/noNonNullAssertion: no explanation
-    await accepter.didcomm.basicMessages.sendMessage(connectionRecord!.id, 'first')
+    await accepter.didcomm.basicMessages.sendMessage({ connectionId: connectionRecord!.id, content: 'first' })
     await waitForBasicMessageSubject(inviterReplay, { content: 'first' })
   }
 
@@ -2123,7 +2173,7 @@ describe('DIDComm V2 multi-use OOB inviter-side rotation', () => {
     })
     await waitUntilInviterReceives(() =>
       // biome-ignore lint/style/noNonNullAssertion: no explanation
-      accepterTwo.didcomm.basicMessages.sendMessage(connectionRecord!.id, 'stranger')
+      accepterTwo.didcomm.basicMessages.sendMessage({ connectionId: connectionRecord!.id, content: 'stranger' })
     )
   }
 

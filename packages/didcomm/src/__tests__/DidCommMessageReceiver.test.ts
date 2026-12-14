@@ -237,9 +237,9 @@ describe('DidCommMessageReceiver', () => {
 
         // We resolve the short form of the signer from its long form, which we store with its first message
         const firstMessage = firstValueFrom(
-          bobAgent.events.observable(DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged)
+          bobAgent.events.observable(DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged)
         )
-        await aliceAgent.didcomm.basicMessages.sendMessage(aliceBobConnection.id, 'hello')
+        await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceBobConnection.id, content: 'hello' })
         await firstMessage
 
         const signed = await signAs(aliceAgent, signerShortForm ? aliceShortDid : aliceDid, {
