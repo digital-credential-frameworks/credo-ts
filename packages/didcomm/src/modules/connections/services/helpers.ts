@@ -28,7 +28,6 @@ import {
   parseDid,
   type ResolvedDidCommService,
   TypedArrayEncoder,
-  toAbsoluteDidUrl,
   tryParseDid,
 } from '@credo-ts/core'
 import { convertPublicKeyToX25519 } from '@stablelib/ed25519'
@@ -80,7 +79,11 @@ export function toKeyAgreementDidUrl(jwk: Kms.PublicJwk): string {
  * For Ed25519 the fragment is the derived X25519 fingerprint, because that is the keyAgreement verification method.
  */
 export function toKeyAgreementDidKeyUrl(jwk: Kms.PublicJwk): string {
-  return `${new DidKey(jwk).did}#${toKeyAgreement(jwk).fingerprint}`
+  const keyAgreement = new DidKey(jwk).didDocument
+    .findPublicKeysByPurpose(['keyAgreement'])
+    .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))
+  if (!keyAgreement) throw new CredoError(`Unsupported keyAgreement curve: ${jwk.jwkTypeHumanDescription}`)
+  return keyAgreement.verificationMethodId
 }
 
 /**
@@ -122,19 +125,19 @@ export function findOwnKeyAgreementKey(
   keys: DidDocumentKey[] | undefined,
   sameCurveAs?: Kms.PublicJwk
 ): { publicJwk: DidCommV2KeyAgreementJwk; didUrl: string } | undefined {
-  for (const kaRef of didDocument.keyAgreement ?? []) {
-    const vm = typeof kaRef === 'string' ? didDocument.getVerificationMethod(kaRef) : kaRef
-    try {
-      const jwk = getPublicJwkFromVerificationMethod(vm)
-      if (!jwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) continue
-      if (sameCurveAs && jwk.JwkClass !== sameCurveAs.JwkClass) continue
-      const key = getDidDocumentKeyForVerificationMethod(didDocument, vm, keys)
-      if (!key) continue
+  const keyAgreements = didDocument
+    .findPublicKeysByPurpose(['keyAgreement'], { skipUnsupported: true })
+    .filter((key): key is typeof key & { publicJwk: DidCommV2KeyAgreementJwk } =>
+      key.publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)
+    )
+  for (const { verificationMethod, verificationMethodId, publicJwk } of keyAgreements) {
+    if (sameCurveAs && publicJwk.JwkClass !== sameCurveAs.JwkClass) continue
+    const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
+    if (!key) continue
 
-      jwk.keyId = key.kmsKeyId
-      jwk.kmsBackend = key.kmsBackend
-      return { publicJwk: jwk, didUrl: toAbsoluteDidUrl(didDocument.id, vm.id) }
-    } catch {}
+    publicJwk.keyId = key.kmsKeyId
+    publicJwk.kmsBackend = key.kmsBackend
+    return { publicJwk, didUrl: verificationMethodId }
   }
   return undefined
 }

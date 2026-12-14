@@ -22,7 +22,6 @@ import {
   type Logger,
   toAbsoluteDidUrl,
   utils,
-  type VerificationMethod,
 } from '@credo-ts/core'
 import { DidCommEventTypes, type DidCommMessageSentEvent } from '../../../DidCommEvents'
 import { DidCommModuleConfig } from '../../../DidCommModuleConfig'
@@ -502,7 +501,10 @@ export class DidCommDidRotateV2Service {
     const dids = agentContext.dependencyManager.resolve(DidsApi)
     const { didDocument, keys } = await dids.resolveCreatedDidDocumentWithKeys(priorDid)
 
-    const authVm = this.findAuthenticationVerificationMethod(didDocument)
+    const [authVm] = didDocument.findVerificationMethodsByPurpose(['authentication'])
+    if (!authVm) {
+      throw new CredoError(`DID document '${didDocument.id}' has no authentication verification methods`)
+    }
     const kmsKey = getDidDocumentKeyForVerificationMethod(didDocument, authVm, keys)
     if (!kmsKey) {
       throw new CredoError(`No KMS key for authentication verification method '${authVm.id}' of '${priorDid}'`)
@@ -527,14 +529,6 @@ export class DidCommDidRotateV2Service {
         typ: 'JWT',
       },
     })
-  }
-
-  private findAuthenticationVerificationMethod(didDocument: DidDocument): VerificationMethod {
-    if (!didDocument.authentication?.length) {
-      throw new CredoError(`DID document '${didDocument.id}' has no authentication verification methods`)
-    }
-    const first = didDocument.authentication[0]
-    return typeof first === 'string' ? didDocument.getVerificationMethod(first, ['authentication']) : first
   }
 
   private emitDidRotatedEvent(

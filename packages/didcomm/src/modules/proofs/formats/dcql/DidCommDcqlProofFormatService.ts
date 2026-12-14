@@ -698,7 +698,9 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
 
     try {
       const recipientKeys = didcommV2
-        ? getKeyAgreementKeys(await agentContext.resolve(DidsApi).resolveDidDocument(connection.theirDid))
+        ? (await agentContext.resolve(DidsApi).resolveDidDocument(connection.theirDid))
+            .findPublicKeysByPurpose(['keyAgreement'])
+            .map(({ publicJwk }) => publicJwk)
         : (
             await agentContext.resolve(DidCommDocumentService).resolveServicesFromDid(agentContext, connection.theirDid)
           ).flatMap((service) => service.recipientKeys)
@@ -1011,20 +1013,15 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
 
 // RFC 0882 Audience only needs the recipient keys to be present, so keys that do not convert are skipped
 function getAudienceKeys(didDocument: DidDocument): Kms.PublicJwk[] {
-  const keys: Kms.PublicJwk[] = []
+  const keys: Kms.PublicJwk[] = didDocument
+    .findPublicKeysByPurpose(['keyAgreement', 'authentication'], { skipUnsupported: true })
+    .map(({ publicJwk }) => publicJwk)
   const addKey = (getKey: () => Kms.PublicJwk): void => {
     try {
       keys.push(getKey())
     } catch {}
   }
 
-  for (const method of [...(didDocument.keyAgreement ?? []), ...(didDocument.authentication ?? [])]) {
-    addKey(() =>
-      getPublicJwkFromVerificationMethod(
-        typeof method === 'string' ? didDocument.getVerificationMethod(method) : method
-      )
-    )
-  }
   for (const service of didDocument.didCommServices) {
     for (const recipientKey of service.recipientKeys) {
       addKey(() =>
@@ -1036,12 +1033,6 @@ function getAudienceKeys(didDocument: DidDocument): Kms.PublicJwk[] {
   }
 
   return keys
-}
-
-function getKeyAgreementKeys(didDocument: DidDocument): Kms.PublicJwk[] {
-  return (didDocument.keyAgreement ?? []).map((method) =>
-    getPublicJwkFromVerificationMethod(typeof method === 'string' ? didDocument.getVerificationMethod(method) : method)
-  )
 }
 
 function hasSdDigests(value: unknown): boolean {

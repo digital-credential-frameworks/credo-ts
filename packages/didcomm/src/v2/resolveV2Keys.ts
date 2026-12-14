@@ -187,23 +187,13 @@ export class DidCommV2KeyResolver {
       )
 
       // keyAgreement methods can be embedded instead of listed in verificationMethod (did:peer:4)
-      const candidates = [
-        ...(didDocument.verificationMethod ?? []),
-        ...didDocument.findVerificationMethodsByPurpose(['keyAgreement']),
-      ]
-      for (const vm of candidates) {
-        let vmJwk: Kms.PublicJwk
-        try {
-          vmJwk = getPublicJwkFromVerificationMethod(vm)
-        } catch {
-          continue
-        }
-
-        if (vmJwk.fingerprint !== kidPublicJwk.fingerprint) continue
-
-        const key = getDidDocumentKeyForVerificationMethod(didDocument, vm, keys)
-        const keyId = key?.kmsKeyId ?? vmJwk.legacyKeyId
-        return { recipientKey: toKeyAgreementWithKeyId(vmJwk, keyId, key?.kmsBackend), matchedKid: kid }
+      const match = didDocument
+        .findPublicKeysByPurpose(['verificationMethod', 'keyAgreement'], { skipUnsupported: true })
+        .find(({ publicJwk }) => publicJwk.equals(kidPublicJwk))
+      if (match) {
+        const key = getDidDocumentKeyForVerificationMethod(didDocument, match.verificationMethod, keys)
+        const keyId = key?.kmsKeyId ?? match.publicJwk.legacyKeyId
+        return { recipientKey: toKeyAgreementWithKeyId(match.publicJwk, keyId, key?.kmsBackend), matchedKid: kid }
       }
     } catch (error) {
       if (!(error instanceof RecordNotFoundError)) throw error
