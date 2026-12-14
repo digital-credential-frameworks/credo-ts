@@ -208,18 +208,20 @@ export class DidsApi {
       })
 
       await this.didRepository.update(this.agentContext, existingDidRecord)
-      return
+    } else {
+      // Create new did record
+      await this.didRepository.storeCreatedDid(this.agentContext, {
+        did,
+        didDocument,
+        keys,
+        tags: {
+          alternativeDids: isValidPeerDid(didDocument.id) ? getAlternativeDidsForPeerDid(did) : undefined,
+        },
+      })
     }
 
-    // Create new did record
-    await this.didRepository.storeCreatedDid(this.agentContext, {
-      did,
-      didDocument,
-      keys,
-      tags: {
-        alternativeDids: isValidPeerDid(didDocument.id) ? getAlternativeDidsForPeerDid(did) : undefined,
-      },
-    })
+    // A document cached from resolving the did before must not hide the imported one, as the cache is read first
+    await this.didResolverService.invalidateCacheForDid(this.agentContext, did)
   }
 
   /**
