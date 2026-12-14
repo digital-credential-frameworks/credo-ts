@@ -154,6 +154,36 @@ describe('DIDComm v2 modules', () => {
       })
     })
 
+    it('discloses Trust Ping 1.0 and 2.0 over DIDComm v2', async () => {
+      const faberReplay = new ReplaySubject<DidCommDiscoverFeaturesDisclosureReceivedEvent>()
+
+      faberAgent.events
+        .observable<DidCommDiscoverFeaturesDisclosureReceivedEvent>(
+          DidCommDiscoverFeaturesEventTypes.DisclosureReceived
+        )
+        .subscribe(faberReplay)
+
+      // Trust Ping 1.0 is trust_ping and 2.0 is trust-ping, so one wildcard cannot match both
+      await faberAgent.didcomm.discovery.queryFeatures({
+        connectionId: faberConnection.id,
+        protocolVersion: 'v2',
+        queries: [
+          { featureType: 'protocol', match: 'https://didcomm.org/trust_ping/*' },
+          { featureType: 'protocol', match: 'https://didcomm.org/trust-ping/*' },
+        ],
+      })
+
+      const disclosure = await waitForDisclosureSubject(faberReplay, { timeoutMs: 10000 })
+      expect(disclosure.protocolVersion).toBe('v2')
+      expect(disclosure.disclosures).toHaveLength(2)
+      expect(disclosure.disclosures).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: 'protocol', id: 'https://didcomm.org/trust_ping/1.0' }),
+          expect.objectContaining({ type: 'protocol', id: 'https://didcomm.org/trust-ping/2.0' }),
+        ])
+      )
+    })
+
     it('queries goal codes over DIDComm v2', async () => {
       const faberReplay = new ReplaySubject<DidCommDiscoverFeaturesQueryReceivedEvent>()
       const aliceReplay = new ReplaySubject<DidCommDiscoverFeaturesDisclosureReceivedEvent>()

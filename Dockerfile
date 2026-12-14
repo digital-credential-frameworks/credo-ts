@@ -1,4 +1,4 @@
-FROM node:24.23.0-bookworm
+FROM node:24.24.0-bookworm
 
 # Set working directory
 WORKDIR /www
