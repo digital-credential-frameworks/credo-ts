@@ -179,6 +179,14 @@ export class OpenId4VpVerifierService {
       )
     }
 
+    if (options.dcql) {
+      try {
+        agentContext.dependencyManager.resolve(DcqlService).validateDcqlQuery(options.dcql.query)
+      } catch (error) {
+        throw new CredoError(`Invalid DCQL query: ${error.message}`, { cause: error })
+      }
+    }
+
     // For now we only support presentations with holder binding.
     if (options.dcql?.query.credentials.some((c) => c.require_cryptographic_holder_binding === false)) {
       throw new CredoError(
@@ -329,8 +337,6 @@ export class OpenId4VpVerifierService {
       verifier: options.verifier,
       authorizationResponseUrl,
       version,
-
-      // TODO: we don't validate the DCQL query when creating a request i think?
       dcqlQuery: options.dcql?.query,
     })
 

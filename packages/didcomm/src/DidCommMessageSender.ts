@@ -829,7 +829,7 @@ export class DidCommMessageSender {
               const isV2Connection = (connection.didcommVersion ?? 'v1') === 'v2'
               // When endpoint is a DID (e.g. routing DID), resolve to get transport URL and mediator's keys for Forward.
               if (endpoint?.startsWith('did:')) {
-                const expanded = this.didCommDocumentService.expandV2EndpointIfRoutingDid(
+                const expanded = await this.didCommDocumentService.expandV2EndpointIfRoutingDid(
                   agentContext,
                   endpoint,
                   [],
