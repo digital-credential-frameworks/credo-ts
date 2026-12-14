@@ -2,6 +2,7 @@ import { type PublicJwk } from '../../../kms'
 import { MlDsa65PublicJwk } from '../../../kms/jwk/kty/akp/MlDsa65PublicJwk'
 import { JcsCryptosuite, type JcsCryptosuiteKeyParameters } from '../JcsCryptosuite'
 
+// ML-DSA-65 is security category 3, for which the specification selects SHA-384.
 const ML_DSA_65_PARAMETERS: JcsCryptosuiteKeyParameters = {
   hashName: 'sha-384',
   signatureAlgorithm: 'ML-DSA-65',
