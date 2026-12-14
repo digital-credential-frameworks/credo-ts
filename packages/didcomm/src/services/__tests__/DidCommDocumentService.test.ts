@@ -796,6 +796,57 @@ describe('DidCommDocumentService', () => {
       expect(resolved.map((service) => service.serviceEndpoint)).toEqual(['https://recipient.example/didcomm'])
     })
 
+    test('skips a serviceEndpoint whose DID has no key a forward can be encrypted to', async () => {
+      const didDocuments: Record<string, DidDocument> = {
+        'did:example:123456789abcdefghi': new DidDocument({
+          id: 'did:example:123456789abcdefghi',
+          service: [
+            new NewDidCommV2Service({
+              id: 'did:example:123456789abcdefghi#didcomm-1',
+              serviceEndpoint: [
+                new NewDidCommV2ServiceEndpoint({ uri: 'did:example:secp256k1mediator' }),
+                new NewDidCommV2ServiceEndpoint({ uri: 'https://recipient.example/didcomm' }),
+              ],
+            }),
+          ],
+        }),
+        'did:example:secp256k1mediator': new DidDocument({
+          context: ['https://w3id.org/did/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
+          id: 'did:example:secp256k1mediator',
+          verificationMethod: [
+            {
+              id: '#key-1',
+              type: 'JsonWebKey2020',
+              controller: 'did:example:secp256k1mediator',
+              publicKeyJwk: {
+                kty: 'EC',
+                crv: 'secp256k1',
+                x: 'LowlbeS1Y_OWnnLrwxQRoLSY8VnGgKpAhMfeY9MEjcs',
+                y: 'EmxC44wNJp_2EVUyMv-Zo2sj_HCmGRfL6QyJUkBNbHc',
+              },
+            },
+          ],
+          keyAgreement: ['#key-1'],
+          service: [
+            new NewDidCommV2Service({
+              id: '#didcomm-1',
+              serviceEndpoint: new NewDidCommV2ServiceEndpoint({ uri: 'https://mediator.example/didcomm' }),
+            }),
+          ],
+        }),
+      }
+      mockFunction(didResolverService.resolveDidDocument).mockImplementation(
+        async (_, didUrl) => didDocuments[parseDid(didUrl).did]
+      )
+
+      const resolved = await didCommDocumentService.resolveServicesFromDid(
+        agentContext,
+        'did:example:123456789abcdefghi'
+      )
+
+      expect(resolved.map((service) => service.serviceEndpoint)).toEqual(['https://recipient.example/didcomm'])
+    })
+
     test('uses the keyAgreement verification method id as DIDComm v2 recipient key id', async () => {
       mockFunction(didResolverService.resolveDidDocument).mockResolvedValue(
         new DidDocument({

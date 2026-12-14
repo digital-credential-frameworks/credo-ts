@@ -132,7 +132,7 @@ export class DidCommDocumentService {
    * When a v2 service endpoint is a nested `did:` (common for did:peer mediation), expand to the transport URI and
    * mediator keys. The DID is resolved, so a mediator of any method or a stored short form did:peer:4 works:
    * https://identity.foundation/didcomm-messaging/spec/v2.1/#using-a-did-as-an-endpoint. Returns undefined when the
-   * DID does not resolve or has no DIDComm service with a transport URI.
+   * DID does not resolve, has no key that a forward can be encrypted to, or has no DIDComm service with a transport URI.
    *
    * For mediator routing DIDs (did:peer:2 E<X25519>.V<Ed25519>), only the keyAgreement keys take part
    * in the forward. The Ed25519 authentication key serves DIDComm v1 and MUST NOT become a second hop,
@@ -172,6 +172,13 @@ export class DidCommDocumentService {
 
       // A DID endpoint adds one hop: https://identity.foundation/didcomm-messaging/spec/v2.1/#using-a-did-as-an-endpoint
       const nestedRoutingKeys = Array.from(routingKeysByFingerprint.values()).slice(0, singleHop ? 1 : undefined)
+      // Without a forward addressed to it, the mediator cannot read the message
+      if (nestedRoutingKeys.length === 0) {
+        agentContext.config.logger.warn(
+          `The DID ${endpoint} used as a DIDComm service endpoint has no key that a forward can be encrypted to`
+        )
+        return undefined
+      }
       if (singleHop && nestedRoutingKeys[0]?.is(Kms.Ed25519PublicJwk)) {
         agentContext.config.logger.warn(
           `Mediator DID ${endpoint} has no keyAgreement key. The DIDComm v2 forward is addressed to its Ed25519 key as a did:key, which a mediator outside Credo may not resolve.`
