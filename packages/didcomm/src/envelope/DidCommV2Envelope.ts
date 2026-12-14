@@ -441,12 +441,10 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
     didDocument: DidDocument,
     recipientKey: DidCommEnvelopeKey
   ): { publicJwk: DidCommEnvelopeKey; skid: string } | undefined {
-    try {
-      const { id } = didDocument.findVerificationMethodByPublicKey(recipientKey, ['keyAgreement'])
-      return { publicJwk: recipientKey, skid: toAbsoluteDidUrl(didDocument.id, id) }
-    } catch {
-      return undefined
-    }
+    const verificationMethod = didDocument.findVerificationMethodByPublicKey(recipientKey, ['keyAgreement'])
+    return verificationMethod
+      ? { publicJwk: recipientKey, skid: toAbsoluteDidUrl(didDocument.id, verificationMethod.id) }
+      : undefined
   }
 }
 

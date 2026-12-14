@@ -193,27 +193,27 @@ export class DidDocument {
     throw new CredoError(`Unable to locate verification method with id '${id}'${inPurposes}${ofOtherDid}`)
   }
 
+  /**
+   * The verification methods listed under `allowedPurposes`, each once, as a method referenced from several
+   * relationships is one method and each relationship is a set: https://www.w3.org/TR/did-1.0/#verification-relationships.
+   * A reference the document lacks and a conflicting definition throw.
+   */
   public findVerificationMethodsByPurpose(allowedPurposes: readonly DidVerificationMethods[]): VerificationMethod[] {
     const methods: VerificationMethod[] = []
+    const absoluteIds = new Set<string>()
 
     for (const purpose of allowedPurposes) {
       for (const entry of this[purpose] ?? []) {
-        methods.push(this.getEntry(entry))
+        const verificationMethod = this.getEntry(entry)
+        const absoluteId = toAbsoluteDidUrl(this.id, verificationMethod.id)
+        if (absoluteIds.has(absoluteId)) continue
+
+        absoluteIds.add(absoluteId)
+        methods.push(verificationMethod)
       }
     }
 
     return methods
-  }
-
-  public findVerificationMethodsByTypeAndPurpose(
-    verificationMethodTypes: string | readonly string[],
-    allowedPurposes: readonly DidVerificationMethods[]
-  ): VerificationMethod[] {
-    const acceptedTypes = new Set(
-      typeof verificationMethodTypes === 'string' ? [verificationMethodTypes] : verificationMethodTypes
-    )
-
-    return this.findVerificationMethodsByPurpose(allowedPurposes).filter((method) => acceptedTypes.has(method.type))
   }
 
   /** An embedded method is returned as listed, but still looked up so a conflicting definition is rejected. */
@@ -224,8 +224,13 @@ export class DidDocument {
     return entry
   }
 
-  public findVerificationMethodByPublicKey(publicJwk: PublicJwk, allowedPurposes?: DidVerificationMethods[]) {
-    const allPurposes: DidVerificationMethods[] = [
+  /**
+   * The verification method listed under `allowedPurposes`, by default any, whose key is `publicJwk`. A method whose key
+   * Credo cannot read is skipped, as it cannot be the key looked for.
+   */
+  public findVerificationMethodByPublicKey(
+    publicJwk: PublicJwk,
+    allowedPurposes: readonly DidVerificationMethods[] = [
       'authentication',
       'keyAgreement',
       'assertionMethod',
@@ -233,39 +238,40 @@ export class DidDocument {
       'capabilityDelegation',
       'verificationMethod',
     ]
+  ): VerificationMethod | undefined {
+    return this.findPublicKeysByPurpose(allowedPurposes, { skipUnsupported: true }).find((key) =>
+      key.publicJwk.equals(publicJwk)
+    )?.verificationMethod
+  }
 
-    const purposes = allowedPurposes ?? allPurposes
+  /**
+   * {@link findVerificationMethodsByPurpose} with the absolute id and public key of each method. With
+   * `skipUnsupported`, a method whose key Credo cannot read is left out instead of throwing.
+   */
+  public findPublicKeysByPurpose(
+    purposes: readonly DidVerificationMethods[],
+    { skipUnsupported = false }: { skipUnsupported?: boolean } = {}
+  ): Array<{ verificationMethod: VerificationMethod; verificationMethodId: string; publicJwk: PublicJwk }> {
+    const keys: Array<{ verificationMethod: VerificationMethod; verificationMethodId: string; publicJwk: PublicJwk }> =
+      []
 
-    for (const purpose of purposes) {
-      for (const key of this[purpose] ?? []) {
-        const verificationMethod = typeof key === 'string' ? this.getVerificationMethod(key) : key
-        if (getPublicJwkFromVerificationMethod(verificationMethod).equals(publicJwk)) return verificationMethod
+    for (const verificationMethod of this.findVerificationMethodsByPurpose(purposes)) {
+      let publicJwk: PublicJwk
+      try {
+        publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
+      } catch (error) {
+        if (skipUnsupported) continue
+        throw error
       }
+
+      keys.push({
+        verificationMethod,
+        verificationMethodId: toAbsoluteDidUrl(this.id, verificationMethod.id),
+        publicJwk,
+      })
     }
 
-    throw new CredoError(
-      `Unable to locate verification method with public key ${publicJwk.jwkTypeHumanDescription} in purposes ${purposes}`
-    )
-  }
-
-  /**
-   * Returns all of the service endpoints matching the given type.
-   *
-   * @param type The type of service(s) to query.
-   */
-  public getServicesByType<S extends DidDocumentService = DidDocumentService>(type: string): S[] {
-    return (this.service?.filter((service) => service.type === type) ?? []) as S[]
-  }
-
-  /**
-   * Returns all of the service endpoints matching the given class
-   *
-   * @param classType The class to query services.
-   */
-  public getServicesByClassType<S extends DidDocumentService = DidDocumentService>(
-    classType: new (...args: never[]) => S
-  ): S[] {
-    return (this.service?.filter((service) => service instanceof classType) ?? []) as S[]
+    return keys
   }
 
   /**
@@ -294,7 +300,8 @@ export class DidDocument {
 
   /**
    * The keys a DIDComm peer of either version encrypts to: the recipient keys of the DIDComm v1
-   * services and, when the document has a DIDComm v2 service, its keyAgreement keys.
+   * services and, when the document has a DIDComm v2 service, its keyAgreement keys. A keyAgreement key Credo cannot
+   * read is left out, as it cannot be a recipient key.
    */
   public get allDidCommRecipientKeys(): PublicJwk<
     Ed25519PublicJwk | X25519PublicJwk | P256PublicJwk | P384PublicJwk
@@ -302,38 +309,13 @@ export class DidDocument {
     const keys: PublicJwk<Ed25519PublicJwk | X25519PublicJwk | P256PublicJwk | P384PublicJwk>[] = [
       ...this.recipientKeys,
     ]
-    for (const { publicJwk } of this.getKeyAgreementRecipientKeysWithVerificationMethod()) {
+    if (this.didCommV2Services.length === 0) return keys
+
+    for (const { publicJwk } of this.findPublicKeysByPurpose(['keyAgreement'], { skipUnsupported: true })) {
+      if (!publicJwk.is(Ed25519PublicJwk, X25519PublicJwk, P256PublicJwk, P384PublicJwk)) continue
       if (!keys.some((key) => key.fingerprint === publicJwk.fingerprint)) keys.push(publicJwk)
     }
     return keys
-  }
-
-  /**
-   * The keyAgreement keys that DIDComm v2 peers encrypt to, with their verification methods.
-   * Empty when the document has no DIDComm v2 service.
-   */
-  public getKeyAgreementRecipientKeysWithVerificationMethod(): Array<{
-    verificationMethod: VerificationMethod
-    publicJwk: PublicJwk<Ed25519PublicJwk | X25519PublicJwk | P256PublicJwk | P384PublicJwk>
-  }> {
-    if (this.didCommV2Services.length === 0) return []
-
-    const recipientKeys: Array<{
-      verificationMethod: VerificationMethod
-      publicJwk: PublicJwk<Ed25519PublicJwk | X25519PublicJwk | P256PublicJwk | P384PublicJwk>
-    }> = []
-    const seenVerificationMethodIds: string[] = []
-    for (const keyRef of this.keyAgreement ?? []) {
-      const verificationMethod = typeof keyRef === 'string' ? this.getVerificationMethod(keyRef) : keyRef
-      if (seenVerificationMethodIds.includes(verificationMethod.id)) continue
-
-      const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
-      if (!publicJwk.is(Ed25519PublicJwk, X25519PublicJwk, P256PublicJwk, P384PublicJwk)) continue
-
-      recipientKeys.push({ publicJwk, verificationMethod })
-      seenVerificationMethodIds.push(verificationMethod.id)
-    }
-    return recipientKeys
   }
 
   // TODO: it would probably be easier if we add a utility to each service so we don't have to handle logic for all service types here
@@ -375,12 +357,10 @@ export class DidDocument {
           })
           if (seenFingerprints.includes(publicJwk.fingerprint)) continue
 
-          const verificationMethod = [...(this.verificationMethod ?? []), ...(this.authentication ?? [])]
-            .map((v) => (typeof v === 'string' ? this.getVerificationMethod(v) : v))
-            .find((v) => {
-              const vPublicJwk = getPublicJwkFromVerificationMethod(v)
-              return vPublicJwk.equals(publicJwk)
-            })
+          const verificationMethod = this.findVerificationMethodByPublicKey(publicJwk, [
+            'verificationMethod',
+            'authentication',
+          ])
 
           if (!verificationMethod) {
             throw new CredoError('Could not find verification method for IndyAgentService recipient key')

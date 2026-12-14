@@ -28,7 +28,6 @@ import {
   getPublicJwkFromVerificationMethod,
   JsonTransformer,
   Kms,
-  keyDidEd25519,
   MultiBaseEncoder,
   MultiHashEncoder,
   type Proof,
@@ -869,11 +868,11 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
     }
 
     const authorizedMethods = didDocument
-      .findVerificationMethodsByTypeAndPurpose(keyDidEd25519.supportedVerificationMethodTypes, [
-        ATTESTED_RESOURCE_PROOF_PURPOSE,
-      ])
-      .filter(isEd25519)
-      .sort((a, b) => Number(b.type === 'Multikey') - Number(a.type === 'Multikey'))
+      .findPublicKeysByPurpose([ATTESTED_RESOURCE_PROOF_PURPOSE], { skipUnsupported: true })
+      .filter(({ publicJwk }) => publicJwk.is(Kms.Ed25519PublicJwk))
+      .sort(
+        (a, b) => Number(b.verificationMethod.type === 'Multikey') - Number(a.verificationMethod.type === 'Multikey')
+      )
 
     if (authorizedMethods.length === 0) {
       throw new CredoError(
@@ -885,11 +884,11 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
     // were tracked have none, and signing those still resolves the key id from the public key, so
     // the first authorized method remains the fallback rather than an error.
     const method =
-      authorizedMethods.find((authorizedMethod) =>
-        getDidDocumentKeyForVerificationMethod(didDocument, authorizedMethod, didRecord.keys)
+      authorizedMethods.find(({ verificationMethod }) =>
+        getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, didRecord.keys)
       ) ?? authorizedMethods[0]
 
-    return toAbsoluteDidUrl(didDocument.id, method.id)
+    return method.verificationMethodId
   }
 }
 

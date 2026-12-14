@@ -192,6 +192,9 @@ async function setCreatedDidKeyId(agentContext: AgentContext, publicJwk: Kms.Pub
       .resolveCreatedDidDocumentWithKeysByRecipientKey(agentContext, publicJwk)
 
     const verificationMethod = didDocument.findVerificationMethodByPublicKey(publicJwk)
+    if (!verificationMethod) {
+      throw new CredoError(`No verification method of did '${didDocument.id}' has key '${publicJwk.fingerprint}'`)
+    }
     const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
     publicJwk.keyId = key?.kmsKeyId ?? publicJwk.legacyKeyId
     publicJwk.kmsBackend = key?.kmsBackend
