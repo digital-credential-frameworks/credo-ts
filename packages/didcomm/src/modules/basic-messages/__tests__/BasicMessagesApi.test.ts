@@ -53,7 +53,6 @@ describe('DidCommBasicMessagesApi', () => {
     test.each([
       { connectionDidcommVersion: 'v1', protocols: ['v1', 'v2'], expected: 'v1' },
       { connectionDidcommVersion: 'v2', protocols: ['v1', 'v2'], expected: 'v2' },
-      { connectionDidcommVersion: 'v2', protocols: ['v1'], expected: 'v1' },
     ] as const)(
       'uses $expected by default on a DIDComm $connectionDidcommVersion connection with protocols $protocols',
       async ({ connectionDidcommVersion, protocols, expected }) => {
@@ -105,6 +104,25 @@ describe('DidCommBasicMessagesApi', () => {
           'No basic message protocol registered for protocol version v2'
         )
         expect(basicMessageV2Service.createMessage).not.toHaveBeenCalled()
+      }
+    )
+
+    test.each([
+      { when: 'when it is given', protocols: ['v1', 'v2'], protocolVersion: 'v1' },
+      { when: 'by default', protocols: ['v1'], protocolVersion: undefined },
+    ] as const)(
+      'throws for protocol version v1 on a DIDComm v2 connection $when',
+      async ({ protocols, protocolVersion }) => {
+        const { api, basicMessageService } = setup({
+          protocols: [...protocols],
+          didcommVersions: ['v1', 'v2'],
+          connectionDidcommVersion: 'v2',
+        })
+
+        await expect(api.sendMessage({ ...send, protocolVersion })).rejects.toThrow(
+          'Basic Message 1.0 cannot be sent over a DIDComm v2 connection'
+        )
+        expect(basicMessageService.createMessage).not.toHaveBeenCalled()
       }
     )
   })

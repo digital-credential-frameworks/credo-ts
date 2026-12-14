@@ -53,6 +53,10 @@ export class DidCommBasicMessagesApi {
     const protocolVersion =
       options.protocolVersion ??
       (connectionRecord.didcommVersion === 'v2' && this.isProtocolEnabled('v2') ? 'v2' : 'v1')
+    // Basic Message 1.0 only supports the DIDComm v1 envelope, so this is checked before the record is stored
+    if (protocolVersion === 'v1' && connectionRecord.didcommVersion === 'v2') {
+      throw new CredoError('Basic Message 1.0 cannot be sent over a DIDComm v2 connection')
+    }
     const basicMessageService = this.getService(protocolVersion)
 
     const { message, record } = await basicMessageService.createMessage(this.agentContext, {
