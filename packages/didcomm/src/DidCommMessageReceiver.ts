@@ -192,16 +192,24 @@ export class DidCommMessageReceiver {
       const to = getRecipientDids(plaintextMessage)
       const currentPeerOf = candidates.filter((candidate) => candidate.theirDid === signerDid)
       // A pair of DIDs needs one current DID, so a message between DIDs that both parties rotated away from has none
-      const signedFor = candidates.filter((candidate) => {
-        const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
-          (did): did is string => did !== undefined
+      const signedFor = candidates
+        .map((candidate) => {
+          const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
+            (did): did is string => did !== undefined
+          )
+          const toIndex = toRecordFormRecipients(to, ourDids).findIndex((did) => ourDids.includes(did))
+          return { candidate, toIndex }
+        })
+        .filter(({ toIndex }) => toIndex !== -1)
+        // Storage returns connections in no set order, so `to` and then age chooses between them, as findByDids does
+        .sort(
+          (a, b) =>
+            Number(a.candidate.theirDid !== signerDid) - Number(b.candidate.theirDid !== signerDid) ||
+            a.toIndex - b.toIndex ||
+            a.candidate.createdAt.getTime() - b.candidate.createdAt.getTime()
         )
-        return toRecordFormRecipients(to, ourDids).some((did) => ourDids.includes(did))
-      })
-      const found =
-        signedFor.find((candidate) => candidate.theirDid === signerDid) ??
-        signedFor[0] ??
-        (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
+        .map(({ candidate }) => candidate)
+      const found = signedFor[0] ?? (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
 
       // DIDComm v2.1 DID Rotation: messages sent before a rotation that arrive after it MUST be ignored
       if (found && this.isSupersededTheirDid(found, signerDid)) {
