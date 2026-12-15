@@ -18,11 +18,13 @@ import {
   DcqlService,
   DidKey,
   DidsApi,
+  decodeW3cV2VerifiablePresentation,
   deepEquality,
   getPublicJwkFromVerificationMethod,
   IndyAgentService,
   isJsonObject,
   isNonEmptyArray,
+  isW3cV2JsonDocument,
   JsonEncoder,
   JsonTransformer,
   JwsService,
@@ -39,6 +41,8 @@ import {
   W3cJsonLdVerifiableCredential,
   W3cJsonLdVerifiablePresentation,
   W3cV2CredentialService,
+  W3cV2DataIntegrityVerifiableCredential,
+  W3cV2DataIntegrityVerifiablePresentation,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2SdJwtVerifiableCredential,
   W3cV2SdJwtVerifiablePresentation,
@@ -167,14 +171,25 @@ function isPresentable(format: string, credential: unknown, createdDids: string[
 
 // The DID whose key signs the presentation of a vc+sd-jwt or ldp_vc credential
 function getSignerDid(credential: unknown): string | undefined {
-  if (credential instanceof W3cJsonLdVerifiableCredential) return getLdpVcHolderDid(credential)
+  if (
+    credential instanceof W3cJsonLdVerifiableCredential ||
+    credential instanceof W3cV2DataIntegrityVerifiableCredential
+  ) {
+    return getLdpVcHolderDid(credential)
+  }
   return getVcSdJwtSignerDid(credential)
 }
 
 // RFC 0882 ldp_vc: the holder DID is the one `credentialSubject.id` the subjects share, a DID without a path,
-// query or fragment; a credential without one has no holder DID
-export function getLdpVcHolderDid(credential: W3cJsonLdVerifiableCredential): string | undefined {
-  const ids = new Set(credential.credentialSubjectIds)
+// query or fragment; a credential without one has no holder DID. ldp_vc covers VC Data Model 1.1 and 2.0.
+export function getLdpVcHolderDid(
+  credential: W3cJsonLdVerifiableCredential | W3cV2DataIntegrityVerifiableCredential
+): string | undefined {
+  const ids = new Set(
+    credential instanceof W3cJsonLdVerifiableCredential
+      ? credential.credentialSubjectIds
+      : credential.resolvedCredential.credentialSubjectIds
+  )
   if (ids.size !== 1) return undefined
   const [id] = ids
   return tryParseDid(id)?.did === id ? id : undefined
@@ -408,7 +423,12 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     const presentations: DcqlPresentation = {}
     const discarded: string[] = []
     for (const { credentialQuery, entries } of entriesByQuery) {
-      const verified: Array<SdJwtVc | W3cV2SdJwtVerifiablePresentation | W3cJsonLdVerifiablePresentation> = []
+      const verified: Array<
+        | SdJwtVc
+        | W3cV2SdJwtVerifiablePresentation
+        | W3cJsonLdVerifiablePresentation
+        | W3cV2DataIntegrityVerifiablePresentation
+      > = []
       for (const entry of entries) {
         try {
           verified.push(await this.verifyPresentation(agentContext, credentialQuery, entry, request))
@@ -778,7 +798,12 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     credentialQuery: DcqlCredentialQuery,
     presentation: unknown,
     request: ParsedDcqlRequest
-  ): Promise<SdJwtVc | W3cV2SdJwtVerifiablePresentation | W3cJsonLdVerifiablePresentation> {
+  ): Promise<
+    | SdJwtVc
+    | W3cV2SdJwtVerifiablePresentation
+    | W3cJsonLdVerifiablePresentation
+    | W3cV2DataIntegrityVerifiablePresentation
+  > {
     if (credentialQuery.format === 'ldp_vc') {
       return this.verifyLdpVc(agentContext, credentialQuery, presentation, request)
     }
@@ -798,15 +823,16 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
   }
 
   // RFC 0882 ldp_vc: a VerifiablePresentation of one Data Integrity credential, with one proof by the holder DID.
-  // W3cCredentialService.verifyPresentation verifies the presentation proof for the request nonce and audience with
-  // the authentication purpose, the credential proofs under the issuer, the trusted issuers and the holder to
-  // subject binding. The checks of the RFC that core does not make are made here.
+  // The format covers VC Data Model 1.1 and 2.0, which core handles with different services. Core verifies the
+  // presentation proof for the request nonce and audience with the authentication purpose, the credential proofs
+  // under the issuer, the trusted issuers and the holder to subject binding. The checks of the RFC that core does
+  // not make are made here.
   private async verifyLdpVc(
     agentContext: AgentContext,
     credentialQuery: DcqlCredentialQuery,
     presentation: unknown,
     request: ParsedDcqlRequest
-  ): Promise<W3cJsonLdVerifiablePresentation> {
+  ): Promise<W3cJsonLdVerifiablePresentation | W3cV2DataIntegrityVerifiablePresentation> {
     if (credentialQuery.require_cryptographic_holder_binding === false) {
       throw new CredoError('ldp_vc presentations without holder binding are not supported')
     }
@@ -816,6 +842,10 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     if (!asArray(presentation.type).includes('VerifiablePresentation')) {
       // RFC 0882 counts the missing challenge and domain of a bare credential as wrong values
       throw new WrongNonceOrAudienceError(credentialQuery.id)
+    }
+
+    if (isW3cV2JsonDocument(presentation)) {
+      return this.verifyDiVp(agentContext, credentialQuery, presentation, request)
     }
 
     const verifiablePresentation = JsonTransformer.fromJSON(presentation, W3cJsonLdVerifiablePresentation)
@@ -891,6 +921,94 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       const now = Math.floor(Date.now() / 1000)
       if (expiresAt === undefined || expiresAt < now - agentContext.config.validitySkewSeconds) {
         throw new CredoError(`Presentation proof 'expires' ${expires} is in the past`)
+      }
+    }
+
+    return verifiablePresentation
+  }
+
+  // The VC Data Model 2.0 case of verifyLdpVc: W3cV2CredentialService verifies the Data Integrity proofs, the
+  // holder to subject binding, the validity period and the credential status
+  private async verifyDiVp(
+    agentContext: AgentContext,
+    credentialQuery: DcqlCredentialQuery,
+    presentation: Record<string, unknown>,
+    request: ParsedDcqlRequest
+  ): Promise<W3cV2DataIntegrityVerifiablePresentation> {
+    const verifiablePresentation = decodeW3cV2VerifiablePresentation(presentation)
+    if (!(verifiablePresentation instanceof W3cV2DataIntegrityVerifiablePresentation)) {
+      throw new CredoError('ldp_vc presentation must be secured with a Data Integrity proof')
+    }
+
+    const credentials = asArray(verifiablePresentation.resolvedPresentation.verifiableCredential ?? [])
+    const credential = credentials[0]
+    if (credentials.length !== 1 || !(credential instanceof W3cV2DataIntegrityVerifiableCredential)) {
+      throw new CredoError('ldp_vc presentation must hold exactly one Data Integrity credential')
+    }
+
+    const proofs = asArray(verifiablePresentation.securedPresentation.proof)
+    const proof = proofs[0]
+    if (proofs.length !== 1 || !isJsonObject(proof)) {
+      throw new CredoError('ldp_vc presentation must have exactly one Data Integrity proof')
+    }
+    if (proof.challenge !== request.nonce || proof.domain !== request.audience) {
+      throw new WrongNonceOrAudienceError(credentialQuery.id)
+    }
+    if (proof.proofPurpose !== 'authentication') {
+      throw new CredoError("ldp_vc presentation proof must have 'proofPurpose' 'authentication'")
+    }
+
+    const holderDid = getLdpVcHolderDid(credential)
+    if (!holderDid) {
+      throw new CredoError("ldp_vc credential has no holder DID: its 'credentialSubject.id' must be one DID")
+    }
+    const { holderId } = verifiablePresentation.resolvedPresentation
+    if (holderId !== undefined && holderId !== holderDid) {
+      throw new CredoError(`ldp_vc presentation holder '${holderId}' is not the holder DID '${holderDid}'`)
+    }
+    const { verificationMethod } = proof
+    if (
+      typeof verificationMethod !== 'string' ||
+      tryParseDid(verificationMethod)?.did !== holderDid ||
+      !verificationMethod.includes('#')
+    ) {
+      throw new CredoError("ldp_vc presentation proof 'verificationMethod' must be a DID URL of the holder DID")
+    }
+    await this.resolveDidUrlKey(agentContext, verificationMethod, ['authentication'])
+
+    const result = await agentContext.resolve(W3cV2CredentialService).verifyPresentation(agentContext, {
+      presentation: verifiablePresentation,
+      challenge: request.nonce,
+      domain: request.audience,
+    })
+    if (!result.isValid) {
+      const failedValidations = (
+        validations: Record<string, { isValid: boolean; error?: Error } | undefined>,
+        prefix: string
+      ) =>
+        Object.entries(validations)
+          .filter(([, validation]) => validation && !validation.isValid)
+          .map(([name, validation]) => `${prefix}${name}: ${validation?.error?.message}`)
+      const failed = [
+        ...failedValidations(result.presentation.validations, 'presentation.'),
+        ...result.credentialEntries.flatMap((entry, index) =>
+          entry.isValid ? [] : failedValidations(entry.validations, `credentials[${index}].`)
+        ),
+      ]
+      throw new CredoError(`ldp_vc presentation is invalid: ${[result.error?.message, ...failed].join(', ')}`, {
+        cause: result.error,
+      })
+    }
+
+    // A Data Integrity proof MAY have `created` and `expires`; when present they must be current
+    if (proof.created !== undefined) {
+      this.assertFreshIssuedAt(agentContext, toSeconds(proof.created), 'created')
+    }
+    if (proof.expires !== undefined) {
+      const expiresAt = toSeconds(proof.expires)
+      const now = Math.floor(Date.now() / 1000)
+      if (expiresAt === undefined || expiresAt < now - agentContext.config.validitySkewSeconds) {
+        throw new CredoError(`Presentation proof 'expires' ${proof.expires} is in the past`)
       }
     }
 

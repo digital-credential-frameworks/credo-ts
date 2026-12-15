@@ -485,6 +485,65 @@ describe('DCQL proof format over a DIDComm connection', () => {
     )
   })
 
+  test('ldp_vc: present a VC Data Model 2.0 credential secured with Data Integrity', async () => {
+    const credential = await verifierAgent.w3cV2Credentials.signCredential<ClaimFormat.DiVc>({
+      format: ClaimFormat.DiVc,
+      cryptosuite: 'eddsa-jcs-2022',
+      verificationMethod: issuerKdv.kid,
+      credential: new W3cV2Credential({
+        context: ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+        type: ['VerifiableCredential', 'ExampleDiplomaCredential'],
+        issuer: issuerKdv.did,
+        validFrom: '2026-01-01T00:00:00Z',
+        credentialSchema: { id: DEGREE_SCHEMA, type: 'JsonSchema' },
+        credentialSubject: { id: holderKdv.did, degree: 'Doctor' },
+      }),
+    })
+    await holderAgent.w3cV2Credentials.store({ record: W3cV2CredentialRecord.fromCredential(credential) })
+
+    const { request, vpToken } = await requestAndPresent({
+      credentials: [
+        {
+          id: 'diploma',
+          format: 'ldp_vc',
+          meta: {
+            type_values: [
+              [
+                'https://www.w3.org/2018/credentials#VerifiableCredential',
+                'https://example.org/vocab#ExampleDiplomaCredential',
+              ],
+            ],
+          },
+          claims: [{ path: ['credentialSchema', 'id'], values: [DEGREE_SCHEMA] }],
+        },
+      ],
+    })
+
+    const [vp] = vpToken.diploma
+    expect(vp).toMatchObject({
+      '@context': ['https://www.w3.org/ns/credentials/v2'],
+      type: ['VerifiablePresentation'],
+      holder: holderKdv.did,
+      verifiableCredential: [
+        expect.objectContaining({
+          '@context': ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+          type: ['VerifiableCredential', 'ExampleDiplomaCredential'],
+          issuer: issuerKdv.did,
+          credentialSchema: { id: DEGREE_SCHEMA, type: 'JsonSchema' },
+          credentialSubject: { id: holderKdv.did, degree: 'Doctor' },
+        }),
+      ],
+      proof: {
+        type: 'DataIntegrityProof',
+        cryptosuite: 'eddsa-jcs-2022',
+        proofPurpose: 'authentication',
+        challenge: request.nonce,
+        domain: request.audience,
+        verificationMethod: holderKdv.kid,
+      },
+    })
+  })
+
   const signSdJwtVc = async (payload: { vct: string; status?: JsonObject }, holderBinding = true): Promise<string> => {
     const { compact } = await verifierAgent.sdJwtVc.sign({
       issuer: { method: 'did', didUrl: issuerKdv.kid },

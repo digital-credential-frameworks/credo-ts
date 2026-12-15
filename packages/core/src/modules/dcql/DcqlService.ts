@@ -53,6 +53,8 @@ import {
   W3cV2CredentialRecord,
   W3cV2CredentialRepository,
   W3cV2CredentialService,
+  W3cV2DataIntegrityCredentialService,
+  W3cV2DataIntegrityVerifiableCredential,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2JwtVerifiableCredential,
   W3cV2Presentation,
@@ -60,6 +62,7 @@ import {
 } from '../vc'
 import { purposes } from '../vc/linked-data-proofs/adapters/jsonld-signatures-adapter'
 import { W3cV2SdJwtCredentialService, W3cV2SdJwtVerifiableCredential } from '../vc/sd-jwt-vc'
+import { W3cDataIntegrityCryptosuiteRegistry } from '../w3c-di/internal'
 import { X509Service } from '../x509'
 import { DcqlError } from './DcqlError'
 import type {
@@ -160,17 +163,26 @@ export class DcqlService {
     }
 
     if (formats.has('ldp_vc')) {
+      // For LDP_VC we query the expanded types
+      const expandedTypesQuery = dcqlQuery.credentials
+        .flatMap((c) => (c.format === 'ldp_vc' ? c.meta.type_values : []))
+        .map((typeValues) => ({
+          expandedTypes: typeValues,
+        }))
+
       const w3cRecords = await w3cCredentialRepository.findByQuery(agentContext, {
         claimFormat: ClaimFormat.LdpVc,
-
-        // For LDP_VC we query the expanded types
-        $or: dcqlQuery.credentials
-          .flatMap((c) => (c.format === 'ldp_vc' ? c.meta.type_values : []))
-          .map((typeValues) => ({
-            expandedTypes: typeValues,
-          })),
+        $or: expandedTypesQuery,
       })
       allRecords.push(...w3cRecords)
+
+      // ldp_vc also covers VC Data Model 2.0 credentials secured with Data Integrity. Their records have no
+      // expanded types tag, so all of them are fetched and their types are expanded when the query is matched.
+      const w3cV2CredentialRepository = agentContext.dependencyManager.resolve(W3cV2CredentialRepository)
+      const w3cV2Records = await w3cV2CredentialRepository.findByQuery(agentContext, {
+        claimFormat: ClaimFormat.DiVc,
+      })
+      allRecords.push(...w3cV2Records)
     }
 
     const w3cSdJwts = dcqlQuery.credentials.filter(
@@ -337,6 +349,30 @@ export class DcqlService {
         type: expandedTypes,
       } satisfies DcqlW3cVcCredential
     }
+    if (presentation.claimFormat === ClaimFormat.DiVp) {
+      const [firstEntry] = asArray(presentation.resolvedPresentation.verifiableCredential ?? [])
+      const vc =
+        firstEntry instanceof W3cV2DataIntegrityVerifiableCredential
+          ? firstEntry
+          : firstEntry && typeof firstEntry === 'object' && 'proof' in firstEntry
+            ? W3cV2DataIntegrityVerifiableCredential.fromObject(firstEntry as { proof: unknown })
+            : undefined
+      if (!vc) {
+        throw new DcqlError('Expected a Data Integrity credential entry for ldp_vc presentation claim extraction')
+      }
+
+      const expandedTypes = await agentContext.dependencyManager
+        .resolve(W3cV2DataIntegrityCredentialService)
+        .getExpandedTypesForCredential(agentContext, vc)
+
+      return {
+        cryptographic_holder_binding: hasW3cV2HolderBinding(vc),
+        credential_format: 'ldp_vc',
+        authority: this.getAuthorityForCredential(agentContext, vc),
+        claims: vc.resolvedCredential.toJSON() as DcqlW3cVcCredential.Claims,
+        type: expandedTypes,
+      } satisfies DcqlW3cVcCredential
+    }
     if (presentation.claimFormat === ClaimFormat.SdJwtW3cVp) {
       const firstEntry = Array.isArray(presentation.resolvedPresentation.verifiableCredential)
         ? presentation.resolvedPresentation.verifiableCredential[0]
@@ -364,6 +400,7 @@ export class DcqlService {
     const credentialRecords = await this.queryCredentialsForDcqlQuery(agentContext, dcqlQuery)
     const credentialRecordsWithFormatDuplicates: typeof credentialRecords = []
     const parsedQuery = DcqlQuery.parse(dcqlQuery)
+    const expandedTypesByRecordId = await this.getExpandedTypesForDataIntegrityRecords(agentContext, credentialRecords)
 
     const dcqlCredentials: DcqlCredential[] = credentialRecords.flatMap((record): DcqlCredential | DcqlCredential[] => {
       if (record.type === 'MdocRecord') {
@@ -459,6 +496,16 @@ export class DcqlService {
       if (record.type === 'W3cV2CredentialRecord') {
         credentialRecordsWithFormatDuplicates.push(record)
         const firstCredential = record.firstCredential
+
+        if (firstCredential.claimFormat === ClaimFormat.DiVc) {
+          return {
+            credential_format: 'ldp_vc',
+            authority: this.getAuthorityForCredential(agentContext, firstCredential),
+            type: expandedTypesByRecordId.get(record.id) ?? [],
+            claims: firstCredential.resolvedCredential.toJSON() as DcqlW3cVcCredential.Claims,
+            cryptographic_holder_binding: hasW3cV2HolderBinding(firstCredential),
+          } satisfies DcqlW3cVcCredential
+        }
 
         return {
           credential_format: 'vc+sd-jwt',
@@ -655,6 +702,37 @@ export class DcqlService {
     return presentationResult
   }
 
+  /**
+   * A DCQL ldp_vc query matches on expanded JSON-LD types. A VC Data Model 1.1 record stores them as a tag, a
+   * VC Data Model 2.0 Data Integrity record does not, so its types are expanded here, per query.
+   */
+  private async getExpandedTypesForDataIntegrityRecords(
+    agentContext: AgentContext,
+    records: Array<SdJwtVcRecord | W3cCredentialRecord | W3cV2CredentialRecord | MdocRecord>
+  ): Promise<Map<string, string[]>> {
+    const dataIntegrityRecords = records.flatMap((record) => {
+      if (record.type !== 'W3cV2CredentialRecord') return []
+      const credential = record.firstCredential
+      return credential instanceof W3cV2DataIntegrityVerifiableCredential ? [{ record, credential }] : []
+    })
+    if (dataIntegrityRecords.length === 0) return new Map()
+
+    const w3cV2DataIntegrityCredentialService = agentContext.dependencyManager.resolve(
+      W3cV2DataIntegrityCredentialService
+    )
+    return new Map(
+      await Promise.all(
+        dataIntegrityRecords.map(
+          async ({ record, credential }) =>
+            [
+              record.id,
+              await w3cV2DataIntegrityCredentialService.getExpandedTypesForCredential(agentContext, credential),
+            ] as const
+        )
+      )
+    )
+  }
+
   private getSelectiveDisclosure(validCredential: DcqlValidCredential): DcqlSelectiveDisclosure {
     const [{ output, disclosed_paths }] = validCredential.claims.valid_claim_sets
 
@@ -689,10 +767,6 @@ export class DcqlService {
 
     if (validCredential.record.type === 'W3cV2CredentialRecord') {
       const claimFormat = validCredential.record.firstCredential.claimFormat
-
-      if (claimFormat === ClaimFormat.DiVc) {
-        throw new DcqlError('DCQL credential selection does not support W3C V2 Data Integrity credentials yet')
-      }
 
       if (claimFormat === ClaimFormat.SdJwtW3cVc) {
         return {
@@ -955,6 +1029,42 @@ export class DcqlService {
 
           encodedCreatedPresentation = signedPresentation.encoded
           createdPresentation = signedPresentation
+        } else if (presentationToCreate.claimFormat === ClaimFormat.DiVp) {
+          const { credentialInstance } = await useInstanceFromCredentialRecord({
+            agentContext,
+            useMode: presentationToCreate.useMode,
+            credentialRecord: presentationToCreate.credentialRecord,
+          })
+
+          if (credentialInstance.claimFormat !== ClaimFormat.DiVc) {
+            throw new DcqlError('A di_vp presentation can only hold a Data Integrity credential')
+          }
+
+          const [subjectId] = credentialInstance.resolvedCredential.credentialSubjectIds
+          if (!subjectId) {
+            throw new DcqlError('Cannot create presentation for credentials without subject id')
+          }
+
+          const verificationMethod = await this.getVerificationMethodForSubjectId(agentContext, subjectId)
+
+          const w3cV2CredentialService = agentContext.resolve(W3cV2CredentialService)
+          const w3cV2Presentation = new W3cV2Presentation({
+            holder: verificationMethod.controller,
+            verifiableCredential: [credentialInstance],
+          })
+
+          const signedPresentation = await w3cV2CredentialService.signPresentation<ClaimFormat.DiVp>(agentContext, {
+            format: ClaimFormat.DiVp,
+            presentation: w3cV2Presentation,
+            verificationMethod: verificationMethod.id,
+            cryptosuite: this.getCryptosuiteForDiVp(agentContext, verificationMethod),
+            challenge,
+            domain,
+          })
+
+          // An ldp_vc presentation is a JSON object in the vp_token
+          encodedCreatedPresentation = signedPresentation.securedPresentation
+          createdPresentation = signedPresentation
         } else if (presentationToCreate.claimFormat === ClaimFormat.JwtW3cVp) {
           const w3cV2CredentialService = agentContext.resolve(W3cV2CredentialService)
           const firstCredential = presentationToCreate.credentialRecord.firstCredential
@@ -1084,6 +1194,22 @@ export class DcqlService {
     }
 
     return supportedSignatureSuites[0].proofType
+  }
+
+  // FIXME: as for getProofTypeForLdpVc, the verifier's supported cryptosuites should narrow this choice
+  private getCryptosuiteForDiVp(agentContext: AgentContext, verificationMethod: VerificationMethod) {
+    const cryptosuiteRegistry = agentContext.dependencyManager.resolve(W3cDataIntegrityCryptosuiteRegistry)
+
+    const [cryptosuite] = cryptosuiteRegistry.getAllByPublicJwkType(
+      getPublicJwkFromVerificationMethod(verificationMethod)
+    )
+    if (!cryptosuite) {
+      throw new DcqlError(
+        `No Data Integrity cryptosuite supports the key of verification method '${verificationMethod.id}'`
+      )
+    }
+
+    return cryptosuite.cryptosuite
   }
 }
 

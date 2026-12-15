@@ -3,12 +3,15 @@ import { TrustedIssuerContext } from '../../../agent/TrustedIssuerContext'
 import { CredoError } from '../../../error'
 import { injectable } from '../../../plugins'
 import { JsonTransformer, MessageValidator } from '../../../utils'
+import { asArray } from '../../../utils/array'
 import {
   createW3cDataIntegrityCredoError as createDataIntegrityCredoError,
   type W3cDataIntegrityIssueList as DataIntegrityIssueList,
   W3cDataIntegrityProofService as DataIntegrityProofService,
 } from '../../w3c-di/internal'
 import { CREDENTIALS_CONTEXT_V2_URL } from '../constants'
+import { JsonLdModuleConfig } from '../jsonld/JsonLdModuleConfig'
+import jsonld from '../jsonld/jsonld'
 import { ClaimFormat } from '../models/ClaimFormat'
 import { W3cV2Credential } from '../models/credential/W3cV2Credential'
 import type { W3cV2VerifiableCredential } from '../models/credential/W3cV2VerifiableCredential'
@@ -79,6 +82,21 @@ export class W3cV2DataIntegrityCredentialService {
         proof: proofResult.proof,
       },
     })
+  }
+
+  /**
+   * The expanded JSON-LD types of the credential, as a DCQL `ldp_vc` query names them in `type_values`.
+   */
+  public async getExpandedTypesForCredential(
+    agentContext: AgentContext,
+    credential: W3cV2DataIntegrityVerifiableCredential
+  ): Promise<string[]> {
+    const { proof: _proof, ...unsecuredCredential } = credential.securedCredential
+    const [expandedCredential] = await jsonld.expand(unsecuredCredential, {
+      documentLoader: agentContext.dependencyManager.resolve(JsonLdModuleConfig).documentLoader(agentContext),
+    })
+
+    return asArray((expandedCredential?.['@type'] as string | string[] | undefined) ?? [])
   }
 
   public async verifyCredential(

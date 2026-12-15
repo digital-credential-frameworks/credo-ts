@@ -23,12 +23,18 @@ import {
   W3cCredentialRecord,
   W3cCredentialRepository,
   W3cCredentialService,
+  W3cV2CredentialRecord,
+  W3cV2CredentialRepository,
+  W3cV2CredentialService,
+  W3cV2DataIntegrityCredentialService,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2SdJwtVerifiableCredential,
 } from '../../vc'
+import { CredoDidKeyDiVcEncoded } from '../../vc/data-integrity/__tests__/fixtures/credo-di-vc'
 import { CredoEs256DidJwkJwtVc } from '../../vc/jwt-vc/__tests__/fixtures/credo-jwt-vc'
 import { Ed25519Signature2018Fixtures } from '../../vc/linked-data-proofs/__tests__/fixtures'
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../../vc/linked-data-proofs/signature-suites'
+import { EddsaJcs2022Cryptosuite, W3cDataIntegrityCryptosuiteRegistry } from '../../w3c-di/internal'
 import { DcqlError } from '../DcqlError'
 import { DcqlService } from '../DcqlService'
 
@@ -103,6 +109,144 @@ describe('DcqlService', () => {
           valid_credentials: [{ record: { id: jwtRecord.id } }],
         })
       }
+    })
+  })
+
+  test('retrieves VC Data Model 2.0 Data Integrity credentials with an ldp_vc query', async () => {
+    const expandedTypes: NonEmptyArray<string> = [
+      'https://www.w3.org/2018/credentials#VerifiableCredential',
+      'https://www.w3.org/ns/credentials/issuer-dependent#ExampleCredential',
+    ]
+    // The record has no expanded types tag: they are expanded when the query is matched
+    const getExpandedTypesForCredential = vi.fn().mockResolvedValue(expandedTypes)
+    const storage = new InMemoryStorageService()
+    const agentContext = getAgentContext({
+      registerInstances: [
+        [InjectionSymbols.StorageService, storage],
+        [InjectionSymbols.AgentDependencies, agentDependencies],
+        [InjectionSymbols.Stop$, new Subject<boolean>()],
+        [MdocApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
+        [SdJwtVcApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
+        [W3cV2DataIntegrityCredentialService, { getExpandedTypesForCredential }],
+      ],
+    })
+    const repository = agentContext.resolve(W3cV2CredentialRepository)
+    agentContext.dependencyManager.registerInstance(W3cV2CredentialRepository, repository)
+    const findByQuery = vi.spyOn(repository, 'findByQuery')
+    const diRecord = new W3cV2CredentialRecord({
+      credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }],
+    })
+    await storage.save(agentContext, diRecord)
+
+    const result = await dcqlService.getCredentialsForRequest(agentContext, {
+      credentials: [
+        {
+          id: 'ldp',
+          format: 'ldp_vc',
+          multiple: false,
+          require_cryptographic_holder_binding: true,
+          meta: { type_values: [expandedTypes] },
+          claims: [{ path: ['credentialSubject', 'name'], values: ['Jane Doe'] }],
+        },
+      ],
+    })
+
+    expect(findByQuery).toHaveBeenCalledWith(agentContext, { claimFormat: ClaimFormat.DiVc })
+    expect(getExpandedTypesForCredential).toHaveBeenCalledTimes(1)
+    expect(result.credential_matches.ldp).toMatchObject({
+      success: true,
+      valid_credentials: [{ record: { id: diRecord.id } }],
+    })
+    expect(dcqlService.selectCredentialsForRequest(result)).toEqual({
+      ldp: [
+        {
+          claimFormat: ClaimFormat.DiVc,
+          credentialRecord: expect.objectContaining({ id: diRecord.id }),
+          disclosedPayload: expect.objectContaining({
+            credentialSubject: expect.objectContaining({ name: 'Jane Doe' }),
+          }),
+        },
+      ],
+    })
+  })
+
+  describe('createPresentation for a VC Data Model 2.0 Data Integrity credential', () => {
+    // The subject of the fixture credential
+    const holderDid = 'did:key:z6MkqgkLrRyLg6bqk27djwbbaQWgaSYgFVCKq9YKxZbNkpVv'
+    const verificationMethodId = `${holderDid}#key-1`
+    const publicJwk = PublicJwk.fromFingerprint(
+      'z6MkqgkLrRyLg6bqk27djwbbaQWgaSYgFVCKq9YKxZbNkpVv'
+    ) as PublicJwk<Ed25519PublicJwk>
+
+    const createPresentation = async (cryptosuiteRegistry: W3cDataIntegrityCryptosuiteRegistry) => {
+      const verificationMethod = getEd25519VerificationKey2020({
+        id: verificationMethodId,
+        controller: holderDid,
+        publicJwk,
+      })
+      const didDocument = new DidDocumentBuilder(holderDid)
+        .addVerificationMethod(verificationMethod)
+        .addAuthentication(verificationMethodId)
+        .build()
+
+      const securedPresentation = { '@context': ['https://www.w3.org/ns/credentials/v2'], proof: {} }
+      const signPresentation = vi.fn().mockResolvedValue({ securedPresentation })
+      const storage = new InMemoryStorageService()
+      const agentContext = getAgentContext({
+        registerInstances: [
+          [InjectionSymbols.StorageService, storage],
+          [InjectionSymbols.AgentDependencies, agentDependencies],
+          [InjectionSymbols.Stop$, new Subject<boolean>()],
+          [DidsApi, { resolveDidDocument: vi.fn().mockResolvedValue(didDocument) }],
+          [W3cV2CredentialService, { signPresentation }],
+          [W3cDataIntegrityCryptosuiteRegistry, cryptosuiteRegistry],
+        ],
+      })
+
+      const credentialRecord = new W3cV2CredentialRecord({
+        credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }],
+      })
+      await storage.save(agentContext, credentialRecord)
+
+      const { encodedDcqlPresentation } = await dcqlService.createPresentation(agentContext, {
+        credentialQueryToCredential: {
+          ldp: [{ claimFormat: ClaimFormat.DiVc, credentialRecord, disclosedPayload: {} }],
+        },
+        challenge: 'challenge',
+        domain: 'example.com',
+      })
+
+      return { signPresentation, encodedDcqlPresentation, securedPresentation }
+    }
+
+    test('signs a di_vp with a cryptosuite for the holder key and puts the JSON object in the vp_token', async () => {
+      const { signPresentation, encodedDcqlPresentation, securedPresentation } = await createPresentation(
+        new W3cDataIntegrityCryptosuiteRegistry([
+          {
+            cryptosuiteClass: EddsaJcs2022Cryptosuite,
+            cryptosuite: 'eddsa-jcs-2022',
+            supportedPublicJwkTypes: [Ed25519PublicJwk],
+          },
+        ])
+      )
+
+      expect(signPresentation).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          format: ClaimFormat.DiVp,
+          cryptosuite: 'eddsa-jcs-2022',
+          verificationMethod: verificationMethodId,
+          challenge: 'challenge',
+          domain: 'example.com',
+        })
+      )
+      expect(encodedDcqlPresentation).toEqual({ ldp: [securedPresentation] })
+    })
+
+    test('throws when no cryptosuite supports the holder key', async () => {
+      await expect(createPresentation(new W3cDataIntegrityCryptosuiteRegistry([]))).rejects.toThrow(
+        new DcqlError(`No Data Integrity cryptosuite supports the key of verification method '${verificationMethodId}'`)
+      )
     })
   })
 

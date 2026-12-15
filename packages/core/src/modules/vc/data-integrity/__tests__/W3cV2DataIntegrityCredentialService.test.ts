@@ -11,6 +11,7 @@ import {
   type W3cDataIntegrityVerifyFailure as DataIntegrityVerifyFailure,
   EddsaJcs2022Cryptosuite,
 } from '../../../w3c-di/internal'
+import { DEFAULT_CONTEXTS } from '../../jsonld/contexts'
 import { defaultDocumentLoader } from '../../jsonld/documentLoader'
 import { JsonLdModuleConfig } from '../../jsonld/JsonLdModuleConfig'
 import { ClaimFormat } from '../../models'
@@ -22,7 +23,8 @@ import { W3cV2CredentialsModuleConfig } from '../../W3cV2CredentialsModuleConfig
 import type { W3cV2DataIntegrityContextValidationResult } from '../W3cV2DataIntegrityContextValidator'
 import { W3cV2DataIntegrityContextValidator } from '../W3cV2DataIntegrityContextValidator'
 import { W3cV2DataIntegrityCredentialService } from '../W3cV2DataIntegrityCredentialService'
-import { CredoDidKeyDiExampleCredentialToSign } from './fixtures/credo-di-vc'
+import { W3cV2DataIntegrityVerifiableCredential } from '../W3cV2DataIntegrityVerifiableCredential'
+import { CredoDidKeyDiExampleCredentialToSign, CredoDidKeyDiVc } from './fixtures/credo-di-vc'
 
 function createDidDocument(
   did: string,
@@ -45,6 +47,29 @@ function createDidDocument(
 }
 
 describe('W3cV2DataIntegrityCredentialService', () => {
+  test('getExpandedTypesForCredential expands the types with the JSON-LD contexts', async () => {
+    // The bundled contexts, without the DID resolution of the default loader
+    const documentLoader = () => async (url: string) => ({
+      contextUrl: null,
+      documentUrl: url,
+      document: DEFAULT_CONTEXTS[url as keyof typeof DEFAULT_CONTEXTS],
+    })
+    const agentContext = getAgentContext({
+      registerInstances: [[JsonLdModuleConfig, new JsonLdModuleConfig({ documentLoader })]],
+    })
+    const service = new W3cV2DataIntegrityCredentialService({} as never, {} as never)
+
+    const credential = W3cV2DataIntegrityVerifiableCredential.fromObject({
+      ...CredoDidKeyDiVc,
+      '@context': ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+    })
+
+    await expect(service.getExpandedTypesForCredential(agentContext, credential)).resolves.toEqual([
+      'https://www.w3.org/2018/credentials#VerifiableCredential',
+      'https://example.org/vocab#ExampleCredential',
+    ])
+  })
+
   test('verifyCredential falls back to default error message when no DI issues are present', async () => {
     const verificationFailure = {
       verified: false,

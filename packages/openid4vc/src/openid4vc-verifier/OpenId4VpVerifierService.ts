@@ -8,6 +8,7 @@ import {
   type DifPresentationExchangeDefinition,
   DifPresentationExchangeService,
   type DifPresentationExchangeSubmission,
+  decodeW3cV2VerifiablePresentation,
   EventEmitter,
   extractPresentationsWithDescriptorsFromSubmission,
   type GetTrustedIssuersForCredential,
@@ -18,6 +19,7 @@ import {
   inject,
   injectable,
   isMdocSupportedSignatureAlgorithm,
+  isW3cV2JsonDocument,
   JsonEncoder,
   JsonTransformer,
   Jwt,
@@ -46,6 +48,7 @@ import {
   W3cJsonLdVerifiablePresentation,
   W3cJwtVerifiablePresentation,
   W3cV2CredentialService,
+  W3cV2DataIntegrityVerifiablePresentation,
   W3cV2SdJwtVerifiablePresentation,
   X509ModuleConfig,
   X509Service,
@@ -1203,6 +1206,11 @@ export class OpenId4VpVerifierService {
       return W3cV2SdJwtVerifiablePresentation.fromCompact(presentation)
     }
 
+    // ldp_vc covers VC Data Model 1.1 and 2.0, which have different models
+    if (isW3cV2JsonDocument(presentation)) {
+      return decodeW3cV2VerifiablePresentation(presentation)
+    }
+
     return JsonTransformer.fromJSON(presentation, W3cJsonLdVerifiablePresentation)
   }
 
@@ -1440,6 +1448,22 @@ export class OpenId4VpVerifierService {
         verifiablePresentation = sdJwtW3cVp
         const verificationResult = await this.w3cV2CredentialService.verifyPresentation(agentContext, {
           presentation: sdJwtW3cVp,
+          challenge: options.nonce,
+          domain: options.audience,
+          trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession, options.dcql),
+        })
+
+        isValid = verificationResult.isValid
+        cause = verificationResult.error
+      } else if (isW3cV2JsonDocument(presentation)) {
+        // An ldp_vc presentation of a VC Data Model 2.0 credential, secured with Data Integrity
+        const diVp = decodeW3cV2VerifiablePresentation(presentation)
+        if (!(diVp instanceof W3cV2DataIntegrityVerifiablePresentation)) {
+          throw new CredoError('Expected an ldp_vc vp_token entry to be a presentation with a Data Integrity proof')
+        }
+        verifiablePresentation = diVp
+        const verificationResult = await this.w3cV2CredentialService.verifyPresentation(agentContext, {
+          presentation: diVp,
           challenge: options.nonce,
           domain: options.audience,
           trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession, options.dcql),
