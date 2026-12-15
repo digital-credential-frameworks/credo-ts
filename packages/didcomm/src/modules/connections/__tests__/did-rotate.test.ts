@@ -1,6 +1,7 @@
 import {
   DidDocumentBuilder,
   DidKey,
+  DidRepository,
   didDocumentToNumAlgo2Did,
   getEd25519VerificationKey2018,
   getJsonWebKey2020,
@@ -1449,6 +1450,22 @@ describe('DIDComm V2 Ending a Relationship E2E tests', () => {
         await expect(verifyOnBob(await signAsAlice({ aud: 'https://example.com' }))).rejects.toThrow(
           /claims other than iss, sub and iat: aud/
         )
+      })
+
+      test("rejects a JWT whose 'sub' is the short form of a did:peer:4 whose long form is not known", async () => {
+        const sub = 'did:peer:4zQmd8CpeFPci817KDsbSAKWcXAE2mjvCQSasRewvbSF54Bd'
+        await expect(verifyOnBob(await signAsAlice({ sub }))).rejects.toThrow(/whose long form is not known/)
+      })
+
+      test("gives a 'sub' that is the short form of a known did:peer:4 by its long form", async () => {
+        const newDid = await createAliceDid()
+        const shortFormDid = getShortFormDidPeer4(newDid)
+        // As when Bob stored the long form from another relationship
+        await bobAgent.dependencyManager
+          .resolve(DidRepository)
+          .storeReceivedDid(bobAgent.context, { did: newDid, tags: { alternativeDids: [shortFormDid] } })
+
+        await expect(verifyOnBob(await signAsAlice({ sub: shortFormDid }))).resolves.toMatchObject({ sub: newDid })
       })
     })
 

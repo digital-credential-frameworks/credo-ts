@@ -13,6 +13,7 @@ import {
   InjectionSymbols,
   inject,
   injectable,
+  isShortFormDidPeer4,
   isValidPeerDid,
   JwsService,
   Jwt,
@@ -479,9 +480,16 @@ export class DidCommDidRotateV2Service {
 
     // The DIDs in the form of their stored records, as connections name them
     const keyResolver = agentContext.resolve(DidCommV2KeyResolver)
+    const sub = payload.sub === undefined ? undefined : await keyResolver.toRecordFormDid(agentContext, payload.sub)
+    // The new DID cannot be resolved, or stored as the peer's DID, in a short form whose long form is not known
+    if (sub !== undefined && isShortFormDidPeer4(sub)) {
+      throw new CredoError(
+        `from_prior JWT 'sub' is the short form of a did:peer:4 whose long form is not known: '${sub}'`
+      )
+    }
     return {
       iss: await keyResolver.toRecordFormDid(agentContext, payload.iss),
-      sub: payload.sub === undefined ? undefined : await keyResolver.toRecordFormDid(agentContext, payload.sub),
+      sub,
       iat: payload.iat,
     }
   }

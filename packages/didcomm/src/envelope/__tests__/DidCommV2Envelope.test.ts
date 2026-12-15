@@ -804,7 +804,7 @@ describe('DidCommV2Envelope', () => {
       expect(senderKey?.keyId).toBe(`${longFormDid}#key-1`)
     })
 
-    it('rejects a sender that uses the short form of its did:peer:4 for the first message', async () => {
+    it('rejects a sender that uses the short form of a did:peer:4 whose long form is not stored', async () => {
       const sender = await createKeyAgreementDid()
       const recipient = await createKeyAgreementDid()
       // The short form of the did:peer:4 spec example, which this agent has never stored
