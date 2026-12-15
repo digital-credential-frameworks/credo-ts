@@ -447,7 +447,7 @@ export class DidCommMessageSender {
     const effectiveSenderKeySkid: string = toDidUrlOfDid(
       (() => {
         if (senderKeyAgreement) return senderKeyAgreement.didUrl
-        // Legacy fallback: find first keyAgreement VM (X25519 or P-256)
+        // Legacy fallback: find first keyAgreement VM (X25519, P-256 or P-384)
         const keyAgreement = didDocument
           .findPublicKeysByPurpose(['keyAgreement'])
           .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))

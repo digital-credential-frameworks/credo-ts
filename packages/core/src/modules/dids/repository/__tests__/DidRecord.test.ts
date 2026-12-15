@@ -46,7 +46,7 @@ describe('DidRecord', () => {
       expect(didRecord.getTags().recipientKeyFingerprints).toEqual([publicJwk.fingerprint])
     })
 
-    it('leaves a keyAgreement key it cannot read out of the recipient keys of a DIDComm v2 document', () => {
+    it('leaves a keyAgreement key it cannot read, or one of another DID, out of the recipient keys of a DIDComm v2 document', () => {
       const did = 'did:example:bob'
       const publicJwk = PublicJwk.fromFingerprint(
         'z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc'
@@ -62,6 +62,8 @@ describe('DidRecord', () => {
           })
         )
         .addKeyAgreement(getX25519KeyAgreementKey2019({ id: `${did}#key-2019`, publicJwk, controller: did }))
+        // A reference to a method of another DID, which only DidsApi can dereference
+        .addKeyAgreement('did:example:agency#key-agreement-1')
         .addService(
           new NewDidCommV2Service({
             id: '#didcomm',

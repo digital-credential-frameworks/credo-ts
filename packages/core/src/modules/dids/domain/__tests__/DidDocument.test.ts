@@ -621,6 +621,27 @@ describe('Did | DidDocument', () => {
       expect(ids(document.findPublicKeysByPurpose(['authentication']))).toEqual([[`${did}#sign`, ed25519.fingerprint]])
     })
 
+    it('leaves out a reference to a method of another DID that the document does not hold', () => {
+      const foreign = getX25519KeyAgreementKey2019({
+        id: 'did:example:999#held',
+        publicJwk: x25519 as PublicJwk<X25519PublicJwk>,
+        controller: 'did:example:999',
+      })
+      const document = new DidDocument({
+        id: did,
+        verificationMethod: [signing, foreign],
+        keyAgreement: ['did:example:agency#key-agreement-1', 'did:example:999#held'],
+      })
+
+      expect(ids(document.findPublicKeysByPurpose(['keyAgreement']))).toEqual([
+        ['did:example:999#held', x25519.fingerprint],
+      ])
+      // Listing the methods themselves still needs the method of the other DID
+      expect(() => document.findVerificationMethodsByPurpose(['keyAgreement'])).toThrow(
+        "Unable to locate verification method with id 'did:example:agency#key-agreement-1'"
+      )
+    })
+
     it('throws on a conflicting definition or a missing reference', () => {
       const conflicting = new DidDocument({
         id: did,

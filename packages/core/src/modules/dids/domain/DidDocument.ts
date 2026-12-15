@@ -243,9 +243,9 @@ export class DidDocument {
   }
 
   /**
-   * {@link findVerificationMethodsByPurpose} with the absolute id and public key of each method. A method whose key Credo
-   * cannot read is left out; to treat one as an error, map {@link findVerificationMethodsByPurpose} with
-   * `getPublicJwkFromVerificationMethod`.
+   * The verification methods listed under the purposes, each once, with their absolute id and public key. A method whose
+   * key Credo cannot read, or a reference to a method of another DID that the document does not hold, is left out; to
+   * treat one as an error, map {@link findVerificationMethodsByPurpose} with `getPublicJwkFromVerificationMethod`.
    */
   public findPublicKeysByPurpose(
     purposes: readonly DidVerificationMethods[]
@@ -253,19 +253,28 @@ export class DidDocument {
     const keys: Array<{ verificationMethod: VerificationMethod; verificationMethodId: string; publicJwk: PublicJwk }> =
       []
 
-    for (const verificationMethod of this.findVerificationMethodsByPurpose(purposes)) {
-      let publicJwk: PublicJwk
-      try {
-        publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
-      } catch {
-        continue
-      }
+    for (const purpose of purposes) {
+      for (const entry of this[purpose] ?? []) {
+        const verificationMethodId = toAbsoluteDidUrl(this.id, typeof entry === 'string' ? entry : entry.id)
+        if (keys.some((key) => key.verificationMethodId === verificationMethodId)) continue
+        // Only DidsApi can dereference a reference to a method of another DID that the document does not hold
+        if (
+          typeof entry === 'string' &&
+          tryParseDid(verificationMethodId)?.did !== this.id &&
+          !this.findVerificationMethodById(entry)
+        ) {
+          continue
+        }
 
-      keys.push({
-        verificationMethod,
-        verificationMethodId: toAbsoluteDidUrl(this.id, verificationMethod.id),
-        publicJwk,
-      })
+        const verificationMethod = this.getEntry(entry)
+        let publicJwk: PublicJwk
+        try {
+          publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
+        } catch {
+          continue
+        }
+        keys.push({ verificationMethod, verificationMethodId, publicJwk })
+      }
     }
 
     return keys
@@ -298,7 +307,7 @@ export class DidDocument {
   /**
    * The keys a DIDComm peer of either version encrypts to: the recipient keys of the DIDComm v1
    * services and, when the document has a DIDComm v2 service, its keyAgreement keys. A keyAgreement key Credo cannot
-   * read is left out, as it cannot be a recipient key.
+   * read, or a reference to a key of another DID, is left out, as it cannot be a recipient key.
    */
   public get allDidCommRecipientKeys(): PublicJwk<
     Ed25519PublicJwk | X25519PublicJwk | P256PublicJwk | P384PublicJwk
