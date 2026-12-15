@@ -1,11 +1,15 @@
 import type { DcqlQueryResult, JsonValue } from '@credo-ts/core'
-import { DcqlService } from '@credo-ts/core'
+import { DcqlService, W3cJsonLdVerifiableCredential } from '@credo-ts/core'
 import { getAgentContext } from '../../../../../../../core/tests'
 import { DidCommAttachment, DidCommAttachmentData } from '../../../../../decorators/attachment/DidCommAttachment'
 import { DidCommProofRole, DidCommProofState } from '../../../models'
 import { DidCommRequestPresentationV2Message } from '../../../protocol/v2/messages'
 import { DidCommProofExchangeRecord } from '../../../repository'
-import { DidCommDcqlProofFormatService, withUnsupportedFormatsUnmatched } from '../DidCommDcqlProofFormatService'
+import {
+  DidCommDcqlProofFormatService,
+  getLdpVcHolderDid,
+  withUnsupportedFormatsUnmatched,
+} from '../DidCommDcqlProofFormatService'
 
 const agentContext = getAgentContext()
 const dcqlFormatService = new DidCommDcqlProofFormatService()
@@ -213,6 +217,38 @@ describe('DidCommDcqlProofFormatService', () => {
           proofRecord: proofRecord(),
         })
       ).resolves.toBeUndefined()
+    })
+  })
+
+  describe('getLdpVcHolderDid', () => {
+    const credential = (credentialSubject: Array<{ id?: string }>) =>
+      new W3cJsonLdVerifiableCredential({
+        type: ['VerifiableCredential'],
+        issuer: 'did:example:issuer',
+        issuanceDate: '2026-01-01T00:00:00Z',
+        credentialSubject,
+        proof: {
+          type: 'Ed25519Signature2018',
+          proofPurpose: 'assertionMethod',
+          verificationMethod: 'did:example:issuer#key-1',
+          created: '2026-01-01T00:00:00Z',
+          jws: 'abc',
+        },
+      })
+
+    test.each([
+      ['one subject with a DID', [{ id: 'did:example:holder' }], 'did:example:holder'],
+      [
+        'two subjects with the same DID',
+        [{ id: 'did:example:holder' }, { id: 'did:example:holder' }],
+        'did:example:holder',
+      ],
+      ['a subject whose id is a DID URL', [{ id: 'did:example:holder#key-1' }], undefined],
+      ['a subject whose id is not a DID', [{ id: 'https://example.com/holder' }], undefined],
+      ['subjects with different DIDs', [{ id: 'did:example:a' }, { id: 'did:example:b' }], undefined],
+      ['a subject without id', [{}], undefined],
+    ])('returns the holder DID for %s', (_, credentialSubject, expected) => {
+      expect(getLdpVcHolderDid(credential(credentialSubject))).toBe(expected)
     })
   })
 })

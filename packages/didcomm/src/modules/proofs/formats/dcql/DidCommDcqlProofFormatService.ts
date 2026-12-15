@@ -24,15 +24,20 @@ import {
   isJsonObject,
   isNonEmptyArray,
   JsonEncoder,
+  JsonTransformer,
   JwsService,
   JwtPayload,
   Kms,
+  LinkedDataProof,
   parseDid,
   SdJwtVcApi,
   TrustedIssuerContext,
   TypedArrayEncoder,
   tryParseDid,
   verkeyToPublicJwk,
+  W3cCredentialService,
+  W3cJsonLdVerifiableCredential,
+  W3cJsonLdVerifiablePresentation,
   W3cV2CredentialService,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2SdJwtVerifiableCredential,
@@ -80,7 +85,9 @@ const AUDIENCE_PREFIX = 'didcomm:'
 const NONCE_PATTERN = /^[A-Za-z0-9\-._~]+$/
 const DEFAULT_MAX_PRESENTATION_AGE_SECONDS = 300
 
-const SUPPORTED_CREDENTIAL_FORMATS = ['dc+sd-jwt', 'vc+sd-jwt']
+const SUPPORTED_CREDENTIAL_FORMATS = ['dc+sd-jwt', 'vc+sd-jwt', 'ldp_vc']
+// RFC 0882 formats whose holder binding this service requires: a presentation without it is not supported
+const HOLDER_BOUND_W3C_FORMATS = ['vc+sd-jwt', 'ldp_vc']
 const DCQL_LIBRARY_FORMATS = ['mso_mdoc', 'dc+sd-jwt', 'vc+sd-jwt', 'jwt_vc_json', 'ldp_vc']
 const NON_SELECTIVELY_DISCLOSABLE_CREDENTIAL_CLAIMS = [
   '@context',
@@ -136,7 +143,10 @@ function getPresentableMatch(
   const unmatched: DcqlMatchWithRecord = { success: false, credential_query_id: credentialQuery.id }
   if (!SUPPORTED_CREDENTIAL_FORMATS.includes(credentialQuery.format) || !match) return unmatched
   if (!match.success) return match
-  if (credentialQuery.format === 'vc+sd-jwt' && credentialQuery.require_cryptographic_holder_binding === false) {
+  if (
+    HOLDER_BOUND_W3C_FORMATS.includes(credentialQuery.format) &&
+    credentialQuery.require_cryptographic_holder_binding === false
+  ) {
     return unmatched
   }
 
@@ -151,8 +161,23 @@ function getPresentableMatch(
 // RFC 0882 makes presenting a dc+sd-jwt without cnf a MAY, and core always adds a KB-JWT
 function isPresentable(format: string, credential: unknown, createdDids: string[]): boolean {
   if (format === 'dc+sd-jwt') return (credential as SdJwtVc).holder !== undefined
-  const signerDid = getVcSdJwtSignerDid(credential)
+  const signerDid = getSignerDid(credential)
   return signerDid !== undefined && createdDids.includes(signerDid)
+}
+
+// The DID whose key signs the presentation of a vc+sd-jwt or ldp_vc credential
+function getSignerDid(credential: unknown): string | undefined {
+  if (credential instanceof W3cJsonLdVerifiableCredential) return getLdpVcHolderDid(credential)
+  return getVcSdJwtSignerDid(credential)
+}
+
+// RFC 0882 ldp_vc: the holder DID is the one `credentialSubject.id` the subjects share, a DID without a path,
+// query or fragment; a credential without one has no holder DID
+export function getLdpVcHolderDid(credential: W3cJsonLdVerifiableCredential): string | undefined {
+  const ids = new Set(credential.credentialSubjectIds)
+  if (ids.size !== 1) return undefined
+  const [id] = ids
+  return tryParseDid(id)?.did === id ? id : undefined
 }
 
 // Mirrors the signer DID resolvePresentationSigner picks for the presentation DcqlService creates
@@ -167,7 +192,7 @@ function getVcSdJwtSignerDid(credential: unknown): string | undefined {
 }
 
 async function getCreatedSignerDids(agentContext: AgentContext, credentials: unknown[]): Promise<string[]> {
-  const signerDids = new Set(credentials.flatMap((credential) => getVcSdJwtSignerDid(credential) ?? []))
+  const signerDids = new Set(credentials.flatMap((credential) => getSignerDid(credential) ?? []))
   const createdDids = await Promise.all(
     Array.from(signerDids).map(async (did) =>
       (await agentContext.resolve(DidsApi).getCreatedDids({ did })).length > 0 ? [did] : []
@@ -177,7 +202,10 @@ async function getCreatedSignerDids(agentContext: AgentContext, credentials: unk
 }
 
 export interface DidCommDcqlProofFormatServiceOptions {
-  /** How old, in seconds, a KB-JWT or `vp+sd-jwt` `iat` may be. `validitySkewSeconds` is added on top. Defaults to 300. */
+  /**
+   * How old, in seconds, a KB-JWT or `vp+sd-jwt` `iat`, or the `created` of an `ldp_vc` presentation proof, may be.
+   * `validitySkewSeconds` is added on top. Defaults to 300.
+   */
   maxPresentationAgeSeconds?: number
 }
 
@@ -297,9 +325,11 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     for (const [credentialQueryId, entries] of Object.entries(credentials)) {
       const credentialQuery = request.dcql_query.credentials.find(({ id }) => id === credentialQueryId)
       if (!credentialQuery || !SUPPORTED_CREDENTIAL_FORMATS.includes(credentialQuery.format)) {
-        throw new CredoError("DCQL requests can only be presented with 'dc+sd-jwt' or 'vc+sd-jwt' credentials")
+        throw new CredoError(
+          "DCQL requests can only be presented with 'dc+sd-jwt', 'vc+sd-jwt' or 'ldp_vc' credentials"
+        )
       }
-      this.assertVcSdJwtHolderBindingRequired(credentialQuery)
+      this.assertHolderBindingRequired(credentialQuery)
       if (
         entries.some(
           ({ credentialRecord }) =>
@@ -309,7 +339,9 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
         throw new CredoError(
           credentialQuery.format === 'dc+sd-jwt'
             ? `Credential Query '${credentialQueryId}' cannot be presented with the selected dc+sd-jwt credential, because it has no 'cnf'`
-            : `Credential Query '${credentialQueryId}' cannot be presented with the selected vc+sd-jwt credential, because this agent cannot sign a presentation for its 'cnf'`
+            : credentialQuery.format === 'vc+sd-jwt'
+              ? `Credential Query '${credentialQueryId}' cannot be presented with the selected vc+sd-jwt credential, because this agent cannot sign a presentation for its 'cnf'`
+              : `Credential Query '${credentialQueryId}' cannot be presented with the selected ldp_vc credential, because this agent does not control its holder DID`
         )
       }
       if (entries.length === 0 || (entries.length > 1 && credentialQuery.multiple !== true)) {
@@ -376,7 +408,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     const presentations: DcqlPresentation = {}
     const discarded: string[] = []
     for (const { credentialQuery, entries } of entriesByQuery) {
-      const verified: Array<SdJwtVc | W3cV2SdJwtVerifiablePresentation> = []
+      const verified: Array<SdJwtVc | W3cV2SdJwtVerifiablePresentation | W3cJsonLdVerifiablePresentation> = []
       for (const entry of entries) {
         try {
           verified.push(await this.verifyPresentation(agentContext, credentialQuery, entry, request))
@@ -477,10 +509,10 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     for (const credentialQuery of this.validateDcqlQuery(agentContext, dcqlQuery).credentials) {
       if (!SUPPORTED_CREDENTIAL_FORMATS.includes(credentialQuery.format)) {
         throw new CredoError(
-          `Credential Query '${credentialQuery.id}' has format '${credentialQuery.format}', but only 'dc+sd-jwt' and 'vc+sd-jwt' presentations can be verified`
+          `Credential Query '${credentialQuery.id}' has format '${credentialQuery.format}', but only 'dc+sd-jwt', 'vc+sd-jwt' and 'ldp_vc' presentations can be verified`
         )
       }
-      this.assertVcSdJwtHolderBindingRequired(credentialQuery)
+      this.assertHolderBindingRequired(credentialQuery)
     }
     const verifierDid = await this.getVerifierDid(agentContext, proofRecord, audienceDid)
 
@@ -553,6 +585,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       if (format === 'dc+sd-jwt' && !Array.isArray(meta.vct_values)) {
         throw new CredoError(`Credential Query '${id}' with format 'dc+sd-jwt' must have 'meta.vct_values'`)
       }
+      // The dcql library requires 'type_values' for ldp_vc, but not for vc+sd-jwt (legacy 'vct_values')
       if (format === 'vc+sd-jwt' && !Array.isArray(meta.type_values)) {
         throw new CredoError(`Credential Query '${id}' with format 'vc+sd-jwt' must have 'meta.type_values'`)
       }
@@ -580,10 +613,13 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     )
   }
 
-  private assertVcSdJwtHolderBindingRequired(credentialQuery: DcqlCredentialQuery): void {
-    if (credentialQuery.format === 'vc+sd-jwt' && credentialQuery.require_cryptographic_holder_binding === false) {
+  private assertHolderBindingRequired(credentialQuery: DcqlCredentialQuery): void {
+    if (
+      HOLDER_BOUND_W3C_FORMATS.includes(credentialQuery.format) &&
+      credentialQuery.require_cryptographic_holder_binding === false
+    ) {
       throw new CredoError(
-        `Credential Query '${credentialQuery.id}' asks for a vc+sd-jwt without holder binding, which is not supported`
+        `Credential Query '${credentialQuery.id}' asks for a ${credentialQuery.format} without holder binding, which is not supported`
       )
     }
   }
@@ -742,7 +778,11 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     credentialQuery: DcqlCredentialQuery,
     presentation: unknown,
     request: ParsedDcqlRequest
-  ): Promise<SdJwtVc | W3cV2SdJwtVerifiablePresentation> {
+  ): Promise<SdJwtVc | W3cV2SdJwtVerifiablePresentation | W3cJsonLdVerifiablePresentation> {
+    if (credentialQuery.format === 'ldp_vc') {
+      return this.verifyLdpVc(agentContext, credentialQuery, presentation, request)
+    }
+
     if (typeof presentation !== 'string') {
       throw new CredoError(`Presentation for Credential Query '${credentialQuery.id}' must be a string`)
     }
@@ -755,6 +795,106 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     }
 
     throw new CredoError(`Credential Query format '${credentialQuery.format}' is not supported`)
+  }
+
+  // RFC 0882 ldp_vc: a VerifiablePresentation of one Data Integrity credential, with one proof by the holder DID.
+  // W3cCredentialService.verifyPresentation verifies the presentation proof for the request nonce and audience with
+  // the authentication purpose, the credential proofs under the issuer, the trusted issuers and the holder to
+  // subject binding. The checks of the RFC that core does not make are made here.
+  private async verifyLdpVc(
+    agentContext: AgentContext,
+    credentialQuery: DcqlCredentialQuery,
+    presentation: unknown,
+    request: ParsedDcqlRequest
+  ): Promise<W3cJsonLdVerifiablePresentation> {
+    if (credentialQuery.require_cryptographic_holder_binding === false) {
+      throw new CredoError('ldp_vc presentations without holder binding are not supported')
+    }
+    if (!isJsonObject(presentation)) {
+      throw new CredoError(`Presentation for Credential Query '${credentialQuery.id}' must be a JSON object`)
+    }
+    if (!asArray(presentation.type).includes('VerifiablePresentation')) {
+      // RFC 0882 counts the missing challenge and domain of a bare credential as wrong values
+      throw new WrongNonceOrAudienceError(credentialQuery.id)
+    }
+
+    const verifiablePresentation = JsonTransformer.fromJSON(presentation, W3cJsonLdVerifiablePresentation)
+    const credentials = asArray(verifiablePresentation.verifiableCredential)
+    const credential = credentials[0]
+    if (credentials.length !== 1 || !(credential instanceof W3cJsonLdVerifiableCredential)) {
+      throw new CredoError('ldp_vc presentation must hold exactly one Data Integrity credential')
+    }
+
+    const proofs = asArray(verifiablePresentation.proof)
+    const proof = proofs[0]
+    if (proofs.length !== 1 || !(proof instanceof LinkedDataProof)) {
+      throw new CredoError('ldp_vc presentation must have exactly one Data Integrity proof')
+    }
+    if (proof.challenge !== request.nonce || proof.domain !== request.audience) {
+      throw new WrongNonceOrAudienceError(credentialQuery.id)
+    }
+    if (proof.proofPurpose !== 'authentication') {
+      throw new CredoError("ldp_vc presentation proof must have 'proofPurpose' 'authentication'")
+    }
+
+    const holderDid = getLdpVcHolderDid(credential)
+    if (!holderDid) {
+      throw new CredoError("ldp_vc credential has no holder DID: its 'credentialSubject.id' must be one DID")
+    }
+    const { holderId } = verifiablePresentation
+    if (holderId !== null && holderId !== holderDid) {
+      throw new CredoError(`ldp_vc presentation holder '${holderId}' is not the holder DID '${holderDid}'`)
+    }
+    if (tryParseDid(proof.verificationMethod)?.did !== holderDid || !proof.verificationMethod.includes('#')) {
+      throw new CredoError("ldp_vc presentation proof 'verificationMethod' must be a DID URL of the holder DID")
+    }
+    await this.resolveDidUrlKey(agentContext, proof.verificationMethod, ['authentication'])
+
+    // RFC 0882 requires a status to be checked when present, and this service has no status mechanism for ldp_vc
+    if (credential.credentialStatus !== undefined) {
+      throw new CredoError("ldp_vc credential 'credentialStatus' cannot be checked")
+    }
+
+    const result = await agentContext.resolve(W3cCredentialService).verifyPresentation(agentContext, {
+      presentation: verifiablePresentation,
+      challenge: request.nonce,
+      domain: request.audience,
+    })
+    if (!result.isValid) {
+      // `validations.credentials` holds one result per credential, the other entries one result each
+      const failed = Object.entries(result.validations).flatMap(([name, validation]) => {
+        if (Array.isArray(validation)) {
+          return validation.flatMap((credentialResult, index) =>
+            credentialResult.isValid
+              ? []
+              : Object.entries(credentialResult.validations)
+                  .filter(([, credentialValidation]) => credentialValidation && !credentialValidation.isValid)
+                  .map(
+                    ([credentialName, credentialValidation]) =>
+                      `${name}[${index}].${credentialName}: ${credentialValidation?.error?.message}`
+                  )
+          )
+        }
+        return validation && !validation.isValid ? [`${name}: ${validation.error?.message}`] : []
+      })
+      throw new CredoError(`ldp_vc presentation is invalid: ${[result.error?.message, ...failed].join(', ')}`, {
+        cause: result.error,
+      })
+    }
+
+    // `created` and `expires` are read from the JSON: the LinkedDataProof model has no `expires`
+    const rawProof = asArray(presentation.proof)[0]
+    const { created, expires } = isJsonObject(rawProof) ? rawProof : {}
+    this.assertFreshIssuedAt(agentContext, toSeconds(created), 'created')
+    if (expires !== undefined) {
+      const expiresAt = toSeconds(expires)
+      const now = Math.floor(Date.now() / 1000)
+      if (expiresAt === undefined || expiresAt < now - agentContext.config.validitySkewSeconds) {
+        throw new CredoError(`Presentation proof 'expires' ${expires} is in the past`)
+      }
+    }
+
+    return verifiablePresentation
   }
 
   private async verifySdJwtDc(
@@ -989,7 +1129,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     return getPublicJwkFromVerificationMethod(verificationMethod)
   }
 
-  private assertFreshIssuedAt(agentContext: AgentContext, issuedAt: unknown): void {
+  private assertFreshIssuedAt(agentContext: AgentContext, issuedAt: unknown, field = 'iat'): void {
     const now = Math.floor(Date.now() / 1000)
     const skew = agentContext.config.validitySkewSeconds
     if (
@@ -997,7 +1137,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       issuedAt > now + skew ||
       issuedAt < now - this.maxPresentationAgeSeconds - skew
     ) {
-      throw new CredoError(`Presentation 'iat' ${issuedAt} is outside the accepted window`)
+      throw new CredoError(`Presentation '${field}' ${issuedAt} is outside the accepted window`)
     }
   }
 
@@ -1043,6 +1183,13 @@ function getKeyAgreementKeys(didDocument: DidDocument): Kms.PublicJwk[] {
   return (didDocument.keyAgreement ?? []).map((method) =>
     getPublicJwkFromVerificationMethod(typeof method === 'string' ? didDocument.getVerificationMethod(method) : method)
   )
+}
+
+// An RFC 3339 date-time as the seconds since the epoch, or undefined when it is not one
+function toSeconds(dateTime: unknown): number | undefined {
+  if (typeof dateTime !== 'string') return undefined
+  const milliseconds = Date.parse(dateTime)
+  return Number.isNaN(milliseconds) ? undefined : Math.floor(milliseconds / 1000)
 }
 
 function hasSdDigests(value: unknown): boolean {
