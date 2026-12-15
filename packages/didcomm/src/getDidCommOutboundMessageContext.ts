@@ -6,7 +6,7 @@ import { ServiceDecorator } from './decorators/service/ServiceDecorator'
 import type { DidCommRouting } from './models'
 import { DidCommOutboundMessageContext } from './models'
 import type { DidCommConnectionRecord } from './modules/connections/repository'
-import { routingToServices, toKeyAgreementDidUrl } from './modules/connections/services/helpers'
+import { routingToServices, toKeyAgreementDidKeyUrl } from './modules/connections/services/helpers'
 import type { DidCommOutOfBandRecord } from './modules/oob'
 import {
   DidCommInvitationType,
@@ -132,8 +132,7 @@ export async function getConnectionlessOutboundMessageContext(
   if (!senderKey.hasKeyId) {
     await setSenderKeyId(agentContext, senderKey, outOfBandRecord)
   }
-  // Named by its did:key, built without the key id, as that is the KMS key id of our key
-  const senderKeySkid = toKeyAgreementDidUrl(Kms.PublicJwk.fromFingerprint(senderKey.fingerprint))
+  const senderKeySkid = toKeyAgreementDidKeyUrl(senderKey)
 
   return new DidCommOutboundMessageContext(message, {
     agentContext: agentContext,

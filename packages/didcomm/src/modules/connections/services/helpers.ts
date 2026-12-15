@@ -66,13 +66,20 @@ export function toKeyAgreement(jwk: Kms.PublicJwk): DidCommV2KeyAgreementJwk {
 }
 
 /**
- * DID URL of a keyAgreement key, for use as a DIDComm v2 `kid` or `skid`: the DID URL a key of a peer was resolved
- * from, else its did:key, where for Ed25519 the fragment is the derived X25519 fingerprint, because that is the
- * keyAgreement verification method. Our own keys carry their KMS key id, so they must be passed without it.
+ * DID URL of a key of a peer, for use as a DIDComm v2 `kid`: the DID URL it was resolved from, else its did:key URL.
+ * Our own keys carry their KMS key id, so they are named with {@link toKeyAgreementDidKeyUrl}.
  */
 export function toKeyAgreementDidUrl(jwk: Kms.PublicJwk): string {
   const parsedKeyId = jwk.hasKeyId ? tryParseDid(jwk.keyId) : null
   if (parsedKeyId && parsedKeyId.did !== jwk.keyId) return jwk.keyId
+  return toKeyAgreementDidKeyUrl(jwk)
+}
+
+/**
+ * did:key URL of the keyAgreement method of a key, built from the key alone, so a KMS key id never goes on the wire.
+ * For Ed25519 the fragment is the derived X25519 fingerprint, because that is the keyAgreement verification method.
+ */
+export function toKeyAgreementDidKeyUrl(jwk: Kms.PublicJwk): string {
   return `${new DidKey(jwk).did}#${toKeyAgreement(jwk).fingerprint}`
 }
 
