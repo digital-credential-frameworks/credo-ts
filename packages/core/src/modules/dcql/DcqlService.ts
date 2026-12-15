@@ -53,7 +53,6 @@ import {
   W3cV2CredentialRecord,
   W3cV2CredentialRepository,
   W3cV2CredentialService,
-  W3cV2DataIntegrityCredentialService,
   W3cV2DataIntegrityVerifiableCredential,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2JwtVerifiableCredential,
@@ -62,7 +61,6 @@ import {
 } from '../vc'
 import { purposes } from '../vc/linked-data-proofs/adapters/jsonld-signatures-adapter'
 import { W3cV2SdJwtCredentialService, W3cV2SdJwtVerifiableCredential } from '../vc/sd-jwt-vc'
-import { W3cDataIntegrityCryptosuiteRegistry } from '../w3c-di/internal'
 import { X509Service } from '../x509'
 import { DcqlError } from './DcqlError'
 import type {
@@ -362,7 +360,7 @@ export class DcqlService {
       }
 
       const expandedTypes = await agentContext.dependencyManager
-        .resolve(W3cV2DataIntegrityCredentialService)
+        .resolve(W3cV2CredentialService)
         .getExpandedTypesForCredential(agentContext, vc)
 
       return {
@@ -717,17 +715,12 @@ export class DcqlService {
     })
     if (dataIntegrityRecords.length === 0) return new Map()
 
-    const w3cV2DataIntegrityCredentialService = agentContext.dependencyManager.resolve(
-      W3cV2DataIntegrityCredentialService
-    )
+    const w3cV2CredentialService = agentContext.dependencyManager.resolve(W3cV2CredentialService)
     return new Map(
       await Promise.all(
         dataIntegrityRecords.map(
           async ({ record, credential }) =>
-            [
-              record.id,
-              await w3cV2DataIntegrityCredentialService.getExpandedTypesForCredential(agentContext, credential),
-            ] as const
+            [record.id, await w3cV2CredentialService.getExpandedTypesForCredential(agentContext, credential)] as const
         )
       )
     )
@@ -1057,7 +1050,6 @@ export class DcqlService {
             format: ClaimFormat.DiVp,
             presentation: w3cV2Presentation,
             verificationMethod: verificationMethod.id,
-            cryptosuite: this.getCryptosuiteForDiVp(agentContext, verificationMethod),
             challenge,
             domain,
           })
@@ -1194,22 +1186,6 @@ export class DcqlService {
     }
 
     return supportedSignatureSuites[0].proofType
-  }
-
-  // FIXME: as for getProofTypeForLdpVc, the verifier's supported cryptosuites should narrow this choice
-  private getCryptosuiteForDiVp(agentContext: AgentContext, verificationMethod: VerificationMethod) {
-    const cryptosuiteRegistry = agentContext.dependencyManager.resolve(W3cDataIntegrityCryptosuiteRegistry)
-
-    const [cryptosuite] = cryptosuiteRegistry.getAllByPublicJwkType(
-      getPublicJwkFromVerificationMethod(verificationMethod)
-    )
-    if (!cryptosuite) {
-      throw new DcqlError(
-        `No Data Integrity cryptosuite supports the key of verification method '${verificationMethod.id}'`
-      )
-    }
-
-    return cryptosuite.cryptosuite
   }
 }
 

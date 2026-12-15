@@ -99,6 +99,7 @@ describe('W3cV2CredentialService routing', () => {
     verifyCredential: vi.fn(),
     signPresentation: vi.fn(),
     verifyPresentation: vi.fn(),
+    getExpandedTypesForCredential: vi.fn(),
   }
 
   // Resolves the DID that signs every fixture presentation and is the `cnf` of every fixture credential
@@ -178,6 +179,15 @@ describe('W3cV2CredentialService routing', () => {
     expect(sdJwtService.verifyCredential).toHaveBeenCalledTimes(1)
     expect(jwtService.verifyCredential).not.toHaveBeenCalled()
     expect(sdJwtService.verifyCredential.mock.calls[0]?.[1].credential).toBeInstanceOf(W3cV2SdJwtVerifiableCredential)
+  })
+
+  test('getExpandedTypesForCredential routes to DI service', async () => {
+    const expandedTypes = ['https://www.w3.org/2018/credentials#VerifiableCredential']
+    diService.getExpandedTypesForCredential.mockResolvedValue(expandedTypes)
+    const credential = {} as never
+
+    await expect(service.getExpandedTypesForCredential(agentContext, credential)).resolves.toEqual(expandedTypes)
+    expect(diService.getExpandedTypesForCredential).toHaveBeenCalledWith(agentContext, credential)
   })
 
   test('signPresentation routes di_vp to DI service', async () => {

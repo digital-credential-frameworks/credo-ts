@@ -4,8 +4,10 @@ import { CredoError } from '../../../error'
 import { injectable } from '../../../plugins'
 import { JsonTransformer, MessageValidator } from '../../../utils'
 import { asArray } from '../../../utils/array'
+import { DidsApi, getPublicJwkFromVerificationMethod } from '../../dids'
 import {
   createW3cDataIntegrityCredoError as createDataIntegrityCredoError,
+  W3cDataIntegrityCryptosuiteRegistry as DataIntegrityCryptosuiteRegistry,
   type W3cDataIntegrityIssueList as DataIntegrityIssueList,
   W3cDataIntegrityProofService as DataIntegrityProofService,
 } from '../../w3c-di/internal'
@@ -195,7 +197,9 @@ export class W3cV2DataIntegrityCredentialService {
       unsecuredDocument: unsecuredPresentation,
       verificationMethod: options.verificationMethod,
       proofPurpose: 'authentication',
-      cryptosuite: options.cryptosuite,
+      cryptosuite:
+        options.cryptosuite ??
+        (await this.getCryptosuiteForVerificationMethod(agentContext, options.verificationMethod)),
       challenge: options.challenge,
       domain: options.domain,
     })
@@ -213,6 +217,24 @@ export class W3cV2DataIntegrityCredentialService {
       securedPresentation,
       resolvedPresentation: JsonTransformer.fromJSON(securedPresentation, W3cV2Presentation, { validate: false }),
     })
+  }
+
+  // FIXME: a verifier's supported cryptosuites should narrow this choice
+  private async getCryptosuiteForVerificationMethod(agentContext: AgentContext, verificationMethodId: string) {
+    const { verificationMethod } = await agentContext.dependencyManager
+      .resolve(DidsApi)
+      .dereferenceVerificationMethod(verificationMethodId)
+
+    const [cryptosuite] = agentContext.dependencyManager
+      .resolve(DataIntegrityCryptosuiteRegistry)
+      .getAllByPublicJwkType(getPublicJwkFromVerificationMethod(verificationMethod))
+    if (!cryptosuite) {
+      throw new CredoError(
+        `No Data Integrity cryptosuite supports the key of verification method '${verificationMethodId}'`
+      )
+    }
+
+    return cryptosuite.cryptosuite
   }
 
   public async verifyPresentation(

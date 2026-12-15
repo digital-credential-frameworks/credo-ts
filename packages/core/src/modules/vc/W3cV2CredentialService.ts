@@ -139,6 +139,16 @@ export class W3cV2CredentialService {
   }
 
   /**
+   * The expanded JSON-LD types of a Data Integrity credential, as a DCQL `ldp_vc` query names them in `type_values`.
+   */
+  public async getExpandedTypesForCredential(
+    agentContext: AgentContext,
+    credential: W3cV2DataIntegrityVerifiableCredential
+  ): Promise<string[]> {
+    return this.w3cV2DataIntegrityCredentialService.getExpandedTypesForCredential(agentContext, credential)
+  }
+
+  /**
    * Signs a presentation including the credentials it includes
    *
    * @param presentation the presentation to be signed

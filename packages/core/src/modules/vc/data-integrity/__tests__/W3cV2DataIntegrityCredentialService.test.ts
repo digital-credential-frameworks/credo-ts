@@ -15,6 +15,7 @@ import { DEFAULT_CONTEXTS } from '../../jsonld/contexts'
 import { defaultDocumentLoader } from '../../jsonld/documentLoader'
 import { JsonLdModuleConfig } from '../../jsonld/JsonLdModuleConfig'
 import { ClaimFormat } from '../../models'
+import { W3cV2Presentation } from '../../models/presentation/W3cV2Presentation'
 import type {
   W3cV2DiVerifyCredentialOptions,
   W3cV2DiVerifyPresentationOptions,
@@ -594,6 +595,67 @@ describe('W3cV2DataIntegrityCredentialService', () => {
       unsecuredDocument: Record<string, unknown>
     }
     expect(createProofOptions.unsecuredDocument['@context']).toEqual(['https://www.w3.org/ns/credentials/v2'])
+  })
+
+  describe('signPresentation without a cryptosuite', () => {
+    const holderDid = 'did:key:z6MkhaXgBZDvotDkL5257faWxcERCqyLmqwK8PrMUA34yPv1'
+    const verificationMethodId = `${holderDid}#z6MkhaXgBZDvotDkL5257faWxcERCqyLmqwK8PrMUA34yPv1`
+
+    const signPresentation = async (cryptosuiteRegistry: DataIntegrityCryptosuiteRegistry) => {
+      const didDocument = new DidDocument({
+        id: holderDid,
+        verificationMethod: [
+          new VerificationMethod({
+            id: verificationMethodId,
+            type: 'JsonWebKey2020',
+            controller: holderDid,
+            publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+          }),
+        ],
+        authentication: [verificationMethodId],
+      })
+      const agentContext = getAgentContext({
+        registerInstances: [
+          [DidsApi, { dereferenceVerificationMethod: mockDereferenceVerificationMethod(async () => didDocument) }],
+          [DataIntegrityCryptosuiteRegistry, cryptosuiteRegistry],
+        ],
+      })
+      const createProof = vi.fn().mockResolvedValue({ created: true, proof: { type: 'DataIntegrityProof' } })
+      const service = new W3cV2DataIntegrityCredentialService({ createProof } as never, {} as never)
+
+      await service.signPresentation(agentContext, {
+        format: ClaimFormat.DiVp,
+        presentation: new W3cV2Presentation({ holder: holderDid }),
+        verificationMethod: verificationMethodId,
+        challenge: 'challenge',
+      })
+
+      return createProof
+    }
+
+    test('uses the first registered cryptosuite that supports the key of the verification method', async () => {
+      const createProof = await signPresentation(
+        new DataIntegrityCryptosuiteRegistry([
+          { cryptosuiteClass: EddsaJcs2022Cryptosuite, cryptosuite: 'not-for-this-key', supportedPublicJwkTypes: [] },
+          {
+            cryptosuiteClass: EddsaJcs2022Cryptosuite,
+            cryptosuite: 'eddsa-jcs-2022',
+            supportedPublicJwkTypes: [Ed25519PublicJwk],
+          },
+        ])
+      )
+
+      expect(createProof).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: verificationMethodId })
+      )
+    })
+
+    test('throws when no registered cryptosuite supports the key', async () => {
+      await expect(signPresentation(new DataIntegrityCryptosuiteRegistry([]))).rejects.toThrow(
+        `No Data Integrity cryptosuite supports the key of verification method '${verificationMethodId}'`
+      )
+    })
   })
 
   test('verifyPresentation returns CredoError with DI context for proof verification failures', async () => {
