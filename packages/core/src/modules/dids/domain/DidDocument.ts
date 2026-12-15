@@ -225,8 +225,7 @@ export class DidDocument {
   }
 
   /**
-   * The verification method listed under `allowedPurposes`, by default any, whose key is `publicJwk`. A method whose key
-   * Credo cannot read is skipped, as it cannot be the key looked for.
+   * The verification method listed under `allowedPurposes`, by default any, whose key is `publicJwk`.
    */
   public findVerificationMethodByPublicKey(
     publicJwk: PublicJwk,
@@ -239,18 +238,17 @@ export class DidDocument {
       'verificationMethod',
     ]
   ): VerificationMethod | undefined {
-    return this.findPublicKeysByPurpose(allowedPurposes, { skipUnsupported: true }).find((key) =>
-      key.publicJwk.equals(publicJwk)
-    )?.verificationMethod
+    return this.findPublicKeysByPurpose(allowedPurposes).find((key) => key.publicJwk.equals(publicJwk))
+      ?.verificationMethod
   }
 
   /**
-   * {@link findVerificationMethodsByPurpose} with the absolute id and public key of each method. With
-   * `skipUnsupported`, a method whose key Credo cannot read is left out instead of throwing.
+   * {@link findVerificationMethodsByPurpose} with the absolute id and public key of each method. A method whose key Credo
+   * cannot read is left out; to treat one as an error, map {@link findVerificationMethodsByPurpose} with
+   * `getPublicJwkFromVerificationMethod`.
    */
   public findPublicKeysByPurpose(
-    purposes: readonly DidVerificationMethods[],
-    { skipUnsupported = false }: { skipUnsupported?: boolean } = {}
+    purposes: readonly DidVerificationMethods[]
   ): Array<{ verificationMethod: VerificationMethod; verificationMethodId: string; publicJwk: PublicJwk }> {
     const keys: Array<{ verificationMethod: VerificationMethod; verificationMethodId: string; publicJwk: PublicJwk }> =
       []
@@ -259,9 +257,8 @@ export class DidDocument {
       let publicJwk: PublicJwk
       try {
         publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
-      } catch (error) {
-        if (skipUnsupported) continue
-        throw error
+      } catch {
+        continue
       }
 
       keys.push({
@@ -311,7 +308,7 @@ export class DidDocument {
     ]
     if (this.didCommV2Services.length === 0) return keys
 
-    for (const { publicJwk } of this.findPublicKeysByPurpose(['keyAgreement'], { skipUnsupported: true })) {
+    for (const { publicJwk } of this.findPublicKeysByPurpose(['keyAgreement'])) {
       if (!publicJwk.is(Ed25519PublicJwk, X25519PublicJwk, P256PublicJwk, P384PublicJwk)) continue
       if (!keys.some((key) => key.fingerprint === publicJwk.fingerprint)) keys.push(publicJwk)
     }

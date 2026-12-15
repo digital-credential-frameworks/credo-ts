@@ -2,7 +2,7 @@
 '@credo-ts/core': minor
 ---
 
-`DidDocument.findPublicKeysByPurpose(purposes, { skipUnsupported })` returns the verification methods listed under the purposes with their absolute id and public key.
+`DidDocument.findPublicKeysByPurpose(purposes)` returns the verification methods listed under the purposes with their absolute id and public key, leaving out a method whose key Credo cannot read.
 
 `DidDocument.findVerificationMethodsByPurpose` returns a method listed under several of the purposes once.
 

@@ -615,16 +615,13 @@ describe('Did | DidDocument', () => {
       expect(document.findVerificationMethodByPublicKey(x25519, ['authentication'])).toBeUndefined()
     })
 
-    it('throws on a key it cannot read, unless asked to skip it', () => {
+    it('leaves out a key it cannot read', () => {
       const document = new DidDocument({ id: did, authentication: [unreadable, signing] })
 
-      expect(() => document.findPublicKeysByPurpose(['authentication'])).toThrow()
-      expect(ids(document.findPublicKeysByPurpose(['authentication'], { skipUnsupported: true }))).toEqual([
-        [`${did}#sign`, ed25519.fingerprint],
-      ])
+      expect(ids(document.findPublicKeysByPurpose(['authentication']))).toEqual([[`${did}#sign`, ed25519.fingerprint]])
     })
 
-    it('throws on a conflicting definition or a missing reference, also when skipping unreadable keys', () => {
+    it('throws on a conflicting definition or a missing reference', () => {
       const conflicting = new DidDocument({
         id: did,
         verificationMethod: [signing],
@@ -640,7 +637,7 @@ describe('Did | DidDocument', () => {
       const missing = new DidDocument({ id: did, keyAgreement: ['#missing', agreement] })
 
       for (const getKeys of [
-        (document: DidDocument) => document.findPublicKeysByPurpose(['keyAgreement'], { skipUnsupported: true }),
+        (document: DidDocument) => document.findPublicKeysByPurpose(['keyAgreement']),
         // Lookups built on it get the same checks
         (document: DidDocument) => document.findVerificationMethodByPublicKey(x25519, ['keyAgreement']),
       ]) {

@@ -188,7 +188,7 @@ export class DidCommV2KeyResolver {
 
       // keyAgreement methods can be embedded instead of listed in verificationMethod (did:peer:4)
       const match = didDocument
-        .findPublicKeysByPurpose(['verificationMethod', 'keyAgreement'], { skipUnsupported: true })
+        .findPublicKeysByPurpose(['verificationMethod', 'keyAgreement'])
         .find(({ publicJwk }) => publicJwk.equals(kidPublicJwk))
       if (match) {
         const key = getDidDocumentKeyForVerificationMethod(didDocument, match.verificationMethod, keys)

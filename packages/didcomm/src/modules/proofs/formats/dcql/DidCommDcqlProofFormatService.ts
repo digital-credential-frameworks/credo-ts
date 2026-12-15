@@ -699,8 +699,9 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     try {
       const recipientKeys = didcommV2
         ? (await agentContext.resolve(DidsApi).resolveDidDocument(connection.theirDid))
-            .findPublicKeysByPurpose(['keyAgreement'])
-            .map(({ publicJwk }) => publicJwk)
+            // A key Credo cannot read must fail the check rather than shrink the keys the audience has to hold
+            .findVerificationMethodsByPurpose(['keyAgreement'])
+            .map(getPublicJwkFromVerificationMethod)
         : (
             await agentContext.resolve(DidCommDocumentService).resolveServicesFromDid(agentContext, connection.theirDid)
           ).flatMap((service) => service.recipientKeys)
@@ -1014,7 +1015,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
 // RFC 0882 Audience only needs the recipient keys to be present, so keys that do not convert are skipped
 function getAudienceKeys(didDocument: DidDocument): Kms.PublicJwk[] {
   const keys: Kms.PublicJwk[] = didDocument
-    .findPublicKeysByPurpose(['keyAgreement', 'authentication'], { skipUnsupported: true })
+    .findPublicKeysByPurpose(['keyAgreement', 'authentication'])
     .map(({ publicJwk }) => publicJwk)
   const addKey = (getKey: () => Kms.PublicJwk): void => {
     try {

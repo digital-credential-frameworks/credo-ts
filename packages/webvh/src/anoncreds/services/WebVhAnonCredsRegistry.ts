@@ -868,7 +868,7 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
     }
 
     const authorizedMethods = didDocument
-      .findPublicKeysByPurpose([ATTESTED_RESOURCE_PROOF_PURPOSE], { skipUnsupported: true })
+      .findPublicKeysByPurpose([ATTESTED_RESOURCE_PROOF_PURPOSE])
       .filter(({ publicJwk }) => publicJwk.is(Kms.Ed25519PublicJwk))
       .sort(
         (a, b) => Number(b.verificationMethod.type === 'Multikey') - Number(a.verificationMethod.type === 'Multikey')

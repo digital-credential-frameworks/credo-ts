@@ -58,7 +58,7 @@ export async function resolveJwtSigner(
     const jwkClass = PublicJwk.supportedPublicJwkClassForSignatureAlgorithm(alg)
     const didDocument = await agentContext.dependencyManager.resolve(DidsApi).resolveDidDocument(iss)
     const verificationMethods = didDocument
-      .findPublicKeysByPurpose(purpose, { skipUnsupported: true })
+      .findPublicKeysByPurpose(purpose)
       .filter(({ publicJwk }) => publicJwk.JwkClass === jwkClass)
       .map(({ verificationMethod }) => verificationMethod)
 

@@ -449,7 +449,7 @@ export class DidCommMessageSender {
         if (senderKeyAgreement) return senderKeyAgreement.didUrl
         // Legacy fallback: find first keyAgreement VM (X25519 or P-256)
         const keyAgreement = didDocument
-          .findPublicKeysByPurpose(['keyAgreement'], { skipUnsupported: true })
+          .findPublicKeysByPurpose(['keyAgreement'])
           .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))
         if (!keyAgreement && useV2ForServiceOrder) {
           throw internalError(

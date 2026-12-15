@@ -126,7 +126,7 @@ export function findOwnKeyAgreementKey(
   sameCurveAs?: Kms.PublicJwk
 ): { publicJwk: DidCommV2KeyAgreementJwk; didUrl: string } | undefined {
   const keyAgreements = didDocument
-    .findPublicKeysByPurpose(['keyAgreement'], { skipUnsupported: true })
+    .findPublicKeysByPurpose(['keyAgreement'])
     .filter((key): key is typeof key & { publicJwk: DidCommV2KeyAgreementJwk } =>
       key.publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)
     )
