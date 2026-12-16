@@ -6,6 +6,7 @@ import { ReturnRouteTypes } from '../../decorators/transport/TransportDecorator'
 import { DidCommEmptyMessage } from '../../messages'
 import type { DidCommRouting } from '../../models'
 import { DidCommOutboundMessageContext } from '../../models'
+import { DidCommV2KeyResolver } from '../../v2/resolveV2Keys'
 import { DidCommOutOfBandService } from '../oob/DidCommOutOfBandService'
 import type { DidCommOutOfBandRecord } from '../oob/repository'
 import { DidCommOutOfBandRecordMetadataKeys } from '../oob/repository/outOfBandRecordMetadataTypes'
@@ -92,9 +93,14 @@ export class DidCommConnectionsApi {
     }
 
     if (protocol === DidCommHandshakeProtocol.None) {
+      // The invitation can name the inviter by the short form of a did:peer:4 whose long form we stored
+      const invitationFrom = outOfBandRecord.outOfBandInvitation.v2Invitation?.from
+      const theirDid =
+        invitationFrom &&
+        (await this.agentContext.resolve(DidCommV2KeyResolver).toRecordFormDid(this.agentContext, invitationFrom))
+
       // V2 OOB: create connection without handshake (no ConnectionRequest/Response sent)
       if (ourDid) {
-        const theirDid = outOfBandRecord.outOfBandInvitation.v2Invitation?.from
         const existingConnection = theirDid
           ? await this.connectionService.findByDids(this.agentContext, { ourDid, theirDid })
           : null
@@ -108,10 +114,10 @@ export class DidCommConnectionsApi {
             protocol: DidCommHandshakeProtocol.None,
             role: DidCommDidExchangeRole.Responder,
             state: DidCommDidExchangeState.Completed,
-            theirDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+            theirDid,
             did: ourDid,
             outOfBandId: outOfBandRecord.id,
-            invitationDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+            invitationDid: theirDid,
             alias: config.alias,
             theirLabel: outOfBandRecord.outOfBandInvitation.v2Invitation?.body?.goal,
             didcommVersion: 'v2',
@@ -135,10 +141,10 @@ export class DidCommConnectionsApi {
           protocol: DidCommHandshakeProtocol.None,
           role: DidCommDidExchangeRole.Responder,
           state: DidCommDidExchangeState.Completed,
-          theirDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+          theirDid,
           did,
           outOfBandId: outOfBandRecord.id,
-          invitationDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+          invitationDid: theirDid,
           alias: config.alias,
           theirLabel: outOfBandRecord.outOfBandInvitation.v2Invitation?.body?.goal,
           didcommVersion: 'v2',

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { getAgentConfig, getAgentContext } from '../../../../tests/helpers'
+import type { Mock } from 'vitest'
+import { getAgentConfig, getAgentContext, mockDereferenceVerificationMethod } from '../../../../tests/helpers'
 import type { AgentContext } from '../../../agent/context'
 import { CredoError } from '../../../error'
 import { MultiBaseEncoder, TypedArrayEncoder } from '../../../utils'
@@ -17,7 +18,8 @@ describe('EddsaJcs2022Cryptosuite', () => {
   let agentContext: AgentContext
   let cryptosuite: EddsaJcs2022Cryptosuite
   let mockDidsApi: {
-    resolveDidDocument: ReturnType<typeof vi.fn>
+    resolveDidDocument: Mock<(didUrl: string) => Promise<unknown>>
+    dereferenceVerificationMethod: ReturnType<typeof vi.fn>
     getCreatedDids: ReturnType<typeof vi.fn>
   }
   let mockKeyManagementApi: {
@@ -128,6 +130,9 @@ describe('EddsaJcs2022Cryptosuite', () => {
 
   beforeEach(async () => {
     mockDidsApi = {
+      dereferenceVerificationMethod: mockDereferenceVerificationMethod((didUrl) =>
+        mockDidsApi.resolveDidDocument(didUrl)
+      ),
       resolveDidDocument: vi.fn().mockResolvedValue({
         getVerificationMethod: vi.fn().mockReturnValue({
           id: mockVerificationMethod,

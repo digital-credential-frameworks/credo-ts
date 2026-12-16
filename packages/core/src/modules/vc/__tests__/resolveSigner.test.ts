@@ -121,6 +121,30 @@ describe('resolveJwtSigner', () => {
     })
   })
 
+  test('without a kid, counts only keys of the alg, as a JsonWebKey2020 can hold another key type', async () => {
+    const p256Method = new VerificationMethod({
+      ...getJsonWebKey2020({
+        did: issuerDid,
+        verificationMethodId: `${issuerDid}#p256`,
+        publicJwk: PublicJwk.fromPublicJwk({
+          kty: 'EC',
+          crv: 'P-256',
+          x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
+          y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
+        }),
+      }),
+    })
+    const didDocument = new DidDocument({
+      id: issuerDid,
+      verificationMethod: [issuerVerificationMethod, p256Method],
+      assertionMethod: [issuerVerificationMethod.id, p256Method.id],
+    })
+
+    await expect(
+      resolveJwtSigner(createAgentContext(didDocument), { iss: issuerDid, alg, purpose })
+    ).resolves.toMatchObject({ verificationMethod: issuerVerificationMethod })
+  })
+
   test('rejects an absolute kid of another DID than the iss', async () => {
     const otherVerificationMethod = createVerificationMethod(signerDid)
     const otherAgentContext = createAgentContext(
