@@ -17,7 +17,6 @@ import {
 import { getResolvedDidcommServiceWithSigningKeyId, toKeyAgreement } from '../modules/connections/services/helpers'
 import { DidCommOutOfBandRole } from '../modules/oob/domain/DidCommOutOfBandRole'
 import { DidCommOutOfBandRepository } from '../modules/oob/repository/DidCommOutOfBandRepository'
-import { DidCommOutOfBandRecordMetadataKeys } from '../modules/oob/repository/outOfBandRecordMetadataTypes'
 import { DidCommMediatorRoutingRepository } from '../modules/routing/repository'
 import { DidCommDocumentService } from '../services/DidCommDocumentService'
 import type { DidCommV2EncryptedMessage, DidCommV2KeyAgreementJwk } from './types'
@@ -275,8 +274,7 @@ export class DidCommV2KeyResolver {
   }
 
   /**
-   * Path 4: did:key kid for an ephemeral key from a connection-less OOB exchange.
-   * Looks up by fingerprint on the OOB record metadata.
+   * Path 4: did:key kid for a key of an inline service of an OOB invitation that we created.
    */
   private async resolveFromOutOfBand(agentContext: AgentContext, kid: string): Promise<ResolvedRecipientKey | null> {
     if (!kid.startsWith('did:key:')) return null
@@ -285,36 +283,20 @@ export class DidCommV2KeyResolver {
 
     const outOfBandRepository = agentContext.dependencyManager.resolve(DidCommOutOfBandRepository)
     const outOfBandRecord = await outOfBandRepository.findSingleByQuery(agentContext, {
-      $or: [
-        { role: DidCommOutOfBandRole.Sender, recipientKeyFingerprints: [fingerprint] },
-        { role: DidCommOutOfBandRole.Receiver, recipientRoutingKeyFingerprint: fingerprint },
-      ],
+      role: DidCommOutOfBandRole.Sender,
+      recipientKeyFingerprints: [fingerprint],
     })
+    if (!outOfBandRecord) return null
 
-    if (outOfBandRecord?.role === DidCommOutOfBandRole.Sender) {
-      for (const service of outOfBandRecord.outOfBandInvitation.getInlineServices()) {
-        const resolvedService = getResolvedDidcommServiceWithSigningKeyId(
-          service,
-          outOfBandRecord.invitationInlineServiceKeys
-        )
-        const recipientKey = resolvedService.recipientKeys.find((rk) => rk.fingerprint === fingerprint)
-        if (!recipientKey) continue
-        const keyId = recipientKey.hasKeyId ? recipientKey.keyId : recipientKey.legacyKeyId
-        return { recipientKey: toKeyAgreementWithKeyId(recipientKey, keyId, recipientKey.kmsBackend), matchedKid: kid }
-      }
-    }
-
-    if (outOfBandRecord?.role === DidCommOutOfBandRole.Receiver) {
-      const recipientRouting = outOfBandRecord.metadata.get(DidCommOutOfBandRecordMetadataKeys.RecipientRouting)
-      if (!recipientRouting) return null
-
-      if (recipientRouting.keyAgreementKeyFingerprint === fingerprint) {
-        const keyId = recipientRouting.keyAgreementKeyId ?? kidPublicJwk.legacyKeyId
-        return {
-          recipientKey: toKeyAgreementWithKeyId(kidPublicJwk, keyId, recipientRouting.keyAgreementKmsBackend),
-          matchedKid: kid,
-        }
-      }
+    for (const service of outOfBandRecord.outOfBandInvitation.getInlineServices()) {
+      const resolvedService = getResolvedDidcommServiceWithSigningKeyId(
+        service,
+        outOfBandRecord.invitationInlineServiceKeys
+      )
+      const recipientKey = resolvedService.recipientKeys.find((rk) => rk.fingerprint === fingerprint)
+      if (!recipientKey) continue
+      const keyId = recipientKey.hasKeyId ? recipientKey.keyId : recipientKey.legacyKeyId
+      return { recipientKey: toKeyAgreementWithKeyId(recipientKey, keyId, recipientKey.kmsBackend), matchedKid: kid }
     }
 
     return null
