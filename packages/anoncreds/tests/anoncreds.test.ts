@@ -183,6 +183,27 @@ describe('AnonCreds API', () => {
     })
   })
 
+  test('register the same schema twice', async () => {
+    const schema = {
+      attrNames: ['name', 'age'],
+      issuerId: 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ',
+      name: 'Registered Twice',
+      version: '1.0.0',
+    }
+    const schemaId = 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Registered Twice/1.0.0'
+
+    // The registry returns the same id for the same schema, as registries that derive the id from the content do
+    await agent.modules.anoncreds.registerSchema({ schema, options: {} })
+    const schemaResult = await agent.modules.anoncreds.registerSchema({ schema, options: {} })
+
+    expect(schemaResult.schemaState).toEqual({ state: 'finished', schema, schemaId })
+    expect(await agent.modules.anoncreds.getCreatedSchemas({ schemaId })).toHaveLength(1)
+
+    const resolvedSchema = await agent.modules.anoncreds.getSchema(schemaId)
+    expect(resolvedSchema.resolutionMetadata).toMatchObject({ servedFromRecord: true })
+    expect(resolvedSchema.schema).toEqual(schema)
+  })
+
   test('resolve a schema', async () => {
     const schemaResult = await agent.modules.anoncreds.getSchema(
       'did:indy:pool:localhost:7Cd2Yj9yEZNcmNoH54tq9i/anoncreds/v0/SCHEMA/Test Schema/1.0.0'

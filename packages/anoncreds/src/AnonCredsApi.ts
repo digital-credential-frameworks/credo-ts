@@ -648,6 +648,10 @@ export class AnonCredsApi {
       // If we have both the schema and the schemaId we will store a copy of the schema. We may need to handle an
       // edge case in the future where we e.g. don't have the id yet, and it is registered through a different channel
       if (result.schemaState.schema && result.schemaState.schemaId) {
+        // Registering the same schema again can return the same id, e.g. when the registry derives it from the content
+        const [existingSchemaRecord] = await this.getCreatedSchemas({ schemaId: result.schemaState.schemaId })
+        if (existingSchemaRecord) return
+
         const schemaRecord = new AnonCredsSchemaRecord({
           schemaId: result.schemaState.schemaId,
           schema: result.schemaState.schema,
