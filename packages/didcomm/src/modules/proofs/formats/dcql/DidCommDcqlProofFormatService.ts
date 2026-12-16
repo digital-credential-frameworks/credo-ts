@@ -12,7 +12,6 @@ import type {
   SdJwtVc,
 } from '@credo-ts/core'
 import {
-  areEquivalentDidPeer4Forms,
   asArray,
   CredoError,
   DcqlService,
@@ -675,8 +674,8 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       if (
         !connection.did ||
         !connection.theirDid ||
-        !areEquivalentDidPeer4Forms(to[0], connection.did) ||
-        !areEquivalentDidPeer4Forms(parseDid(requestMessage.from).did, connection.theirDid)
+        to[0] !== connection.did ||
+        parseDid(requestMessage.from).did !== connection.theirDid
       ) {
         throw new CredoError("DCQL request 'from' and 'to' are not the DIDs of the connection")
       }
@@ -692,14 +691,17 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     didcommV2: boolean
   ): Promise<void> {
     const audienceDid = audience.slice(AUDIENCE_PREFIX.length)
-    if (connection.theirDid && areEquivalentDidPeer4Forms(connection.theirDid, audienceDid)) return
+    if (connection.theirDid === audienceDid) return
 
     const audienceError = `DCQL request audience '${audience}' is not the verifier DID of the connection`
     if (!connection.theirDid) throw new CredoError(audienceError)
 
     try {
       const recipientKeys = didcommV2
-        ? getKeyAgreementKeys(await agentContext.resolve(DidsApi).resolveDidDocument(connection.theirDid))
+        ? (await agentContext.resolve(DidsApi).resolveDidDocument(connection.theirDid))
+            // A key Credo cannot read must fail the check rather than shrink the keys the audience has to hold
+            .findVerificationMethodsByPurpose(['keyAgreement'])
+            .map(getPublicJwkFromVerificationMethod)
         : (
             await agentContext.resolve(DidCommDocumentService).resolveServicesFromDid(agentContext, connection.theirDid)
           ).flatMap((service) => service.recipientKeys)
@@ -1012,20 +1014,15 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
 
 // RFC 0882 Audience only needs the recipient keys to be present, so keys that do not convert are skipped
 function getAudienceKeys(didDocument: DidDocument): Kms.PublicJwk[] {
-  const keys: Kms.PublicJwk[] = []
+  const keys: Kms.PublicJwk[] = didDocument
+    .findPublicKeysByPurpose(['keyAgreement', 'authentication'])
+    .map(({ publicJwk }) => publicJwk)
   const addKey = (getKey: () => Kms.PublicJwk): void => {
     try {
       keys.push(getKey())
     } catch {}
   }
 
-  for (const method of [...(didDocument.keyAgreement ?? []), ...(didDocument.authentication ?? [])]) {
-    addKey(() =>
-      getPublicJwkFromVerificationMethod(
-        typeof method === 'string' ? didDocument.getVerificationMethod(method) : method
-      )
-    )
-  }
   for (const service of didDocument.didCommServices) {
     for (const recipientKey of service.recipientKeys) {
       addKey(() =>
@@ -1037,12 +1034,6 @@ function getAudienceKeys(didDocument: DidDocument): Kms.PublicJwk[] {
   }
 
   return keys
-}
-
-function getKeyAgreementKeys(didDocument: DidDocument): Kms.PublicJwk[] {
-  return (didDocument.keyAgreement ?? []).map((method) =>
-    getPublicJwkFromVerificationMethod(typeof method === 'string' ? didDocument.getVerificationMethod(method) : method)
-  )
 }
 
 function hasSdDigests(value: unknown): boolean {
