@@ -636,7 +636,7 @@ importers:
         version: 8.18.2
       '@verifiables/request-converter':
         specifier: ^0.2.0
-        version: 0.2.0(dcql@4.0.1(@typescript/typescript6@6.0.2))
+        version: 0.2.0(dcql@5.0.1)
       class-transformer:
         specifier: 'catalog:'
         version: 0.5.1
@@ -644,8 +644,8 @@ importers:
         specifier: 'catalog:'
         version: 0.14.3
       dcql:
-        specifier: ^4.0.1
-        version: 4.0.1(@typescript/typescript6@6.0.2)
+        specifier: ^5.0.1
+        version: 5.0.1
       did-resolver:
         specifier: ^6.0.0
         version: 6.0.0
@@ -4358,8 +4358,8 @@ packages:
   dcql@1.0.1:
     resolution: {integrity: sha512-XZ9VJfvHZwPbeg6O+GvyNi7P5n4L+J0ATCFBUvgn2LXzQPoatHnOt9b7uHHtFWZzxyD5ngLpBCEOteEzKgtIAA==}
 
-  dcql@4.0.1:
-    resolution: {integrity: sha512-EzmmBUmUYuVZySNZJJZtbu3bhRgnX47DuJxiV1Ni6d75mVTTwFb8bqSjsAvuMvVskxqBdTaswpTGM1T7tmA0Uw==}
+  dcql@5.0.1:
+    resolution: {integrity: sha512-Q2NNzl2TcnhrxOUM3a1TQ6X2oDhVe8z8CADc5jWvOgx8tlvvXhIzfqFthVY9PUqLlz1lO7V/OE2eMTqRibCaCQ==}
 
   debug@2.6.9:
     resolution: {integrity: sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA==}
@@ -6519,14 +6519,6 @@ packages:
 
   valibot@1.0.0-beta.8:
     resolution: {integrity: sha512-OPAwJZtowb0j91b+bd77+ny7D1VVzsCzD7Jl9waLUlMprTsfI9Y3HHbW3hAQD7wKDKHsmGEesuiYWaYvcZL2wg==}
-    peerDependencies:
-      typescript: '>=5'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  valibot@1.5.0:
-    resolution: {integrity: sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ==}
     peerDependencies:
       typescript: '>=5'
     peerDependenciesMeta:
@@ -9485,9 +9477,9 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@verifiables/request-converter@0.2.0(dcql@4.0.1(@typescript/typescript6@6.0.2))':
+  '@verifiables/request-converter@0.2.0(dcql@5.0.1)':
     optionalDependencies:
-      dcql: 4.0.1(@typescript/typescript6@6.0.2)
+      dcql: 5.0.1
 
   '@vitest/coverage-v8@5.0.5(vitest@5.0.5)':
     dependencies:
@@ -10101,11 +10093,10 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  dcql@4.0.1(@typescript/typescript6@6.0.2):
+  dcql@5.0.1:
     dependencies:
-      valibot: 1.5.0(@typescript/typescript6@6.0.2)
-    transitivePeerDependencies:
-      - typescript
+      '@owf/identity-common': 0.9.0
+      zod: 4.6.7
 
   debug@2.6.9(supports-color@8.1.1):
     dependencies:
@@ -12498,10 +12489,6 @@ snapshots:
   uuid@14.0.3: {}
 
   valibot@1.0.0-beta.8(@typescript/typescript6@6.0.2):
-    optionalDependencies:
-      typescript: '@typescript/typescript6@6.0.2'
-
-  valibot@1.5.0(@typescript/typescript6@6.0.2):
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
