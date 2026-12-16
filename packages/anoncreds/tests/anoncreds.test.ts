@@ -163,6 +163,11 @@ describe('AnonCreds API', () => {
         schemaId: 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Employee%20Credential/1.0.0',
       })
     ).toEqual([schemaRecord])
+    expect(
+      await agent.modules.anoncreds.findCreatedSchemaById(
+        'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Employee%20Credential/1.0.0'
+      )
+    ).toEqual(schemaRecord)
     expect(schemaRecord).toMatchObject({
       schemaId: 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Employee Credential/1.0.0',
       methodName: 'inMemory',
@@ -198,6 +203,12 @@ describe('AnonCreds API', () => {
 
     expect(schemaResult.schemaState).toEqual({ state: 'finished', schema, schemaId })
     expect(await agent.modules.anoncreds.getCreatedSchemas({ schemaId })).toHaveLength(1)
+    expect(await agent.modules.anoncreds.findCreatedSchemaById(schemaId)).toMatchObject({ schemaId, schema })
+    expect(
+      await agent.modules.anoncreds.findCreatedSchemaById(
+        'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Not Registered/1.0.0'
+      )
+    ).toBeNull()
 
     const resolvedSchema = await agent.modules.anoncreds.getSchema(schemaId)
     expect(resolvedSchema.resolutionMetadata).toMatchObject({ servedFromRecord: true })
