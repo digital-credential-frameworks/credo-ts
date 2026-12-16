@@ -426,6 +426,12 @@ export interface OpenId4VciAuthCodeFlowOptions {
 
   redirectUri: string
   scope?: string[]
+
+  /**
+   * The OAuth `state` to send with the authorization request. The authorization server returns it in the
+   * authorization response, so a wallet can match the response to the request that started it.
+   */
+  state?: string
 }
 
 export interface OpenId4VciCredentialBindingOptions {

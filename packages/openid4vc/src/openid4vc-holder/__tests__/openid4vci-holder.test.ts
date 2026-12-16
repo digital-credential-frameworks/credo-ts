@@ -20,7 +20,7 @@ import {
   W3cV2Issuer,
   w3cDate,
 } from '@credo-ts/core'
-import type { IssuerMetadataResult } from '@openid4vc/openid4vci'
+import { type IssuerMetadataResult, Openid4vciClient } from '@openid4vc/openid4vci'
 import nock from 'nock'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
@@ -369,14 +369,18 @@ describe('OpenId4VcHolder', () => {
 
       const resolvedCredentialOffer = await holder.openid4vc.holder.resolveCredentialOffer(fixture.credentialOfferAuth)
 
+      const initiateAuthorizationSpy = vi.spyOn(Openid4vciClient.prototype, 'initiateAuthorization')
       const resolvedAuthorizationRequest = await holder.openid4vc.holder.resolveOpenId4VciAuthorizationRequest(
         resolvedCredentialOffer,
         {
           clientId: 'test-client',
           redirectUri: 'http://example.com',
           scope: ['openid', 'UniversityDegree'],
+          state: 'test-state',
         }
       )
+      expect(initiateAuthorizationSpy).toHaveBeenCalledWith(expect.objectContaining({ state: 'test-state' }))
+      initiateAuthorizationSpy.mockRestore()
 
       if (resolvedAuthorizationRequest.authorizationFlow === OpenId4VciAuthorizationFlow.PresentationDuringIssuance) {
         throw new Error('unexpected authorization flow')

@@ -248,6 +248,7 @@ export class OpenId4VciHolderService {
       redirectUri,
       dpop,
       pkceCodeVerifier,
+      state: authCodeFlowOptions.state,
     })
 
     if (authorizationResult.authorizationFlow === AuthorizationFlow.InteractiveAuthorizationOpenid4vp) {
