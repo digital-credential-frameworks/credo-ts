@@ -20,7 +20,7 @@ import {
   W3cV2Issuer,
   w3cDate,
 } from '@credo-ts/core'
-import { type IssuerMetadataResult, Openid4vciClient } from '@openid4vc/openid4vci'
+import type { IssuerMetadataResult } from '@openid4vc/openid4vci'
 import nock from 'nock'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
@@ -355,7 +355,8 @@ describe('OpenId4VcHolder', () => {
         .reply(404)
         .get('/.well-known/openid-configuration')
         .reply(200, fixture.getMetadataResponse)
-        .post('/par')
+        // The PAR request carries the holder's state
+        .post('/par', (body) => body.state === 'test-state')
         .reply(200, fixture.par)
         // setup access token response
         .post('/token')
@@ -369,7 +370,6 @@ describe('OpenId4VcHolder', () => {
 
       const resolvedCredentialOffer = await holder.openid4vc.holder.resolveCredentialOffer(fixture.credentialOfferAuth)
 
-      const initiateAuthorizationSpy = vi.spyOn(Openid4vciClient.prototype, 'initiateAuthorization')
       const resolvedAuthorizationRequest = await holder.openid4vc.holder.resolveOpenId4VciAuthorizationRequest(
         resolvedCredentialOffer,
         {
@@ -379,8 +379,6 @@ describe('OpenId4VcHolder', () => {
           state: 'test-state',
         }
       )
-      expect(initiateAuthorizationSpy).toHaveBeenCalledWith(expect.objectContaining({ state: 'test-state' }))
-      initiateAuthorizationSpy.mockRestore()
 
       if (resolvedAuthorizationRequest.authorizationFlow === OpenId4VciAuthorizationFlow.PresentationDuringIssuance) {
         throw new Error('unexpected authorization flow')

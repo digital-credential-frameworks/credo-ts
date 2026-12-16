@@ -1,5 +1,6 @@
 import type { AgentContext } from '@credo-ts/core'
-import type { CallbackContext, Jwk, JwkSet } from '@openid4vc/oauth2'
+import type { CallbackContext } from '@openid4vc/oauth2'
+import type { Jwk, JwkSet } from '@owf/jose'
 import type { OpenId4VcIssuerRecord } from '../openid4vc-issuer/repository'
 import { getPublishedJwk } from './utils'
 

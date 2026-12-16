@@ -29,7 +29,8 @@ import {
   X509Module,
   X509Service,
 } from '@credo-ts/core'
-import { decodeJwt, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { decodeJwt, signJwt } from '@owf/jose'
 import express, { type Express } from 'express'
 import nock from 'nock'
 import { filter, firstValueFrom } from 'rxjs'
@@ -888,13 +889,12 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
         transaction_data_hashes_alg: ['sha-256'],
       },
     ]
-    const { jwt } = await getOid4vcCallbacks(verifier.agent.context).signJwt(
-      { method: 'x5c', alg: 'EdDSA', x5c: [rawCertificate], kid: certificate.publicJwk.keyId },
-      {
-        header,
-        payload: { ...payload, transaction_data: transactionData.map((entry) => JsonEncoder.toBase64Url(entry)) },
-      }
-    )
+    const { jwt } = await signJwt({
+      signer: { method: 'x5c', alg: 'EdDSA', x5c: [rawCertificate], kid: certificate.publicJwk.keyId },
+      signJwsCallback: getOid4vcCallbacks(verifier.agent.context).signJws,
+      header,
+      payload: { ...payload, transaction_data: transactionData.map((entry) => JsonEncoder.toBase64Url(entry)) },
+    })
     verificationSession.authorizationRequestJwt = jwt
     await verifier.agent.dependencyManager
       .resolve(OpenId4VcVerificationSessionRepository)
@@ -3942,11 +3942,9 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     expect(verificationSession.rawInvalidAuthorizationResponsePayload).toEqual(authorizationResponsePayload)
     expect(verificationSession.authorizationResponsePayload).toBeUndefined()
-    expect(verificationSession.errorMessage).toEqual(`Presentation submission does not satisfy presentation request.
-{
-  "error": "invalid_request",
-  "error_description": "Presentation submission does not satisfy presentation request."
-} Presentations do not satisfy the DCQL query.
+    expect(
+      verificationSession.errorMessage
+    ).toEqual(`Presentation submission does not satisfy presentation request. Presentations do not satisfy the DCQL query.
  - Presentation at index 0 does not match query credential 'OpenBadgeCredentialDescriptor'. {
   "trusted_authorities": [
     {
@@ -3955,6 +3953,10 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       ]
     }
   ]
+}
+{
+  "error": "invalid_request",
+  "error_description": "Presentation submission does not satisfy presentation request."
 }`)
   })
 

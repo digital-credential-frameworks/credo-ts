@@ -3,7 +3,6 @@ import {
   CredoError,
   type EncodedX509Certificate,
   Hasher,
-  JsonEncoder,
   JweService,
   JwsService,
   type JwsSignerWithJwk,
@@ -23,17 +22,18 @@ import type {
   ClientAuthenticationCallback,
   DecryptJweCallback,
   EncryptJweCallback,
-  Jwk,
-  SignJwtCallback,
-  VerifyJwtCallback,
+  SignJwsCallback,
+  VerifyJwsCallback,
 } from '@openid4vc/oauth2'
-import { clientAuthenticationDynamic, decodeJwtHeader } from '@openid4vc/oauth2'
+import { clientAuthenticationDynamic } from '@openid4vc/oauth2'
+import { decodeJwtHeader, type Jwk } from '@owf/jose'
 import type { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuerRecord } from '../openid4vc-issuer/repository'
 import type { OpenId4VcVerificationTypes } from './OpenId4VcTrustedIssuersVerificationTypes'
 
 import {
   type CredoJwtSigner,
   getPublicJwkFromDidUrl,
+  getPublishedJwk,
   supportedResponseEncryptionContentAlgorithms,
   supportedResponseEncryptionKeyAgreementAlgorithms,
 } from './utils'
@@ -137,10 +137,12 @@ export function getOid4vcJwtVerifyCallback(
      */
     isAuthorizationRequestJwt?: boolean
   }
-): VerifyJwtCallback {
+): VerifyJwsCallback {
   const jwsService = agentContext.dependencyManager.resolve(JwsService)
 
-  return async (signer, { compact, header, payload }) => {
+  return async (signer, { signingInput, signature, protectedHeader: header, jwtPayload }) => {
+    // The JWS over the bytes @owf/jose verifies, which only passes `compact` for a compact JWS with its payload
+    const compact = `${signingInput}.${signature}`
     let trustedCertificates = options?.trustedCertificates
     const typ = normalizeJwtTyp(header.typ)
 
@@ -170,7 +172,7 @@ export function getOid4vcJwtVerifyCallback(
     const verificationContext = getOid4vcJwtVerificationContext({
       typ,
       compact,
-      payload,
+      payload: jwtPayload ?? {},
       issuanceSession: options?.issuanceSession,
       isAuthorizationRequestJwt: options?.isAuthorizationRequestJwt,
     })
@@ -386,55 +388,43 @@ export function getOid4vcDecryptJweCallback(
   }
 }
 
-export function getOid4vcJwtSignCallback(agentContext: AgentContext): SignJwtCallback {
-  const jwsService = agentContext.dependencyManager.resolve(JwsService)
+export function getOid4vcJwtSignCallback(agentContext: AgentContext): SignJwsCallback {
+  const kms = agentContext.resolve(Kms.KeyManagementApi)
 
-  return async (signer, { payload, header }) => {
-    if (signer.method === 'custom' || signer.method === 'federation') {
-      throw new CredoError(`Jwt signer method 'custom' and 'federation' are not supported for jwt signer.`)
-    }
-    // The signer is the object Credo created, which carries the backend (see `CredoJwtSigner`)
-    const { kmsBackend } = signer as CredoJwtSigner
+  return async (signer, { signingInputBytes }) => {
+    // The signer is the object Credo created, which carries the backend and key (see `CredoJwtSigner`)
+    const { kmsBackend, kmsKey } = signer as CredoJwtSigner
 
+    let publicJwk: Kms.PublicJwk
     if (signer.method === 'x5c') {
-      const leafCertificate = X509Service.getLeafCertificate(agentContext, { certificateChain: signer.x5c })
-
-      const jws = await jwsService.createJwsCompact(agentContext, {
-        protectedHeaderOptions: { ...header, alg: signer.alg as Kms.KnownJwaSignatureAlgorithm, jwk: undefined },
-        payload: JwtPayload.fromJson(payload),
-        key: { keyId: signer.kid ?? leafCertificate.publicJwk.keyId, kmsBackend },
-      })
-
-      return { jwt: jws, signerJwk: leafCertificate.publicJwk.toJson() as Jwk }
+      publicJwk = X509Service.getLeafCertificate(agentContext, { certificateChain: signer.x5c }).publicJwk
+    } else if (signer.method === 'did') {
+      publicJwk = await getPublicJwkFromDidUrl(agentContext, signer.didUrl)
+    } else if (signer.method === 'jwk') {
+      publicJwk = Kms.PublicJwk.fromUnknown(signer.publicJwk)
+    } else if (signer.method === 'custom' && kmsKey) {
+      publicJwk = kmsKey
+    } else {
+      throw new CredoError(`Jws signer method '${signer.method}' is not supported for jws signer.`)
     }
 
-    // TOOD: createJwsCompact should return the Jwk, so we don't have to reoslve it here
-    const publicJwk =
-      signer.method === 'did'
-        ? await getPublicJwkFromDidUrl(agentContext, signer.didUrl)
-        : Kms.PublicJwk.fromUnknown(signer.publicJwk)
-    // A `kid` on the signer is the kms key id, which the jwk in the header doesn't include
-    const signingKey = signer.kid ? Kms.PublicJwk.fromUnknown({ ...publicJwk.toJson(), kid: signer.kid }) : publicJwk
-    signingKey.kmsBackend = kmsBackend ?? publicJwk.kmsBackend
-
-    // shortcut: oauth2 puts the signer jwk in the access token header, Credo replaces it with the `kid` of the signer
-    // `publicJwk`, as in the JWKS. Remove once identity-common sets the `kid` itself.
-    const isAccessToken = header.typ === 'at+jwt'
+    // A `kid` on the signer is the KMS key id, except on a `custom` signer, where it is the `kid` of the header
+    const keyId = signer.method === 'custom' ? publicJwk.keyId : (signer.kid ?? publicJwk.keyId)
 
     // The KMS checks the alg against the key
-    const jwt = await jwsService.createJwsCompact(agentContext, {
-      protectedHeaderOptions: {
-        ...header,
-        // A `kid` on the jwk would be the KMS key id
-        jwk: header.jwk && !isAccessToken ? publicJwk.toJson({ includeKid: false }) : undefined,
-        kid: isAccessToken ? publicJwk.keyId : header.kid,
-        alg: signer.alg as Kms.KnownJwaSignatureAlgorithm,
-      },
-      payload: JsonEncoder.toUint8Array(payload),
-      key: signingKey,
+    const { signature } = await kms.sign({
+      algorithm: signer.alg as Kms.KnownJwaSignatureAlgorithm,
+      data: signingInputBytes,
+      keyId,
+      backend: kmsBackend ?? publicJwk.kmsBackend,
+      expectedPublicJwk: publicJwk.toJson(),
     })
 
-    return { jwt, signerJwk: publicJwk.toJson() as Jwk }
+    return {
+      signature: TypedArrayEncoder.toBase64Url(signature),
+      // The KMS key id of a `custom` signer stays internal
+      signerJwk: (signer.method === 'custom' ? getPublishedJwk(publicJwk) : publicJwk.toJson()) as Jwk,
+    }
   }
 }
 
@@ -453,13 +443,13 @@ export function getOid4vcCallbacks(
   const kms = agentContext.resolve(Kms.KeyManagementApi)
 
   return {
-    hash: (data, alg) => Hasher.hash(data, alg.toLowerCase()),
+    hash: (data, alg) => Hasher.hash(typeof data === 'string' ? data : new Uint8Array(data), alg.toLowerCase()),
     generateRandom: (length) => kms.randomBytes({ length }),
-    signJwt: getOid4vcJwtSignCallback(agentContext),
+    signJws: getOid4vcJwtSignCallback(agentContext),
     clientAuthentication: () => {
       throw new CredoError('Did not expect client authentication to be called.')
     },
-    verifyJwt: getOid4vcJwtVerifyCallback(agentContext, {
+    verifyJws: getOid4vcJwtVerifyCallback(agentContext, {
       trustedCertificates: options?.trustedCertificates,
       isAuthorizationRequestJwt: options?.isVerifyOpenId4VpAuthorizationRequest,
       issuanceSession: options?.issuanceSession,
