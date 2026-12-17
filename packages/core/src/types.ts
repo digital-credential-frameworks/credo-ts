@@ -32,6 +32,8 @@ export interface InitConfig {
    * - W3C VCDM 1.1 JSON-LD
    * - W3C VCDM 2.0 Data Integrity Proofs, including the proof `created` / `expires` values
    * - mDOC device responses, including CWT status and identifier list checks
+   * - X.509 certificate revocation lists (`thisUpdate` / `nextUpdate`)
+   * - X.509 certificate chains (`notBefore` / `notAfter`)
    *
    * It does not cover:
    * - AnonCreds, as AnonCreds credentials have no validity period and non-revocation intervals are checked against

@@ -1,14 +1,5 @@
 import { CredoError } from '../../../error'
-import { nowInSeconds } from '../../../utils'
-
-/**
- * The maximum allowed clock skew time in seconds. If an time based validation
- * is performed against current time (`now`), the validation can be of by the skew
- * time.
- *
- * See https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.5
- */
-export const DEFAULT_SKEW_TIME = 30
+import { DEFAULT_SKEW_TIME, nowInSeconds } from '../../../utils/timestamp'
 
 export interface JwtPayloadJson {
   iss?: string
