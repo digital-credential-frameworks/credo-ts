@@ -4533,7 +4533,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     const error = await holder.agent.openid4vc.holder
       .resolveOpenId4VpAuthorizationRequest({
         ...authorizationRequestObject,
-        dcql_query: { credentials: [{ id: 'SdJwtVc', format: 'vc+sd-jwt', meta: { vct_values: ['OpenBadge'] } }] },
+        dcql_query: { credentials: [{ id: 'SdJwtVc', format: 'vc+sd-jwt' }] },
       })
       .catch((error) => error)
 
@@ -4543,7 +4543,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       errorResponse: {
         error: 'invalid_request',
         error_description:
-          "Credential query 'SdJwtVc' requests an SD-JWT VC with format 'vc+sd-jwt' instead of 'dc+sd-jwt'.",
+          "Credential query 'SdJwtVc' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'.",
       },
     })
   })

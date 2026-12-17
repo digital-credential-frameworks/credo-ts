@@ -245,12 +245,12 @@ describe('OpenId4VcVerifier', () => {
           verifierId: openIdVerifier.verifierId,
           dcql: {
             query: {
-              credentials: [{ id: 'SdJwtVc', format: 'vc+sd-jwt', meta: { vct_values: ['UniversityDegree'] } }],
+              credentials: [{ id: 'SdJwtVc', format: 'vc+sd-jwt' }],
             },
           },
         })
       ).rejects.toThrow(
-        "DCQL credential query 'SdJwtVc' requests an SD-JWT VC with format 'vc+sd-jwt'. Use format 'dc+sd-jwt' instead."
+        "DCQL credential query 'SdJwtVc' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'."
       )
     })
 

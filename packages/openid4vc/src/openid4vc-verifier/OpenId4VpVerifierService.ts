@@ -144,13 +144,13 @@ export class OpenId4VpVerifierService {
       throw new CredoError(`Invalid DCQL query: ${error.message}`, { cause: error })
     }
 
-    // Before OpenID4VP 1.0 an SD-JWT VC was requested with `vc+sd-jwt`, which is now only the W3C SD-JWT format
-    const legacySdJwtVcQuery = options.dcql.query.credentials.find(
-      (c) => c.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && c.meta && 'vct_values' in c.meta
+    // Credo only supports `vc+sd-jwt` for W3C VCDM 2.0 credentials, which are requested with `type_values`. An SD-JWT VC uses `dc+sd-jwt`
+    const vcSdJwtQueryWithoutTypeValues = options.dcql.query.credentials.find(
+      (c) => c.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && !(c.meta && 'type_values' in c.meta)
     )
-    if (legacySdJwtVcQuery) {
+    if (vcSdJwtQueryWithoutTypeValues) {
       throw new CredoError(
-        `DCQL credential query '${legacySdJwtVcQuery.id}' requests an SD-JWT VC with format 'vc+sd-jwt'. Use format 'dc+sd-jwt' instead.`
+        `DCQL credential query '${vcSdJwtQueryWithoutTypeValues.id}' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'.`
       )
     }
 
