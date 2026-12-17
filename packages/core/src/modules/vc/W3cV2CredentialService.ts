@@ -531,6 +531,21 @@ export class W3cV2CredentialService {
     agentContext: AgentContext,
     options: W3cV2StoreCredentialOptions
   ): Promise<W3cV2CredentialRecord> {
+    const credential = options.record.firstCredential
+
+    // A DCQL ldp_vc query matches on the expanded types
+    if (credential instanceof W3cV2DataIntegrityVerifiableCredential && !options.record.getTag('expandedTypes')) {
+      try {
+        options.record.setTag('expandedTypes', await this.getExpandedTypesForCredential(agentContext, credential))
+      } catch (error) {
+        // A JCS cryptosuite needs no JSON-LD context, so a context that does not load must not block the store
+        agentContext.config.logger.warn(
+          `Could not expand the types of Data Integrity credential record '${options.record.id}'. It is stored without the expandedTypes tag`,
+          { error }
+        )
+      }
+    }
+
     // Store the w3cV2 credential record
     await this.w3cV2CredentialRepository.save(agentContext, options.record)
 

@@ -110,33 +110,12 @@ describe('DcqlService', () => {
     })
   })
 
-  test('retrieves VC Data Model 2.0 Data Integrity credentials with an ldp_vc query', async () => {
+  describe('ldp_vc query for VC Data Model 2.0 Data Integrity credentials', () => {
     const expandedTypes: NonEmptyArray<string> = [
       'https://www.w3.org/2018/credentials#VerifiableCredential',
       'https://www.w3.org/ns/credentials/issuer-dependent#ExampleCredential',
     ]
-    // The record has no expanded types tag: they are expanded when the query is matched
-    const getExpandedTypesForCredential = vi.fn().mockResolvedValue(expandedTypes)
-    const storage = new InMemoryStorageService()
-    const agentContext = getAgentContext({
-      registerInstances: [
-        [InjectionSymbols.StorageService, storage],
-        [InjectionSymbols.AgentDependencies, agentDependencies],
-        [InjectionSymbols.Stop$, new Subject<boolean>()],
-        [MdocApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
-        [SdJwtVcApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
-        [W3cV2CredentialService, { getExpandedTypesForCredential }],
-      ],
-    })
-    const repository = agentContext.resolve(W3cV2CredentialRepository)
-    agentContext.dependencyManager.registerInstance(W3cV2CredentialRepository, repository)
-    const findByQuery = vi.spyOn(repository, 'findByQuery')
-    const diRecord = new W3cV2CredentialRecord({
-      credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }],
-    })
-    await storage.save(agentContext, diRecord)
-
-    const result = await dcqlService.getCredentialsForRequest(agentContext, {
+    const dcqlQuery: DcqlQuery = {
       credentials: [
         {
           id: 'ldp',
@@ -147,24 +126,90 @@ describe('DcqlService', () => {
           claims: [{ path: ['credentialSubject', 'name'], values: ['Jane Doe'] }],
         },
       ],
+    }
+
+    function setup(getExpandedTypesForCredential: (...args: unknown[]) => Promise<string[]>) {
+      const storage = new InMemoryStorageService()
+      const agentContext = getAgentContext({
+        registerInstances: [
+          [InjectionSymbols.StorageService, storage],
+          [InjectionSymbols.AgentDependencies, agentDependencies],
+          [InjectionSymbols.Stop$, new Subject<boolean>()],
+          [MdocApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
+          [SdJwtVcApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
+          [W3cV2CredentialService, { getExpandedTypesForCredential }],
+        ],
+      })
+      const repository = agentContext.resolve(W3cV2CredentialRepository)
+      agentContext.dependencyManager.registerInstance(W3cV2CredentialRepository, repository)
+
+      return { agentContext, storage, findByQuery: vi.spyOn(repository, 'findByQuery') }
+    }
+
+    function createRecord(tags?: { expandedTypes: string[] }) {
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }] })
+      if (tags) record.setTags(tags)
+      return record
+    }
+
+    test('matches a record with the expanded types tag without expanding its types', async () => {
+      const getExpandedTypesForCredential = vi.fn()
+      const { agentContext, storage, findByQuery } = setup(getExpandedTypesForCredential)
+      const diRecord = createRecord({ expandedTypes })
+      await storage.save(agentContext, diRecord)
+
+      const result = await dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
+
+      expect(findByQuery).toHaveBeenCalledWith(agentContext, { claimFormat: ClaimFormat.DiVc })
+      expect(getExpandedTypesForCredential).not.toHaveBeenCalled()
+      expect(result.credential_matches.ldp).toMatchObject({
+        success: true,
+        valid_credentials: [{ record: { id: diRecord.id } }],
+      })
     })
 
-    expect(findByQuery).toHaveBeenCalledWith(agentContext, { claimFormat: ClaimFormat.DiVc })
-    expect(getExpandedTypesForCredential).toHaveBeenCalledTimes(1)
-    expect(result.credential_matches.ldp).toMatchObject({
-      success: true,
-      valid_credentials: [{ record: { id: diRecord.id } }],
+    test('expands the types of a record without the expanded types tag', async () => {
+      const getExpandedTypesForCredential = vi.fn().mockResolvedValue(expandedTypes)
+      const { agentContext, storage } = setup(getExpandedTypesForCredential)
+      const diRecord = createRecord()
+      await storage.save(agentContext, diRecord)
+
+      const result = await dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
+
+      expect(getExpandedTypesForCredential).toHaveBeenCalledTimes(1)
+      expect(result.credential_matches.ldp).toMatchObject({
+        success: true,
+        valid_credentials: [{ record: { id: diRecord.id } }],
+      })
+      expect(dcqlService.selectCredentialsForRequest(result)).toEqual({
+        ldp: [
+          {
+            claimFormat: ClaimFormat.DiVc,
+            credentialRecord: expect.objectContaining({ id: diRecord.id }),
+            disclosedPayload: expect.objectContaining({
+              credentialSubject: expect.objectContaining({ name: 'Jane Doe' }),
+            }),
+          },
+        ],
+      })
     })
-    expect(dcqlService.selectCredentialsForRequest(result)).toEqual({
-      ldp: [
-        {
-          claimFormat: ClaimFormat.DiVc,
-          credentialRecord: expect.objectContaining({ id: diRecord.id }),
-          disclosedPayload: expect.objectContaining({
-            credentialSubject: expect.objectContaining({ name: 'Jane Doe' }),
-          }),
-        },
-      ],
+
+    test('a record whose types cannot be expanded does not fail the query for the other records', async () => {
+      const getExpandedTypesForCredential = vi.fn().mockRejectedValue(new Error('context not found'))
+      const { agentContext, storage } = setup(getExpandedTypesForCredential)
+      const taggedRecord = createRecord({ expandedTypes })
+      const untaggedRecord = createRecord()
+      await storage.save(agentContext, taggedRecord)
+      await storage.save(agentContext, untaggedRecord)
+
+      const result = await dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
+
+      expect(getExpandedTypesForCredential).toHaveBeenCalledTimes(1)
+      expect(result.credential_matches.ldp.valid_credentials).toHaveLength(1)
+      expect(result.credential_matches.ldp).toMatchObject({
+        success: true,
+        valid_credentials: [{ record: { id: taggedRecord.id } }],
+      })
     })
   })
 

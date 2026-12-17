@@ -174,8 +174,8 @@ export class DcqlService {
       })
       allRecords.push(...w3cRecords)
 
-      // ldp_vc also covers VC Data Model 2.0 credentials secured with Data Integrity. Their records have no
-      // expanded types tag, so all of them are fetched and their types are expanded when the query is matched.
+      // ldp_vc also covers VC Data Model 2.0 credentials secured with Data Integrity. A record stored before the
+      // expanded types tag existed does not have it, so all of them are fetched and matched afterwards.
       const w3cV2CredentialRepository = agentContext.dependencyManager.resolve(W3cV2CredentialRepository)
       const w3cV2Records = await w3cV2CredentialRepository.findByQuery(agentContext, {
         claimFormat: ClaimFormat.DiVc,
@@ -701,29 +701,45 @@ export class DcqlService {
   }
 
   /**
-   * A DCQL ldp_vc query matches on expanded JSON-LD types. A VC Data Model 1.1 record stores them as a tag, a
-   * VC Data Model 2.0 Data Integrity record does not, so its types are expanded here, per query.
+   * A DCQL ldp_vc query matches on expanded JSON-LD types. A VC Data Model 2.0 Data Integrity record stores them
+   * as a tag. A record stored before that tag existed has its types expanded here, per query.
    */
   private async getExpandedTypesForDataIntegrityRecords(
     agentContext: AgentContext,
     records: Array<SdJwtVcRecord | W3cCredentialRecord | W3cV2CredentialRecord | MdocRecord>
   ): Promise<Map<string, string[]>> {
-    const dataIntegrityRecords = records.flatMap((record) => {
-      if (record.type !== 'W3cV2CredentialRecord') return []
-      const credential = record.firstCredential
-      return credential instanceof W3cV2DataIntegrityVerifiableCredential ? [{ record, credential }] : []
-    })
-    if (dataIntegrityRecords.length === 0) return new Map()
+    const expandedTypesByRecordId = new Map<string, string[]>()
 
-    const w3cV2CredentialService = agentContext.dependencyManager.resolve(W3cV2CredentialService)
-    return new Map(
-      await Promise.all(
-        dataIntegrityRecords.map(
-          async ({ record, credential }) =>
-            [record.id, await w3cV2CredentialService.getExpandedTypesForCredential(agentContext, credential)] as const
-        )
-      )
+    await Promise.all(
+      records.map(async (record) => {
+        if (record.type !== 'W3cV2CredentialRecord') return
+        const credential = record.firstCredential
+        if (!(credential instanceof W3cV2DataIntegrityVerifiableCredential)) return
+
+        const { expandedTypes } = record.getTags()
+        if (expandedTypes) {
+          expandedTypesByRecordId.set(record.id, expandedTypes)
+          return
+        }
+
+        try {
+          expandedTypesByRecordId.set(
+            record.id,
+            await agentContext.dependencyManager
+              .resolve(W3cV2CredentialService)
+              .getExpandedTypesForCredential(agentContext, credential)
+          )
+        } catch (error) {
+          // One credential with a context that does not load must not fail the query for the other credentials
+          agentContext.config.logger.warn(
+            `Could not expand the types of Data Integrity credential record '${record.id}'. It cannot match an ldp_vc query`,
+            { error }
+          )
+        }
+      })
     )
+
+    return expandedTypesByRecordId
   }
 
   private getSelectiveDisclosure(validCredential: DcqlValidCredential): DcqlSelectiveDisclosure {

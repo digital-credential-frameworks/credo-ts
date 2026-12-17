@@ -6,11 +6,12 @@ import {
   W3cV2DataIntegrityVerifiableCredential,
   W3cV2DataIntegrityVerifiablePresentation,
 } from '../data-integrity'
-import { CredoDidKeyDiVc } from '../data-integrity/__tests__/fixtures/credo-di-vc'
+import { CredoDidKeyDiVc, CredoDidKeyDiVcEncoded } from '../data-integrity/__tests__/fixtures/credo-di-vc'
 import { W3cV2JwtVerifiablePresentation } from '../jwt-vc'
 import { CredoEs256DidJwkJwtVc, CredoEs256DidKeyJwtVp } from '../jwt-vc/__tests__/fixtures/credo-jwt-vc-v2'
 import { W3cV2JwtVerifiableCredential } from '../jwt-vc/W3cV2JwtVerifiableCredential'
 import { ClaimFormat } from '../models'
+import { W3cV2CredentialRecord } from '../repository'
 import { W3cV2SdJwtVerifiableCredential } from '../sd-jwt-vc'
 import {
   CredoEs256DidJwkJwtVc as CredoEs256DidJwkSdJwtVc,
@@ -188,6 +189,43 @@ describe('W3cV2CredentialService routing', () => {
 
     await expect(service.getExpandedTypesForCredential(agentContext, credential)).resolves.toEqual(expandedTypes)
     expect(diService.getExpandedTypesForCredential).toHaveBeenCalledWith(agentContext, credential)
+  })
+
+  describe('storeCredential', () => {
+    const expandedTypes = ['https://www.w3.org/2018/credentials#VerifiableCredential']
+    const warn = vi.fn()
+    const storeAgentContext = { config: { logger: { warn } } } as never
+
+    test('sets the expandedTypes tag of a Data Integrity credential', async () => {
+      diService.getExpandedTypesForCredential.mockResolvedValue(expandedTypes)
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }] })
+
+      await service.storeCredential(storeAgentContext, { record })
+
+      expect(record.getTags().expandedTypes).toEqual(expandedTypes)
+      expect(repository.save).toHaveBeenCalledWith(storeAgentContext, record)
+    })
+
+    test('stores a Data Integrity credential without the tag when its types cannot be expanded', async () => {
+      diService.getExpandedTypesForCredential.mockRejectedValue(new Error('context not found'))
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }] })
+
+      await service.storeCredential(storeAgentContext, { record })
+
+      expect(record.getTags().expandedTypes).toBeUndefined()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(repository.save).toHaveBeenCalledWith(storeAgentContext, record)
+    })
+
+    test('sets no expandedTypes tag for a JWT credential', async () => {
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoEs256DidJwkJwtVc }] })
+
+      await service.storeCredential(storeAgentContext, { record })
+
+      expect(diService.getExpandedTypesForCredential).not.toHaveBeenCalled()
+      expect(record.getTags().expandedTypes).toBeUndefined()
+      expect(repository.save).toHaveBeenCalledWith(storeAgentContext, record)
+    })
   })
 
   test('signPresentation routes di_vp to DI service', async () => {
