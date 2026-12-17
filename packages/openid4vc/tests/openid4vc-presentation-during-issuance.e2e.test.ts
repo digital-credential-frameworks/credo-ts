@@ -1,4 +1,4 @@
-import type { DcqlQuery, DifPresentationExchangeDefinitionV2, SdJwtVc, SdJwtVcIssuer } from '@credo-ts/core'
+import type { DcqlQuery, SdJwtVcIssuer } from '@credo-ts/core'
 import { ClaimFormat, SdJwtVcRecord } from '@credo-ts/core'
 import { createDpopHeadersForRequest } from '@openid4vc/oauth2'
 import { AuthorizationFlow } from '@openid4vc/openid4vci'
@@ -26,7 +26,7 @@ const dcqlQuery = {
   credentials: [
     {
       id: 'e498bd12-be8f-4884-8ffe-2704176b99be',
-      format: 'vc+sd-jwt',
+      format: 'dc+sd-jwt',
       claims: [
         {
           path: ['given_name'],
@@ -42,41 +42,6 @@ const dcqlQuery = {
   ],
 } satisfies DcqlQuery
 
-const presentationDefinition = {
-  id: 'a34cff9d-a825-4283-9d9a-e84f97ebdd08',
-  input_descriptors: [
-    {
-      id: 'e498bd12-be8f-4884-8ffe-2704176b99be',
-      name: 'Identity Credential',
-      purpose: 'To issue your university degree we need to verify your identity',
-      constraints: {
-        limit_disclosure: 'required',
-        fields: [
-          {
-            path: ['$.vct'],
-            filter: {
-              type: 'string',
-              const: 'urn:eu.europa.ec.eudi:pid:1',
-            },
-          },
-          {
-            path: ['$.given_name'],
-            filter: {
-              type: 'string',
-            },
-          },
-          {
-            path: ['$.family_name'],
-            filter: {
-              type: 'string',
-            },
-          },
-        ],
-      },
-    },
-  ],
-} as const satisfies DifPresentationExchangeDefinitionV2
-
 const baseUrl = 'http://localhost:4871'
 const issuerBaseUrl = `${baseUrl}/oid4vci`
 const verifierBaseUrl = `${baseUrl}/oid4vp`
@@ -89,40 +54,28 @@ describe('OpenId4Vc Presentation During Issuance', () => {
     openid4vc: OpenId4VcModule<OpenId4VcIssuerModuleConfigOptions, OpenId4VcVerifierModuleConfigOptions>
   }>
 
-  const getVerificationSession =
-    (queryMethod: 'dcql' | 'presentationDefinition'): OpenId4VciGetVerificationSession =>
-    async ({ issuanceSession, scopes }) => {
-      if (scopes.includes(universityDegreeCredentialConfigurationSupported.scope)) {
-        const createRequestReturn = await issuer.agent.openid4vc.verifier.createAuthorizationRequest({
-          verifierId: issuanceSession.issuerId,
-          requestSigner: {
-            method: 'x5c',
-            x5c: [issuer.certificate],
-          },
-          version: queryMethod === 'presentationDefinition' ? 'v1.draft24' : 'v1',
-          responseMode: 'direct_post.jwt',
-          presentationExchange:
-            queryMethod === 'presentationDefinition'
-              ? {
-                  definition: presentationDefinition,
-                }
-              : undefined,
-          dcql:
-            queryMethod === 'dcql'
-              ? {
-                  query: dcqlQuery,
-                }
-              : undefined,
-        })
+  const getVerificationSession: OpenId4VciGetVerificationSession = async ({ issuanceSession, scopes }) => {
+    if (scopes.includes(universityDegreeCredentialConfigurationSupported.scope)) {
+      const createRequestReturn = await issuer.agent.openid4vc.verifier.createAuthorizationRequest({
+        verifierId: issuanceSession.issuerId,
+        requestSigner: {
+          method: 'x5c',
+          x5c: [issuer.certificate],
+        },
+        responseMode: 'direct_post.jwt',
+        dcql: {
+          query: dcqlQuery,
+        },
+      })
 
-        return {
-          ...createRequestReturn,
-          scopes: [universityDegreeCredentialConfigurationSupported.scope],
-        }
+      return {
+        ...createRequestReturn,
+        scopes: [universityDegreeCredentialConfigurationSupported.scope],
       }
-
-      throw new Error('Unsupported scope values')
     }
+
+    throw new Error('Unsupported scope values')
+  }
 
   let holder: AgentType<{
     openid4vc: OpenId4VcModule
@@ -140,31 +93,15 @@ describe('OpenId4Vc Presentation During Issuance', () => {
           },
           issuer: {
             baseUrl: issuerBaseUrl,
-            getVerificationSession: getVerificationSession('presentationDefinition'),
+            getVerificationSession,
             credentialRequestToCredentialMapper: async ({ holderBinding, verification, credentialConfiguration }) => {
               if (!verification) {
                 throw new Error('Expected verification in credential request mapper')
               }
 
-              let credential: SdJwtVc
-
-              if (verification.presentationExchange) {
-                const descriptor = verification.presentationExchange.descriptors.find(
-                  (descriptor) => descriptor.descriptor.id === presentationDefinition.input_descriptors[0].id
-                )
-
-                if (!descriptor || descriptor.claimFormat !== ClaimFormat.SdJwtDc) {
-                  throw new Error('Expected descriptor with sd-jwt vc format')
-                }
-
-                credential = descriptor.credential
-              } else {
-                const [presentation] = verification.dcql.presentations[verification.dcql.query.credentials[0].id]
-                if (presentation.claimFormat !== ClaimFormat.SdJwtDc) {
-                  throw new Error('Expected presentation with sd-jwt vc format')
-                }
-
-                credential = presentation
+              const [credential] = verification.dcql.presentations[verification.dcql.query.credentials[0].id]
+              if (credential.claimFormat !== ClaimFormat.SdJwtDc) {
+                throw new Error('Expected presentation with sd-jwt vc format')
               }
 
               const fullName = `${credential.prettyClaims.given_name} ${credential.prettyClaims.family_name}`
@@ -224,7 +161,7 @@ describe('OpenId4Vc Presentation During Issuance', () => {
     keys: [holder.jwk],
   })
 
-  it('e2e flow with requesting presentation of credentials before issuance succeeds with presentation definition', async () => {
+  it('e2e flow with requesting presentation of credentials before issuance succeeds', async () => {
     const issuerRecord = await issuer.agent.openid4vc.issuer.createIssuer({
       issuerId: '2f9c0385-7191-4c50-aa22-40cf5839d52b',
       credentialConfigurationsSupported: {
@@ -288,17 +225,14 @@ describe('OpenId4Vc Presentation During Issuance', () => {
     const resolvedPresentationRequest = await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
       resolvedAuthorization.openid4vpRequestUrl
     )
-    if (!resolvedPresentationRequest.presentationExchange) {
-      throw new Error('Missing presentation exchange')
-    }
 
     // Submit presentation
-    const selectedCredentials = holder.agent.openid4vc.holder.selectCredentialsForPresentationExchangeRequest(
-      resolvedPresentationRequest.presentationExchange.credentialsForRequest
+    const selectedCredentials = holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
+      resolvedPresentationRequest.dcql.queryResult
     )
     const openId4VpResult = await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
       authorizationRequestPayload: resolvedPresentationRequest.authorizationRequestPayload,
-      presentationExchange: {
+      dcql: {
         credentials: selectedCredentials,
       },
     })
@@ -327,129 +261,6 @@ describe('OpenId4Vc Presentation During Issuance', () => {
         redirectUri: 'http://localhost:1234/redirect',
       })
     ).rejects.toThrow('Received token error response with status 400')
-
-    // Request access token
-    const tokenResponse = await holder.agent.openid4vc.holder.requestToken({
-      dpop: resolvedAuthorization.dpop,
-      resolvedCredentialOffer,
-      code: authorizationCode,
-      codeVerifier: resolvedAuthorization.codeVerifier,
-      clientId: 'foo',
-      redirectUri: 'http://localhost:1234/redirect',
-    })
-
-    // Request credential
-    const credentialResponse = await holder.agent.openid4vc.holder.requestCredentials({
-      resolvedCredentialOffer,
-      ...tokenResponse,
-      clientId: 'foo',
-      credentialBindingResolver,
-    })
-
-    await waitForCredentialIssuanceSessionRecordSubject(issuer.replaySubject, {
-      state: OpenId4VcIssuanceSessionState.Completed,
-      issuanceSessionId: issuanceSession.id,
-    })
-
-    expect(credentialResponse.credentials).toHaveLength(1)
-    const firstSdJwtVc = (credentialResponse.credentials[0].record as SdJwtVcRecord).firstCredential
-    expect(firstSdJwtVc.payload.vct).toEqual(universityDegreeCredentialConfigurationSupported.vct)
-    expect(firstSdJwtVc.prettyClaims.full_name).toEqual('Erika Powerstar')
-  })
-
-  it('e2e flow with requesting presentation of credentials before issuance succeeds with dcql query', async () => {
-    issuer.agent.openid4vc.issuer.config.getVerificationSession = getVerificationSession('dcql')
-
-    const issuerRecord = await issuer.agent.openid4vc.issuer.createIssuer({
-      issuerId: '2f9c0385-7191-4c50-aa22-40cf5839d52b',
-      credentialConfigurationsSupported: {
-        universityDegree: universityDegreeCredentialConfigurationSupported,
-      },
-    })
-
-    const x5cIssuer = {
-      method: 'x5c',
-      x5c: [issuer.certificate],
-      issuer: baseUrl,
-    } satisfies SdJwtVcIssuer
-
-    await issuer.agent.openid4vc.verifier.createVerifier({
-      verifierId: '2f9c0385-7191-4c50-aa22-40cf5839d52b',
-    })
-
-    // Pre-store identity credential
-    const holderIdentityCredential = await issuer.agent.sdJwtVc.sign({
-      issuer: x5cIssuer,
-      payload: {
-        vct: 'urn:eu.europa.ec.eudi:pid:1',
-        given_name: 'Erika',
-        family_name: 'Powerstar',
-      },
-      disclosureFrame: {
-        _sd: ['given_name', 'family_name'],
-      },
-      holder: {
-        method: 'jwk',
-        jwk: holder.jwk,
-      },
-    })
-    holderIdentityCredential.kmsKeyId = holder.jwk.keyId
-    await holder.agent.sdJwtVc.store({ record: SdJwtVcRecord.fromSdJwtVc(holderIdentityCredential) })
-
-    // Create offer for university degree
-    const { issuanceSession, credentialOffer } = await issuer.agent.openid4vc.issuer.createCredentialOffer({
-      issuerId: issuerRecord.issuerId,
-      credentialConfigurationIds: ['universityDegree'],
-      authorizationCodeFlowConfig: {
-        requirePresentationDuringIssuance: true,
-      },
-    })
-
-    // Resolve offer
-    const resolvedCredentialOffer = await holder.agent.openid4vc.holder.resolveCredentialOffer(credentialOffer)
-    const resolvedAuthorization = await holder.agent.openid4vc.holder.resolveOpenId4VciAuthorizationRequest(
-      resolvedCredentialOffer,
-      {
-        clientId: 'foo',
-        redirectUri: 'http://localhost:1234/redirect',
-        scope: getScopesFromCredentialConfigurationsSupported(resolvedCredentialOffer.offeredCredentialConfigurations),
-      }
-    )
-
-    // Ensure presentation request
-    if (resolvedAuthorization.authorizationFlow !== AuthorizationFlow.PresentationDuringIssuance) {
-      throw new Error('Not supported')
-    }
-    const resolvedPresentationRequest = await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
-      resolvedAuthorization.openid4vpRequestUrl
-    )
-    if (!resolvedPresentationRequest.dcql) {
-      throw new Error('Missing dcql')
-    }
-
-    // Submit presentation
-    const selectedCredentials = holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
-      resolvedPresentationRequest.dcql.queryResult
-    )
-    const openId4VpResult = await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
-      authorizationRequestPayload: resolvedPresentationRequest.authorizationRequestPayload,
-      dcql: {
-        credentials: selectedCredentials,
-      },
-    })
-    expect(openId4VpResult.serverResponse?.status).toEqual(200)
-    expect(openId4VpResult.ok).toEqual(true)
-    if (!openId4VpResult.ok) {
-      throw new Error('not ok')
-    }
-
-    // Request authorization code
-    const { authorizationCode } = await holder.agent.openid4vc.holder.retrieveAuthorizationCodeUsingPresentation({
-      dpop: resolvedAuthorization.dpop,
-      authSession: resolvedAuthorization.authSession,
-      resolvedCredentialOffer,
-      presentationDuringIssuanceSession: openId4VpResult.presentationDuringIssuanceSession,
-    })
 
     // Request access token
     const tokenResponse = await holder.agent.openid4vc.holder.requestToken({
@@ -544,9 +355,7 @@ describe('OpenId4Vc Presentation During Issuance', () => {
     const resolvedPresentationRequest = await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
       resolvedAuthorization.openid4vpRequestUrl
     )
-    if (!resolvedPresentationRequest.presentationExchange) {
-      throw new Error('Missing presentation exchange')
-    }
+    expect(resolvedPresentationRequest.dcql).toBeDefined()
 
     // Requesting authorization code should fail
     await expect(
@@ -622,13 +431,12 @@ describe('OpenId4Vc Presentation During Issuance', () => {
     const resolvedPresentationRequest = await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
       resolvedAuthorization.openid4vpRequestUrl
     )
-    const selectedCredentials = holder.agent.openid4vc.holder.selectCredentialsForPresentationExchangeRequest(
-      // biome-ignore lint/style/noNonNullAssertion: presentation exchange is used for this request
-      resolvedPresentationRequest.presentationExchange!.credentialsForRequest
+    const selectedCredentials = holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
+      resolvedPresentationRequest.dcql.queryResult
     )
     const openId4VpResult = await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
       authorizationRequestPayload: resolvedPresentationRequest.authorizationRequestPayload,
-      presentationExchange: {
+      dcql: {
         credentials: selectedCredentials,
       },
     })

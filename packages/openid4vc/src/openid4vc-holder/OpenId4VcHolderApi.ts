@@ -3,8 +3,6 @@ import {
   type DcqlQueryResult,
   type DcqlSelectCredentialsForRequestOptions,
   DcqlService,
-  type DifPexCredentialsForRequest,
-  DifPresentationExchangeService,
   injectable,
 } from '@credo-ts/core'
 import type { OpenId4VciMetadata } from '../shared'
@@ -38,7 +36,6 @@ export class OpenId4VcHolderApi {
     private agentContext: AgentContext,
     private openId4VciHolderService: OpenId4VciHolderService,
     private openId4VpHolderService: OpenId4VpHolderService,
-    private difPresentationExchangeService: DifPresentationExchangeService,
     private dcqlService: DcqlService
   ) {}
 
@@ -48,10 +45,7 @@ export class OpenId4VcHolderApi {
    *
    * The resolved request can be accepted with the @see acceptOpenId4VpAuthorizationRequest.
    *
-   * If the authorization request uses OpenID4VP and included presentation definitions,
-   * a `presentationExchange` property will be defined with credentials that satisfy the
-   * incoming request. When `presentationExchange` is present, you MUST supply `presentationExchange`
-   * when calling `acceptOpenId4VpAuthorizationRequest` as well.
+   * The `dcql` property contains the credentials that satisfy the DCQL query of the request.
    *
    * @param request
    * Can be:
@@ -73,8 +67,7 @@ export class OpenId4VcHolderApi {
   /**
    * Accepts the authentication request after it has been resolved and verified with {@link resolveOpenId4VpAuthorizationRequest}.
    *
-   * If the resolved authorization request included a `presentationExchange` property, you MUST supply `presentationExchange`
-   * in the `options` parameter. The same is true for `dcql`.
+   * The `dcql` option contains the credentials to present for the DCQL query of the resolved request.
    *
    * For response mode of `direct_post` or `direct_post.jwt` the response will be submitted directly
    * to the response url. For `dc_api` and `dc_api.jwt` the response will be returned but without a
@@ -92,14 +85,6 @@ export class OpenId4VcHolderApi {
    */
   public async declineOpenId4VpAuthorizationRequest(options: OpenId4VpDeclineAuthorizationRequestOptions) {
     return await this.openId4VpHolderService.declineAuthorizationRequest(this.agentContext, options)
-  }
-
-  /**
-   * Automatically select credentials from available credentials for a presentation exchange request. Can be called after calling
-   * @see resolveOpenId4VpAuthorizationRequest.
-   */
-  public selectCredentialsForPresentationExchangeRequest(credentialsForRequest: DifPexCredentialsForRequest) {
-    return this.difPresentationExchangeService.selectCredentialsForRequest(credentialsForRequest)
   }
 
   /**

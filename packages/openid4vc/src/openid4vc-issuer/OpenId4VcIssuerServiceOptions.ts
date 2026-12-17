@@ -26,7 +26,6 @@ import type {
   OpenId4VcVerificationSessionRecord,
   OpenId4VpCreateAuthorizationRequestReturn,
   OpenId4VpVerifiedAuthorizationResponseDcql,
-  OpenId4VpVerifiedAuthorizationResponsePresentationExchange,
 } from '../openid4vc-verifier'
 import type {
   OpenId4VciCredentialConfigurationSupportedWithFormats,
@@ -656,16 +655,8 @@ export interface OpenId4VciCredentialRequestToCredentialMapperOptions {
    */
   verification?: {
     session: OpenId4VcVerificationSessionRecord
-  } & (
-    | {
-        presentationExchange: OpenId4VpVerifiedAuthorizationResponsePresentationExchange
-        dcql?: never
-      }
-    | {
-        dcql: OpenId4VpVerifiedAuthorizationResponseDcql
-        presentationExchange?: never
-      }
-  )
+    dcql: OpenId4VpVerifiedAuthorizationResponseDcql
+  }
 
   /**
    * The issuance session associated with the credential request. You can extract the

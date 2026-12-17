@@ -239,47 +239,23 @@ export class HolderInquirer extends BaseInquirer {
     const proofRequestUri = _proofRequestUri ?? (await this.inquireInput('Enter proof request: '))
     this.resolvedPresentationRequest = await this.holder.resolveProofRequest(proofRequestUri)
 
-    if (this.resolvedPresentationRequest.presentationExchange) {
-      const presentationDefinition = this.resolvedPresentationRequest.presentationExchange.definition
+    console.log(greenText('Received DCQL request'))
+
+    if (this.resolvedPresentationRequest.dcql.queryResult.can_be_satisfied) {
+      const selectedCredentials = Object.values(
+        this.holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
+          this.resolvedPresentationRequest.dcql.queryResult
+        )
+      ).flatMap((e) => e[0].credentialRecord)
       console.log(
-        greenText(`Received DIF Presentation Exchange request with purpose: '${presentationDefinition.purpose}'`)
+        greenText(
+          'All requirements for creating the presentation are satisfied. The following credentials will be shared',
+          true
+        )
       )
-
-      if (this.resolvedPresentationRequest.presentationExchange.credentialsForRequest.areRequirementsSatisfied) {
-        const selectedCredentials = Object.values(
-          this.holder.agent.openid4vc.holder.selectCredentialsForPresentationExchangeRequest(
-            this.resolvedPresentationRequest.presentationExchange.credentialsForRequest
-          )
-        ).flat()
-        console.log(
-          greenText(
-            'All requirements for creating the presentation are satisfied. The following credentials will be shared',
-            true
-          )
-        )
-        selectedCredentials.map((e) => e.credentialRecord).forEach(this.printCredential)
-      } else {
-        console.log(redText('No credentials available that satisfy the proof request.'))
-      }
-    } else if (this.resolvedPresentationRequest.dcql) {
-      console.log(greenText('Received DCQL request'))
-
-      if (this.resolvedPresentationRequest.dcql.queryResult.can_be_satisfied) {
-        const selectedCredentials = Object.values(
-          this.holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
-            this.resolvedPresentationRequest.dcql.queryResult
-          )
-        ).flatMap((e) => e[0].credentialRecord)
-        console.log(
-          greenText(
-            'All requirements for creating the presentation are satisfied. The following credentials will be shared',
-            true
-          )
-        )
-        selectedCredentials.forEach(this.printCredential)
-      } else {
-        console.log(redText('No credentials available that satisfy the proof request.'))
-      }
+      selectedCredentials.forEach(this.printCredential)
+    } else {
+      console.log(redText('No credentials available that satisfy the proof request.'))
     }
   }
 

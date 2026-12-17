@@ -55,7 +55,7 @@ import { getOid4vcCallbacks } from '../src/shared/callbacks'
 import { getThumbprintKid } from '../src/shared/utils'
 import type { AgentType, TenantType } from './utils'
 import { createAgentFromModules, createTenantForAgent, waitForVerificationSessionRecordSubject } from './utils'
-import { openBadgeDcqlQuery, universityDegreeDcqlQuery } from './utilsVp'
+import { openBadgeDcqlQuery, openBadgePresentationDefinition, universityDegreeDcqlQuery } from './utilsVp'
 
 const serverPort = 1234
 const baseUrl = `http://localhost:${serverPort}`
@@ -4489,6 +4489,70 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)).toMatchObject({
       state: OpenId4VcVerificationSessionState.Error,
       errorMessage: expect.stringContaining('"error": "vp_formats_not_supported"'),
+    })
+  })
+
+  it('holder sends invalid_request for a dcql query that requests an SD-JWT VC with format vc+sd-jwt', async () => {
+    const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+    const { authorizationRequestObject } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+      verifierId: openIdVerifier.verifierId,
+      requestSigner: { method: 'none' },
+      responseMode: 'direct_post',
+      dcql: { query: openBadgeDcqlQuery },
+    })
+
+    const error = await holder.agent.openid4vc.holder
+      .resolveOpenId4VpAuthorizationRequest({
+        ...authorizationRequestObject,
+        dcql_query: { credentials: [{ id: 'SdJwtVc', format: 'vc+sd-jwt', meta: { vct_values: ['OpenBadge'] } }] },
+      })
+      .catch((error) => error)
+
+    expect(error).toBeInstanceOf(Openid4vpAuthorizationRequestError)
+    expect(error).toMatchObject({
+      isClientAuthenticated: true,
+      errorResponse: {
+        error: 'invalid_request',
+        error_description:
+          "Credential query 'SdJwtVc' requests an SD-JWT VC with format 'vc+sd-jwt' instead of 'dc+sd-jwt'.",
+      },
+    })
+  })
+
+  it('holder sends invalid_request for an authorization request of an OpenID4VP draft', async () => {
+    const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+    const { authorizationRequestObject, verificationSession } =
+      await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+        verifierId: openIdVerifier.verifierId,
+        requestSigner: { method: 'none' },
+        responseMode: 'direct_post',
+        dcql: { query: openBadgeDcqlQuery },
+      })
+
+    // A draft 25 request, with Presentation Exchange and the client metadata of before 1.0
+    const { dcql_query: _, ...authorizationRequestWithoutDcql } = authorizationRequestObject as Record<string, unknown>
+    const error = await holder.agent.openid4vc.holder
+      .resolveOpenId4VpAuthorizationRequest({
+        ...authorizationRequestWithoutDcql,
+        client_metadata: { vp_formats: { jwt_vc_json: { alg: ['EdDSA'] } } },
+        presentation_definition: openBadgePresentationDefinition,
+      })
+      .catch((error) => error)
+
+    expect(error).toBeInstanceOf(Openid4vpAuthorizationRequestError)
+    expect(error).toMatchObject({
+      isClientAuthenticated: true,
+      errorResponse: {
+        error: 'invalid_request',
+        error_description: 'Only OpenID4VP 1.0 authorization requests are supported',
+      },
+    })
+
+    await holder.agent.openid4vc.holder.declineOpenId4VpAuthorizationRequest({ authorizationRequestError: error })
+    expect(await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)).toMatchObject({
+      state: OpenId4VcVerificationSessionState.Error,
     })
   })
 })

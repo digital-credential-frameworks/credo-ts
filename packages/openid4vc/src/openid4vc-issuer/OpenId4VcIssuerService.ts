@@ -735,20 +735,14 @@ export class OpenId4VcIssuerService {
         issuanceSession.presentation.openId4VcVerificationSessionId
       )
 
-      if (response.presentationExchange) {
-        verification = {
-          session,
-          presentationExchange: response.presentationExchange,
-        }
-      } else if (response.dcql) {
-        verification = {
-          session,
-          dcql: response.dcql,
-        }
-      } else {
+      if (!response.dcql) {
         throw new CredoError(
-          `Verified authorization response for verification session with id '${session.id}' does not have presentationExchange or dcql defined.`
+          `Verified authorization response for verification session with id '${session.id}' does not have dcql defined.`
         )
+      }
+      verification = {
+        session,
+        dcql: response.dcql,
       }
     }
 

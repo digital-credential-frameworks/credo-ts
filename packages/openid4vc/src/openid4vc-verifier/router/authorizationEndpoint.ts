@@ -1,9 +1,8 @@
-import { AgentContext, TypedArrayEncoder } from '@credo-ts/core'
+import { AgentContext } from '@credo-ts/core'
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 // FIXME: export parseOpenid4VpAuthorizationResponsePayload from openid4vp
 import { Openid4vpAuthorizationResponseError, zOpenid4vpAuthorizationResponse } from '@openid4vc/openid4vp'
 import { ValidationError } from '@owf/identity-common'
-import { decodeJwtHeader } from '@owf/jose'
 import type { NextFunction, Request, Response, Router } from 'express'
 import {
   getRequestContext,
@@ -165,57 +164,6 @@ async function getVerificationSession(
           400,
           Oauth2ErrorCodes.InvalidRequest,
           `Invalid 'state' parameter`
-        )
-        return { success: false }
-      }
-
-      return { success: true, verificationSession }
-    }
-
-    // Try extracting apv (request nonce), which is used in encrypted responses (for ISO 18013-7/before draft 24)
-    if (typeof request.body === 'object' && 'response' in request.body) {
-      const { header } = decodeJwtHeader({
-        jwt: request.body.response,
-      })
-
-      if (!header.apv) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Missing 'session' query param or 'apv' value in header of encrypted JARM response.`
-        )
-        return { success: false }
-      }
-
-      if (typeof header.apv !== 'string') {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `'apv' value in header of encrypted JARM response is not of type string.`
-        )
-        return { success: false }
-      }
-
-      const nonce = TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64Url(header.apv))
-      const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
-        nonce,
-        verifierId: verifier.verifierId,
-      })
-
-      if (!verificationSession) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Invalid 'apv' parameter`
         )
         return { success: false }
       }

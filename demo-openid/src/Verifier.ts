@@ -1,5 +1,5 @@
 import { AskarModule } from '@credo-ts/askar'
-import type { DcqlQuery, DifPresentationExchangeDefinitionV2 } from '@credo-ts/core'
+import type { DcqlQuery } from '@credo-ts/core'
 import type { OpenId4VcVerifierModuleConfigOptions, OpenId4VcVerifierRecord } from '@credo-ts/openid4vc'
 import { OpenId4VcModule } from '@credo-ts/openid4vc'
 import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
@@ -13,13 +13,13 @@ const universityDegreeDcql = {
   credential_sets: [
     {
       required: true,
-      options: [['UniversityDegreeCredential-vc-sd-jwt'], ['UniversityDegreeCredential-jwt_vc_json']],
+      options: [['UniversityDegreeCredential-dc-sd-jwt'], ['UniversityDegreeCredential-jwt_vc_json']],
     },
   ],
   credentials: [
     {
-      id: 'UniversityDegreeCredential-vc-sd-jwt',
-      format: 'vc+sd-jwt',
+      id: 'UniversityDegreeCredential-dc-sd-jwt',
+      format: 'dc+sd-jwt',
       meta: {
         vct_values: ['UniversityDegreeCredential'],
       },
@@ -44,13 +44,13 @@ const openBadgeCredentialDcql = {
   credential_sets: [
     {
       required: true,
-      options: [['OpenBadgeCredential-vc-sd-jwt'], ['OpenBadgeCredential-jwt_vc_json']],
+      options: [['OpenBadgeCredential-dc-sd-jwt'], ['OpenBadgeCredential-jwt_vc_json']],
     },
   ],
   credentials: [
     {
-      id: 'OpenBadgeCredential-vc-sd-jwt',
-      format: 'vc+sd-jwt',
+      id: 'OpenBadgeCredential-dc-sd-jwt',
+      format: 'dc+sd-jwt',
       meta: {
         vct_values: ['OpenBadgeCredential'],
       },
@@ -65,58 +65,9 @@ const openBadgeCredentialDcql = {
   ],
 } satisfies DcqlQuery
 
-const universityDegreePresentationDefinition = {
-  id: 'UniversityDegreeCredential - DIF Presentation Exchange',
-  purpose: 'Present your UniversityDegreeCredential to verify your education level.',
-  input_descriptors: [
-    {
-      id: 'UniversityDegreeCredentialDescriptor',
-      constraints: {
-        fields: [
-          {
-            // Works for JSON-LD, SD-JWT and JWT
-            path: ['$.vc.type.*', '$.vct', '$.type'],
-            filter: {
-              type: 'string',
-              pattern: 'UniversityDegree',
-            },
-          },
-        ],
-      },
-    },
-  ],
-}
-
-const openBadgeCredentialPresentationDefinition = {
-  id: 'OpenBadgeCredential - DIF Presentation Exchange',
-  purpose: 'Provide proof of employment to confirm your employment status.',
-  input_descriptors: [
-    {
-      id: 'OpenBadgeCredentialDescriptor',
-      constraints: {
-        fields: [
-          {
-            // Works for JSON-LD, SD-JWT and JWT
-            path: ['$.vc.type.*', '$.vct', '$.type'],
-            filter: {
-              type: 'string',
-              pattern: 'OpenBadgeCredential',
-            },
-          },
-        ],
-      },
-    },
-  ],
-}
-
 export const dcqls = [
   { id: 'UniversityDegreeCredential - DCQL', dcql: universityDegreeDcql },
   { id: 'OpenBadgeCredential - DCQL', dcql: openBadgeCredentialDcql },
-]
-
-export const presentationDefinitions = [
-  universityDegreePresentationDefinition,
-  openBadgeCredentialPresentationDefinition,
 ]
 
 export class Verifier extends BaseAgent<{
@@ -150,29 +101,16 @@ export class Verifier extends BaseAgent<{
   }
 
   // TODO: add method to show the received presentation submission
-  public async createProofRequest({
-    presentationDefinition,
-    dcql,
-  }: {
-    presentationDefinition?: DifPresentationExchangeDefinitionV2
-    dcql?: DcqlQuery
-  }) {
+  public async createProofRequest(dcql: DcqlQuery) {
     const { authorizationRequest } = await this.agent.openid4vc.verifier.createAuthorizationRequest({
       requestSigner: {
         method: 'did',
         didUrl: this.verificationMethod.id,
       },
       verifierId: this.verifierRecord.verifierId,
-      presentationExchange: presentationDefinition
-        ? {
-            definition: presentationDefinition,
-          }
-        : undefined,
-      dcql: dcql
-        ? {
-            query: dcql,
-          }
-        : undefined,
+      dcql: {
+        query: dcql,
+      },
     })
 
     return authorizationRequest

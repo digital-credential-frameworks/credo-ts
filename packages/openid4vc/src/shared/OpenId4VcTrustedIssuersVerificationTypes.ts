@@ -56,13 +56,12 @@ export type OpenId4VcVerificationTypeOid4VpCredential = {
   openId4VcVerificationSessionRecord: OpenId4VcVerificationSessionRecord
 
   /**
-   * The DCQL context, when the credential was presented in response to a DCQL query. Not set for
-   * Presentation Exchange responses.
+   * The DCQL context of the credential.
    *
    * Use it, rather than the credential's own type, to decide which issuers to trust. A credential
    * query also matches an SD-JWT VC whose type metadata extends one of the `meta.vct_values`.
    */
-  dcql?: {
+  dcql: {
     /**
      * The DCQL query of the authorization request.
      */

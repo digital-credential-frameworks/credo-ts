@@ -290,11 +290,7 @@ export function dcqlCredentialQueryToPresentationFormat(credential: DcqlQuery['c
     case 'dc+sd-jwt':
       return ClaimFormat.SdJwtDc
     case 'vc+sd-jwt':
-      if (credential.meta && 'type_values' in credential.meta) {
-        return ClaimFormat.SdJwtW3cVp
-      }
-
-      return ClaimFormat.SdJwtDc
+      return ClaimFormat.SdJwtW3cVp
     case 'jwt_vc_json':
       return ClaimFormat.JwtVp
     case 'ldp_vc':

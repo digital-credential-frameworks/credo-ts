@@ -60,15 +60,14 @@ function getOid4vcJwtVerificationContext(options: {
   compact: string
   payload: Record<string, unknown>
   issuanceSession?: OpenId4VcIssuanceSessionRecord
-  isAuthorizationRequestJwt?: boolean
 }):
   | { verification: OpenId4VcVerificationTypes; legacyVerification: X509VerificationContext['verification'] }
   | undefined {
-  const { typ, compact, issuanceSession, isAuthorizationRequestJwt } = options
+  const { typ, compact, issuanceSession } = options
   const payload = JwtPayload.fromJson(options.payload)
 
   // oauth2 secured authorization request (JAR)
-  if (typ === 'oauth-authz-req+jwt' || isAuthorizationRequestJwt) {
+  if (typ === 'oauth-authz-req+jwt') {
     const authorizationRequest = { jwt: compact, payload }
     return {
       verification: { type: 'oauth2SecuredAuthorizationRequest', authorizationRequest },
@@ -128,14 +127,6 @@ export function getOid4vcJwtVerifyCallback(
     trustedCertificates?: Array<EncodedX509Certificate | X509Certificate> | X509VerificationTrustedCertificates[]
 
     issuanceSession?: OpenId4VcIssuanceSessionRecord
-
-    /**
-     * Whether this verification callback should assume a JAR authorization is verified
-     * Starting from OID4VP draft 24 the JAR must use oauth-authz-req+jwt header typ
-     * but for backwards compatiblity we need to also handle the case where the header typ is different
-     * @default false
-     */
-    isAuthorizationRequestJwt?: boolean
   }
 ): VerifyJwsCallback {
   const jwsService = agentContext.dependencyManager.resolve(JwsService)
@@ -182,7 +173,6 @@ export function getOid4vcJwtVerifyCallback(
       compact,
       payload: jwtPayload ?? {},
       issuanceSession: options?.issuanceSession,
-      isAuthorizationRequestJwt: options?.isAuthorizationRequestJwt,
     })
 
     // Parsed once, for both resolving the trusted certificates and the key of the signer
@@ -440,7 +430,6 @@ export function getOid4vcCallbacks(
   agentContext: AgentContext,
   options?: {
     trustedCertificates?: Array<EncodedX509Certificate | X509Certificate>
-    isVerifyOpenId4VpAuthorizationRequest?: boolean
     issuanceSession?: OpenId4VcIssuanceSessionRecord
     /**
      * The KMS key for each published `kid` that decrypts. Signers carry their own key id and backend.
@@ -459,7 +448,6 @@ export function getOid4vcCallbacks(
     },
     verifyJws: getOid4vcJwtVerifyCallback(agentContext, {
       trustedCertificates: options?.trustedCertificates,
-      isAuthorizationRequestJwt: options?.isVerifyOpenId4VpAuthorizationRequest,
       issuanceSession: options?.issuanceSession,
     }),
     fetch: agentContext.config.agentDependencies.fetch,

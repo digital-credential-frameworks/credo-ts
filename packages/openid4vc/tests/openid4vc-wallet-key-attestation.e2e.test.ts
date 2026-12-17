@@ -165,7 +165,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
                       credentials: [
                         {
                           id: 'e498bd12-be8f-4884-8ffe-2704176b99be',
-                          format: 'vc+sd-jwt',
+                          format: 'dc+sd-jwt',
                           claims: [
                             {
                               path: ['given_name'],
