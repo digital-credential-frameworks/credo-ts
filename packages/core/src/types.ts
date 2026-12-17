@@ -135,6 +135,8 @@ export const isJsonObject = (value: unknown): value is JsonObject => {
 
 export type SingleOrArray<T> = T | T[]
 export type Optional<T, K extends keyof T> = Pick<Partial<T>, K> & Omit<T, K>
+// Omit that keeps a union discriminated
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 export type CanBePromise<T> = T | Promise<T>
 
 export type NonEmptyArray<T> = [T, ...T[]]

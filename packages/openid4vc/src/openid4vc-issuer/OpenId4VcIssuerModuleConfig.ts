@@ -7,6 +7,7 @@ import type {
   OpenId4VciGetChainedAuthorizationRequestParameters,
   OpenId4VciGetDynamicIssuanceSession,
   OpenId4VciGetVerificationSession,
+  OpenId4VciVerifiedRequestHandler,
 } from './OpenId4VcIssuerServiceOptions'
 
 const DEFAULT_C_NONCE_EXPIRES_IN = 1 * 60 // 1 minute
@@ -262,6 +263,19 @@ export interface InternalOpenId4VcIssuerModuleConfigOptions {
   getDynamicIssuanceSession?: OpenId4VciGetDynamicIssuanceSession
 
   /**
+   * Called with a verified pushed authorization, authorization challenge, access token or credential request, after
+   * verification and before the session is updated and the wallet gets its response. It can also be called for a
+   * request that then loses to a concurrent request for the same session.
+   *
+   * When it returns `success: false`, the wallet gets `errorResponse`, and with `endSession: true` the session moves
+   * to `Error`. Otherwise the session stays as it was, so the wallet can retry. An error it throws fails the request
+   * like any other error at that endpoint.
+   *
+   * It holds the wallet's request, and no timeout is applied.
+   */
+  verifiedRequestHandler?: OpenId4VciVerifiedRequestHandler
+
+  /**
    * Custom the paths used for endpoints
    */
   endpoints?: {
@@ -386,6 +400,10 @@ export class OpenId4VcIssuerModuleConfig {
    */
   public get deferredCredentialRequestToCredentialMapper() {
     return this.options.deferredCredentialRequestToCredentialMapper
+  }
+
+  public get verifiedRequestHandler() {
+    return this.options.verifiedRequestHandler
   }
 
   /**

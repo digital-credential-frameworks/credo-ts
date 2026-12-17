@@ -21,7 +21,7 @@ import type { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig
 import { OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuanceSessionRepository } from '../repository'
 import { getOpenId4VciVersion } from '../util/openId4VciVersion'
-import { getClientAttestationToVerify } from '../util/walletAttestation'
+import { getClientAttestationToVerify, getVerifiedClientAttestation } from '../util/walletAttestation'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
 // draft 09 §6.1 response header carrying a fresh client attestation challenge. The oid4vc-ts library
@@ -314,7 +314,22 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
             })
           }
         }
+      }
 
+      const verifiedClientAttestation = getVerifiedClientAttestation(
+        clientAttestation,
+        verificationResult.clientAttestation
+      )
+      await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+        type: 'accessTokenRequest',
+        issuanceSession,
+        accessTokenRequest,
+        grantType: grant.grantType,
+        clientAttestation: verifiedClientAttestation,
+        dpop: verificationResult.dpop,
+      })
+
+      if (verificationResult.clientAttestation) {
         // Bind the wallet attestation to the session if this is the first request of the session with a wallet
         // attestation. This is the case for the pre-authorized code flow, and for a session that did not use a wallet
         // attestation before. Once bound, the client id and key never change: they are verified above to match.
@@ -326,6 +341,7 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
           }
           issuanceSession.clientId = verificationResult.clientAttestation.clientAttestation.payload.sub
         }
+        issuanceSession.walletAttestation.clientAttestationJwt = verifiedClientAttestation?.jwt
       }
 
       // Do not update the session state if the grant type is refresh token. This
