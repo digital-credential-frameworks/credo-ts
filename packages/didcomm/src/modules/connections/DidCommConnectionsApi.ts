@@ -108,6 +108,7 @@ export class DidCommConnectionsApi {
         if (existingConnection?.didcommVersion === 'v2' && existingConnection.did && existingConnection.theirDid) {
           return this.reuseForOutOfBandInvitation(outOfBandRecord, existingConnection.id)
         }
+        await this.routingService.announceReusedRecipientDidForV2Routing(this.agentContext, ourDid)
         const connectionRecord = await this.connectionService.createConnection(
           this.agentContext,
           {

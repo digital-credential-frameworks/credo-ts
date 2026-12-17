@@ -3,6 +3,7 @@ import {
   type AgentContextProvider,
   CredoError,
   EventEmitter,
+  getShortFormDidPeer4,
   InjectionSymbols,
   inject,
   injectable,
@@ -12,11 +13,22 @@ import {
   Kms,
   type Logger,
   TypedArrayEncoder,
+  tryParseDid,
   UpdateAssistant,
   type UpdateAssistantUpdateOptions,
 } from '@credo-ts/core'
-import type { DidCommEncryptedMessage, DidCommRoutingCreatedEvent } from '@credo-ts/didcomm'
-import { DidCommModuleConfig, DidCommRoutingEventTypes, isValidJweStructure } from '@credo-ts/didcomm'
+import type {
+  DidCommEncryptedMessage,
+  DidCommRecipientDidAddedEvent,
+  DidCommRoutingCreatedEvent,
+  DidCommV2EncryptedMessage,
+} from '@credo-ts/didcomm'
+import {
+  DidCommModuleConfig,
+  DidCommRoutingEventTypes,
+  isDidCommV2EncryptedMessage,
+  isValidJweStructure,
+} from '@credo-ts/didcomm'
 import { TenantInactiveError } from '../error/TenantInactiveError'
 import { type TenantRecord, TenantStatus } from '../repository'
 import { TenantRecordService } from '../services'
@@ -47,6 +59,7 @@ export class TenantAgentContextProvider implements AgentContextProvider {
 
     // Start listener for newly created routing keys, so we can register a mapping for each new key for the tenant
     this.listenForRoutingKeyCreatedEvents()
+    this.listenForRecipientDidAddedEvents()
   }
 
   public getContextCorrelationIdForTenantId(tenantId: string) {
@@ -110,8 +123,24 @@ export class TenantAgentContextProvider implements AgentContextProvider {
         ? this.tenantSessionCoordinator.getTenantIdForContextCorrelationId(options.contextCorrelationId)
         : undefined
     let recipientKeys: Kms.PublicJwk[] = []
+    let recipientKeyIds: string[] = []
 
-    if (!tenantId && isValidJweStructure(inboundMessage)) {
+    if (!tenantId && isDidCommV2EncryptedMessage(inboundMessage)) {
+      this.logger.trace('Inbound message is a DIDComm v2 JWE, extracting tenant id from the key ids of its recipients')
+      recipientKeyIds = this.getRecipientKeyIdsFromV2EncryptedMessage(inboundMessage)
+
+      for (const recipientKeyId of recipientKeyIds) {
+        const tenantRoutingRecord = await this.findTenantRoutingRecordByRecipientKeyId(recipientKeyId)
+
+        if (tenantRoutingRecord) {
+          this.logger.debug(`Found tenant routing record for recipient key id ${recipientKeyId}`, {
+            tenantId: tenantRoutingRecord.tenantId,
+          })
+          tenantId = tenantRoutingRecord.tenantId
+          break
+        }
+      }
+    } else if (!tenantId && isValidJweStructure(inboundMessage)) {
       this.logger.trace("Inbound message is a JWE, extracting tenant id from JWE's protected header")
       recipientKeys = this.getRecipientKeysFromEncryptedMessage(inboundMessage)
 
@@ -140,6 +169,7 @@ export class TenantAgentContextProvider implements AgentContextProvider {
       this.logger.error("Couldn't determine tenant id for inbound message. Unable to create context", {
         inboundMessage,
         recipientKeys: recipientKeys.map((key) => key.fingerprint),
+        recipientKeyIds,
       })
       throw new CredoError("Couldn't determine tenant id for inbound message. Unable to create context")
     }
@@ -189,17 +219,81 @@ export class TenantAgentContextProvider implements AgentContextProvider {
     return recipientKeys
   }
 
+  private getRecipientKeyIdsFromV2EncryptedMessage(jwe: DidCommV2EncryptedMessage): string[] {
+    // Finding the tenant costs a storage lookup for each recipient, before the envelope service checks the maximum
+    const recipientCount = jwe.recipients.length
+    const maxRecipients = this.rootAgentContext.dependencyManager.resolve(DidCommModuleConfig).maxV2EnvelopeRecipients
+    if (recipientCount > maxRecipients) {
+      throw new CredoError(`DIDComm v2 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+    }
+
+    const recipients: unknown[] = jwe.recipients
+    return recipients.flatMap((recipient) =>
+      isJsonObject(recipient) && isJsonObject(recipient.header) && typeof recipient.header.kid === 'string'
+        ? [recipient.header.kid]
+        : []
+    )
+  }
+
+  /**
+   * A DIDComm v2 key id is a DID URL. The tenant is found by the DID, or for a did:key by its key, without resolving the
+   * DID.
+   */
+  private async findTenantRoutingRecordByRecipientKeyId(recipientKeyId: string) {
+    const parsedKeyId = tryParseDid(recipientKeyId)
+    if (!parsedKeyId) return null
+
+    if (parsedKeyId.method === 'key') {
+      return this.tenantRecordService.findTenantRoutingRecordByRecipientKeyFingerprint(
+        this.rootAgentContext,
+        parsedKeyId.id
+      )
+    }
+
+    return this.tenantRecordService.findTenantRoutingRecordByRecipientDid(
+      this.rootAgentContext,
+      getShortFormDidPeer4(parsedKeyId.did)
+    )
+  }
+
   private async registerRecipientKeyForTenant(tenantId: string, recipientKey: Kms.PublicJwk) {
     this.logger.debug(`Registering recipient key ${recipientKey.fingerprint} for tenant ${tenantId}`)
     const tenantRecord = await this.tenantRecordService.getTenantById(this.rootAgentContext, tenantId)
     await this.tenantRecordService.addTenantRoutingRecord(this.rootAgentContext, tenantRecord.id, recipientKey)
   }
 
+  private async registerRecipientDidForTenant(tenantId: string, did: string) {
+    // The peer can name a did:peer:4 by either form, and only the short form can be made from the other one
+    const recipientDid = getShortFormDidPeer4(did)
+
+    const tenantRoutingRecord = await this.tenantRecordService.findTenantRoutingRecordByRecipientDid(
+      this.rootAgentContext,
+      recipientDid
+    )
+    if (tenantRoutingRecord) {
+      // A DID that is used again is announced again. The first tenant keeps it, so another tenant cannot take it over
+      if (tenantRoutingRecord.tenantId !== tenantId) {
+        this.logger.warn(
+          `Recipient did ${recipientDid} is already registered for tenant ${tenantRoutingRecord.tenantId}, not registering it for tenant ${tenantId}`
+        )
+      }
+      return
+    }
+
+    this.logger.debug(`Registering recipient did ${recipientDid} for tenant ${tenantId}`)
+    const tenantRecord = await this.tenantRecordService.getTenantById(this.rootAgentContext, tenantId)
+    await this.tenantRecordService.addTenantRoutingRecordForRecipientDid(
+      this.rootAgentContext,
+      tenantRecord.id,
+      recipientDid
+    )
+  }
+
   private listenForRoutingKeyCreatedEvents() {
     this.logger.debug('Listening for routing key created events in tenant agent context provider')
     this.eventEmitter.on<DidCommRoutingCreatedEvent>(DidCommRoutingEventTypes.RoutingCreatedEvent, async (event) => {
       const contextCorrelationId = event.metadata.contextCorrelationId
-      const recipientKey = event.payload.routing.recipientKey
+      const { recipientKey, keyAgreementKey } = event.payload.routing
 
       // We don't want to register the key if it's for the root agent context
       if (contextCorrelationId === this.rootAgentContext.contextCorrelationId) return
@@ -209,9 +303,26 @@ export class TenantAgentContextProvider implements AgentContextProvider {
       this.logger.debug(
         `Received routing key created event for tenant context ${contextCorrelationId}, registering recipient key ${recipientKey.fingerprint} in base wallet`
       )
-      await this.registerRecipientKeyForTenant(
+      const tenantId = this.tenantSessionCoordinator.getTenantIdForContextCorrelationId(contextCorrelationId)
+      await this.registerRecipientKeyForTenant(tenantId, recipientKey)
+
+      // A DIDComm v2 envelope that names its recipient by did:key carries the key agreement key
+      if (keyAgreementKey) await this.registerRecipientKeyForTenant(tenantId, keyAgreementKey)
+    })
+  }
+
+  private listenForRecipientDidAddedEvents() {
+    this.eventEmitter.on<DidCommRecipientDidAddedEvent>(DidCommRoutingEventTypes.RecipientDidAdded, async (event) => {
+      const contextCorrelationId = event.metadata.contextCorrelationId
+
+      // The root agent context needs no mapping
+      if (contextCorrelationId === this.rootAgentContext.contextCorrelationId) return
+
+      this.tenantSessionCoordinator.assertTenantContextCorrelationId(contextCorrelationId)
+
+      await this.registerRecipientDidForTenant(
         this.tenantSessionCoordinator.getTenantIdForContextCorrelationId(contextCorrelationId),
-        recipientKey
+        event.payload.recipientDid
       )
     })
   }

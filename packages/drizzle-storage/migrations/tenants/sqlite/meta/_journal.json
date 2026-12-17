@@ -15,6 +15,13 @@
       "when": 1791378659807,
       "tag": "0001_add-tenant-status",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797509459259,
+      "tag": "0002_add-tenant-routing-recipient-did",
+      "breakpoints": true
     }
   ]
 }

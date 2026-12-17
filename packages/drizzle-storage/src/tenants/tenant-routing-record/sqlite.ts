@@ -8,7 +8,8 @@ export const tenantRouting = sqliteTable(
     ...getSqliteBaseRecordTable(),
 
     tenantId: text('tenant_id').notNull(),
-    recipientKeyFingerprint: text('recipient_key_fingerprint').notNull(),
+    recipientKeyFingerprint: text('recipient_key_fingerprint'),
+    recipientDid: text('recipient_did'),
   },
   (table) => [
     ...sqliteBaseRecordIndexes(table, 'tenantRouting'),

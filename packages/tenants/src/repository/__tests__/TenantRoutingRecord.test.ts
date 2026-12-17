@@ -37,6 +37,19 @@ describe('TenantRoutingRecord', () => {
     })
   })
 
+  test('returns the recipient DID as a tag for a record of a DIDComm v2 recipient', () => {
+    const tenantRoutingRecord = new TenantRoutingRecord({
+      tenantId: 'tenant-id',
+      recipientDid: 'did:peer:4zQmXU3HDFaMvdiuUh7eC2hUzFxZHgaKUJpiCAkSDfRE6qSn',
+    })
+
+    expect(tenantRoutingRecord.getTags()).toEqual({
+      tenantId: 'tenant-id',
+      recipientKeyFingerprint: undefined,
+      recipientDid: 'did:peer:4zQmXU3HDFaMvdiuUh7eC2hUzFxZHgaKUJpiCAkSDfRE6qSn',
+    })
+  })
+
   test('serializes and deserializes', () => {
     const createdAt = new Date('2022-02-02')
     const tenantRoutingRecord = new TenantRoutingRecord({

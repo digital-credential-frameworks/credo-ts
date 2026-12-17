@@ -23,6 +23,7 @@ import type { DefaultDidCommCredentialProtocols } from './modules/credentials/Di
 import type { DidCommCredentialsModuleConfigOptions } from './modules/credentials/DidCommCredentialsModuleConfig'
 import { DidCommMediationRecipientApi } from './modules/routing/DidCommMediationRecipientApi'
 import { DidCommMediatorApi } from './modules/routing/DidCommMediatorApi'
+import { DidCommRoutingService } from './modules/routing/services/DidCommRoutingService'
 import type { DidCommInboundTransport, DidCommOutboundTransport } from './transport'
 
 type ApiOrUndefined<Config, Api> = Config extends false ? never : Api
@@ -78,6 +79,17 @@ export class DidCommApi<Options extends DidCommModuleConfigOptions> {
     private featureRegistry: DidCommFeatureRegistry,
     public config: DidCommModuleConfig
   ) {}
+
+  /**
+   * Register a created DID that can get a first DIDComm v2 message without an invitation, such as a public DID. A
+   * multi-tenant agent cannot find the tenant of such a message otherwise. A DID that this agent used for an invitation,
+   * as `ourDid` or as `toDid` is registered already. The agent must hold a key agreement key of the DID.
+   */
+  public async registerRecipientDid(did: string): Promise<void> {
+    await this.agentContext
+      .resolve(DidCommRoutingService)
+      .registerCreatedRecipientDidForV2Routing(this.agentContext, did)
+  }
 
   public registerInboundTransport(inboundTransport: DidCommInboundTransport) {
     this.config.inboundTransports.push(inboundTransport)

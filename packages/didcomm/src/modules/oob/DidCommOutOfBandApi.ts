@@ -371,9 +371,10 @@ export class DidCommOutOfBandApi {
     if (config.ourDid) {
       // Reuse existing DID (e.g. from first connection in bidirectional setup)
       const didsApi = this.agentContext.dependencyManager.resolve(DidsApi)
-      const { didDocument } = await didsApi.resolveCreatedDidDocumentWithKeys(config.ourDid)
+      const { didDocument, keys } = await didsApi.resolveCreatedDidDocumentWithKeys(config.ourDid)
       // A did:peer:4 given in its short form is sent in its long form, as the peer can only resolve that
       did = recordFormDid(didDocument)
+      await this.routingService.announceReusedRecipientDidForV2Routing(this.agentContext, did, { didDocument, keys })
       // Collect fingerprints for all recipient keys (Ed25519 + X25519) without
       // requiring birational derivation. With independent keys the X25519 key is
       // not derived from the Ed25519 key, so mapX25519ToEd25519 would fail.

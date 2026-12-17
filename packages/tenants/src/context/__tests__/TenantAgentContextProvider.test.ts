@@ -1,7 +1,8 @@
 import type { AgentContext } from '@credo-ts/core'
 
 import { JsonEncoder, Kms } from '@credo-ts/core'
-import { DidCommModuleConfig } from '@credo-ts/didcomm'
+import type { DidCommRecipientDidAddedEvent, DidCommRoutingCreatedEvent } from '@credo-ts/didcomm'
+import { DidCommModuleConfig, DidCommRoutingEventTypes } from '@credo-ts/didcomm'
 
 import type { MockedClassConstructor } from '../../../../../tests/types'
 import { EventEmitter } from '../../../../core/src/agent/EventEmitter'
@@ -24,7 +25,12 @@ const tenantSessionCoordinator = new TenantSessionCoordinatorMock()
 
 const maxRecipients = 3
 const rootAgentContext = getAgentContext({
-  registerInstances: [[DidCommModuleConfig, new DidCommModuleConfig({ maxV1EnvelopeRecipients: maxRecipients })]],
+  registerInstances: [
+    [
+      DidCommModuleConfig,
+      new DidCommModuleConfig({ maxV1EnvelopeRecipients: maxRecipients, maxV2EnvelopeRecipients: maxRecipients }),
+    ],
+  ],
 })
 const agentConfig = getAgentConfig('TenantAgentContextProvider')
 const eventEmitter = new EventEmitterMock()
@@ -41,6 +47,25 @@ const tenantAgentContextProvider = new TenantAgentContextProvider(
   tenantSessionCoordinator,
   agentConfig.logger
 )
+
+// The provider registers its listeners in the constructor, and the mocks are cleared after each test
+const getListener = <Event extends { type: string }>(type: Event['type']) =>
+  mockFunction(eventEmitter.on).mock.calls.find(([eventType]) => eventType === type)?.[1] as unknown as (
+    event: Event
+  ) => Promise<void>
+const routingCreatedListener = getListener<DidCommRoutingCreatedEvent>(DidCommRoutingEventTypes.RoutingCreatedEvent)
+const recipientDidAddedListener = getListener<DidCommRecipientDidAddedEvent>(DidCommRoutingEventTypes.RecipientDidAdded)
+
+const shortFormDidPeer4 = 'did:peer:4zQmXU3HDFaMvdiuUh7eC2hUzFxZHgaKUJpiCAkSDfRE6qSn'
+const longFormDidPeer4 = `${shortFormDidPeer4}:z2gxx5mnuv7Tuug5BpEu2nYi8uZQYJoNnmb3UqPLjj4Lkqa9ZG`
+
+const v2InboundMessage = (keyIds: string[]) => ({
+  protected: JsonEncoder.toBase64Url({ alg: 'ECDH-1PU+A256KW', typ: 'application/didcomm-encrypted+json' }),
+  recipients: keyIds.map((kid) => ({ header: { kid }, encrypted_key: 'encrypted-key' })),
+  iv: 'iv',
+  ciphertext: 'ciphertext',
+  tag: 'tag',
+})
 
 const inboundMessage = {
   protected:
@@ -215,6 +240,173 @@ describe('TenantAgentContextProvider', () => {
         tenantAgentContextProvider.getContextForInboundMessage(messageWithRecipients(maxRecipients))
       ).rejects.toThrow("Couldn't determine tenant id for inbound message")
       expect(tenantRecordService.findTenantRoutingRecordByRecipientKey).toHaveBeenCalledTimes(maxRecipients)
+    })
+  })
+
+  describe('getContextForInboundMessage with a DIDComm v2 message', () => {
+    const tenantRecord = new TenantRecord({ id: 'tenant1', config: { label: 'Test Tenant' }, storageVersion: '0.5' })
+    const tenantAgentContext = vi.fn() as unknown as AgentContext
+
+    beforeEach(() => {
+      mockFunction(tenantRecordService.getTenantByIdForSession).mockResolvedValue(tenantRecord)
+      mockFunction(tenantSessionCoordinator.getContextForSession).mockResolvedValue(tenantAgentContext)
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientDid).mockResolvedValue(null)
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientKeyFingerprint).mockResolvedValue(null)
+    })
+
+    test('finds the tenant by the short form of the did:peer:4 in the key id', async () => {
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientDid).mockResolvedValue(
+        new TenantRoutingRecord({ recipientDid: shortFormDidPeer4, tenantId: 'tenant1' })
+      )
+
+      for (const did of [longFormDidPeer4, shortFormDidPeer4]) {
+        const returnedAgentContext = await tenantAgentContextProvider.getContextForInboundMessage(
+          v2InboundMessage([`${did}#key-2`])
+        )
+
+        expect(returnedAgentContext).toBe(tenantAgentContext)
+        expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).toHaveBeenLastCalledWith(
+          rootAgentContext,
+          shortFormDidPeer4
+        )
+      }
+      expect(tenantRecordService.getTenantByIdForSession).toHaveBeenCalledWith(rootAgentContext, 'tenant1')
+    })
+
+    test('finds the tenant by the DID of another method as it is', async () => {
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientDid).mockResolvedValue(
+        new TenantRoutingRecord({ recipientDid: 'did:web:example.com', tenantId: 'tenant1' })
+      )
+
+      await tenantAgentContextProvider.getContextForInboundMessage(v2InboundMessage(['did:web:example.com#key-1']))
+
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).toHaveBeenCalledWith(
+        rootAgentContext,
+        'did:web:example.com'
+      )
+    })
+
+    test('finds the tenant by the key of a did:key key id', async () => {
+      const fingerprint = 'z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc'
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientKeyFingerprint).mockResolvedValue(
+        new TenantRoutingRecord({ recipientKeyFingerprint: fingerprint, tenantId: 'tenant1' })
+      )
+
+      const returnedAgentContext = await tenantAgentContextProvider.getContextForInboundMessage(
+        v2InboundMessage([`did:key:${fingerprint}#${fingerprint}`])
+      )
+
+      expect(returnedAgentContext).toBe(tenantAgentContext)
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientKeyFingerprint).toHaveBeenCalledWith(
+        rootAgentContext,
+        fingerprint
+      )
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).not.toHaveBeenCalled()
+    })
+
+    test('uses the first recipient that has a tenant and skips a key id that is not a DID URL', async () => {
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientDid).mockImplementation(async (_, did) =>
+        did === 'did:web:tenant.example.com'
+          ? new TenantRoutingRecord({ recipientDid: did, tenantId: 'tenant1' })
+          : null
+      )
+
+      const returnedAgentContext = await tenantAgentContextProvider.getContextForInboundMessage(
+        v2InboundMessage(['not-a-did-url', 'did:web:other.example.com#key-1', 'did:web:tenant.example.com#key-1'])
+      )
+
+      expect(returnedAgentContext).toBe(tenantAgentContext)
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).toHaveBeenCalledTimes(2)
+    })
+
+    test('throws an error if no recipient has a tenant', async () => {
+      await expect(
+        tenantAgentContextProvider.getContextForInboundMessage(v2InboundMessage([`${longFormDidPeer4}#key-2`]))
+      ).rejects.toThrow("Couldn't determine tenant id for inbound message. Unable to create context")
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientKey).not.toHaveBeenCalled()
+    })
+
+    test('looks up no more recipients than the configured maximum', async () => {
+      const keyIds = (count: number) => Array(count).fill('did:web:example.com#key-1')
+
+      await expect(
+        tenantAgentContextProvider.getContextForInboundMessage(v2InboundMessage(keyIds(maxRecipients + 1)))
+      ).rejects.toThrow(`DIDComm v2 message has ${maxRecipients + 1} recipients, the maximum is ${maxRecipients}`)
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).not.toHaveBeenCalled()
+
+      await expect(
+        tenantAgentContextProvider.getContextForInboundMessage(v2InboundMessage(keyIds(maxRecipients)))
+      ).rejects.toThrow("Couldn't determine tenant id for inbound message")
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).toHaveBeenCalledTimes(maxRecipients)
+    })
+  })
+
+  describe('routing events', () => {
+    const tenantRecord = new TenantRecord({ id: 'tenant1', config: { label: 'Test Tenant' }, storageVersion: '0.5' })
+    const tenantMetadata = { contextCorrelationId: 'tenant-tenant1' }
+    const recipientDidAddedEvent = (
+      recipientDid: string,
+      metadata = tenantMetadata
+    ): DidCommRecipientDidAddedEvent => ({
+      type: DidCommRoutingEventTypes.RecipientDidAdded,
+      payload: { recipientDid },
+      metadata,
+    })
+
+    beforeEach(() => {
+      mockFunction(tenantRecordService.getTenantById).mockResolvedValue(tenantRecord)
+      mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientDid).mockResolvedValue(null)
+    })
+
+    test('registers the recipient key and the key agreement key of created routing', async () => {
+      const recipientKey = Kms.PublicJwk.fromFingerprint('z6MkkrCJLG5Mr8rqLXDksuWXPtAQfv95q7bHW7a6HqLLPtmt')
+      const keyAgreementKey = Kms.PublicJwk.fromFingerprint('z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc')
+
+      await routingCreatedListener({
+        type: DidCommRoutingEventTypes.RoutingCreatedEvent,
+        payload: { routing: { endpoints: [], routingKeys: [], recipientKey, keyAgreementKey } },
+        metadata: tenantMetadata,
+      } as DidCommRoutingCreatedEvent)
+
+      expect(mockFunction(tenantRecordService.addTenantRoutingRecord).mock.calls).toEqual([
+        [rootAgentContext, 'tenant1', recipientKey],
+        [rootAgentContext, 'tenant1', keyAgreementKey],
+      ])
+    })
+
+    test('registers an added recipient did:peer:4 by its short form', async () => {
+      await recipientDidAddedListener(recipientDidAddedEvent(longFormDidPeer4))
+
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).toHaveBeenCalledWith(
+        rootAgentContext,
+        shortFormDidPeer4
+      )
+      expect(tenantRecordService.addTenantRoutingRecordForRecipientDid).toHaveBeenCalledWith(
+        rootAgentContext,
+        'tenant1',
+        shortFormDidPeer4
+      )
+    })
+
+    test('does not register a recipient DID that a tenant already has', async () => {
+      for (const tenantId of ['tenant1', 'tenant2']) {
+        mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientDid).mockResolvedValue(
+          new TenantRoutingRecord({ recipientDid: 'did:web:example.com', tenantId })
+        )
+
+        await recipientDidAddedListener(recipientDidAddedEvent('did:web:example.com'))
+      }
+
+      expect(tenantRecordService.addTenantRoutingRecordForRecipientDid).not.toHaveBeenCalled()
+    })
+
+    test('does not register a recipient DID of the root agent context', async () => {
+      await recipientDidAddedListener(
+        recipientDidAddedEvent('did:web:example.com', { contextCorrelationId: rootAgentContext.contextCorrelationId })
+      )
+
+      expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).not.toHaveBeenCalled()
+      expect(tenantRecordService.addTenantRoutingRecordForRecipientDid).not.toHaveBeenCalled()
     })
   })
 
