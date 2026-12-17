@@ -373,30 +373,9 @@ describe('mdoc service test', () => {
       isValid: false,
     })
 
-    const deviceResponse = await MdocDeviceResponse.createDeviceResponseWithPresentationDefinition(agentContext, {
+    const deviceResponse = await MdocDeviceResponse.createDeviceResponse(agentContext, {
       mdocs: [mdoc],
-      presentationDefinition: {
-        id: 'something',
-        input_descriptors: [
-          {
-            id: 'org.iso.18013.5.1.mDL',
-            format: {
-              mso_mdoc: {
-                alg: ['EdDSA', 'ES256'],
-              },
-            },
-            constraints: {
-              limit_disclosure: 'required',
-              fields: [
-                {
-                  path: ["$['hello']['world']"],
-                  intent_to_retain: false,
-                },
-              ],
-            },
-          },
-        ],
-      },
+      documentRequests: [{ docType: 'org.iso.18013.5.1.mDL', nameSpaces: { hello: { world: false } } }],
       sessionTranscriptOptions: {
         type: 'openId4Vp',
         verifierGeneratedNonce: 'something-else',

@@ -12,7 +12,6 @@ import type {
 import type { DcqlQuery } from 'dcql'
 import type { NonEmptyArray } from '../../types'
 import type { CredentialMultiInstanceUseMode } from '../../utils/credentialUseTypes'
-import type { DifPresentationExchangeDefinition } from '../dif-presentation-exchange'
 import { PublicJwk } from '../kms'
 import type { EncodedX509Certificate, X509Certificate, X509VerificationTrustedCertificates } from '../x509'
 import { Mdoc } from './Mdoc'
@@ -74,13 +73,6 @@ export type MdocDocumentRequest = {
 export type MdocDeviceResponseOptions = {
   mdocs: [Mdoc, ...Mdoc[]]
   documentRequests: MdocDocumentRequest[]
-  deviceNameSpaces?: MdocNameSpaces
-  sessionTranscriptOptions: MdocSessionTranscriptOptions
-}
-
-export type MdocDeviceResponsePresentationDefinitionOptions = {
-  mdocs: [Mdoc, ...Mdoc[]]
-  presentationDefinition: DifPresentationExchangeDefinition
   deviceNameSpaces?: MdocNameSpaces
   sessionTranscriptOptions: MdocSessionTranscriptOptions
 }

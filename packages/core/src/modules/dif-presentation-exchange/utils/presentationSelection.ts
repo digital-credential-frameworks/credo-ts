@@ -2,7 +2,6 @@ import { JSONPath } from '@astronautlabs/jsonpath'
 import { CredoError } from '../../../error'
 import type { SingleOrArray } from '../../../types'
 import { asArray } from '../../../utils/array'
-import { MdocDeviceResponse } from '../../mdoc'
 import type { SdJwtVc } from '../../sd-jwt-vc'
 import {
   ClaimFormat,
@@ -43,22 +42,6 @@ export function extractPresentationsWithDescriptorsFromSubmission(
       )
     }
 
-    if (presentation instanceof MdocDeviceResponse) {
-      const document = presentation.deviceResponse.documents?.find((document) => document.docType === descriptor.id)
-      if (!document) {
-        throw new Error(
-          `Unable to extract mdoc document with doctype '${descriptor.id}' from mdoc device response for submission '${submission.id}'.`
-        )
-      }
-
-      return {
-        claimFormat: ClaimFormat.MsoMdoc,
-        descriptor,
-        presentation,
-        credential: document,
-        inputDescriptor,
-      } as const
-    }
     if (
       presentation instanceof W3cJwtVerifiablePresentation ||
       presentation instanceof W3cJsonLdVerifiablePresentation

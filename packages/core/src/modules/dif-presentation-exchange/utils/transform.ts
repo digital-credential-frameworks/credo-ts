@@ -5,9 +5,8 @@ import type {
 import type { W3CVerifiablePresentation as SphereonW3CVerifiablePresentation } from '@sphereon/ssi-types'
 import type { AgentContext } from '../../../agent'
 import { Jwt } from '../../../crypto'
+import { CredoError } from '../../../error'
 import { JsonTransformer } from '../../../utils'
-import type { MdocRecord } from '../../mdoc'
-import { MdocDeviceResponse } from '../../mdoc'
 import type { SdJwtVcRecord } from '../../sd-jwt-vc'
 import { SdJwtVcApi } from '../../sd-jwt-vc'
 import type { W3cCredentialRecord } from '../../vc'
@@ -16,7 +15,7 @@ import type { W3cJsonPresentation } from '../../vc/models/presentation/W3cJsonPr
 import type { VerifiablePresentation } from '../models'
 
 export function getSphereonOriginalVerifiableCredential(
-  credentialRecord: W3cCredentialRecord | SdJwtVcRecord | MdocRecord
+  credentialRecord: W3cCredentialRecord | SdJwtVcRecord
 ): SphereonOriginalVerifiableCredential {
   return credentialRecord.encoded as SphereonOriginalVerifiableCredential
 }
@@ -42,5 +41,5 @@ export function getVerifiablePresentationFromEncoded(
   if (typeof encodedVerifiablePresentation === 'object' && '@context' in encodedVerifiablePresentation) {
     return JsonTransformer.fromJSON(encodedVerifiablePresentation, W3cJsonLdVerifiablePresentation)
   }
-  return MdocDeviceResponse.fromBase64Url(encodedVerifiablePresentation)
+  throw new CredoError('Unsupported encoded verifiable presentation')
 }

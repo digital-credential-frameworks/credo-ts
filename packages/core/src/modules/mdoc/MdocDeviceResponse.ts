@@ -5,18 +5,11 @@ import {
   DocRequest,
   Document,
   defaultVerificationCallback,
-  Holder,
   ItemsRequest,
   type MdocContext,
   SessionTranscript,
 } from '@owf/mdoc'
-import type { InputDescriptorV2 } from '@sphereon/pex-models'
-import {
-  convertDcqlQueryToDeviceRequest,
-  convertPresentationDefinitionToDeviceRequest,
-  type Field,
-  type PresentationDefinition,
-} from '@verifiables/request-converter'
+import { convertDcqlQueryToDeviceRequest } from '@verifiables/request-converter'
 import { AgentContext } from '../../agent'
 import { getMdocContext } from '../../crypto/contexts/mdocContext'
 import { TypedArrayEncoder } from './../../utils'
@@ -28,7 +21,6 @@ import { MdocError } from './MdocError'
 import type {
   MdocDeviceResponseDcqlQueryOptions,
   MdocDeviceResponseOptions,
-  MdocDeviceResponsePresentationDefinitionOptions,
   MdocDeviceResponseVerifyOptions,
   MdocDeviceResponseVerifyResult,
   MdocSessionTranscriptOptions,
@@ -101,17 +93,6 @@ export class MdocDeviceResponse {
     return new MdocDeviceResponse(parsed)
   }
 
-  public static async createDeviceResponseWithPresentationDefinition(
-    agentContext: AgentContext,
-    options: MdocDeviceResponsePresentationDefinitionOptions
-  ) {
-    // @ts-expect-error: we need to match the types credo uses and the converter expects
-    const { deviceRequest } = convertPresentationDefinitionToDeviceRequest(options.presentationDefinition)
-    const documentRequests = convertDocumentRequest(deviceRequest.docRequests)
-
-    return MdocDeviceResponse.createDeviceResponse(agentContext, { ...options, documentRequests })
-  }
-
   /**
    * @deprecated Credo does not use this method itself, and it only supports part of DCQL. Every claim
    * of every `mso_mdoc` credential query is requested: `credential_sets`, `claim_sets` and `values`
@@ -129,103 +110,6 @@ export class MdocDeviceResponse {
     const documentRequests = convertDocumentRequest(deviceRequest.docRequests)
 
     return MdocDeviceResponse.createDeviceResponse(agentContext, { ...options, documentRequests })
-  }
-
-  public static async limitDisclosureToInputDescriptor(
-    _agentContext: AgentContext,
-    { mdoc, ...options }: { inputDescriptor: InputDescriptorV2; mdoc: Mdoc }
-  ) {
-    const inputDescriptor = MdocDeviceResponse.assertMdocInputDescriptor(options.inputDescriptor)
-
-    // First we try with all optional fields enabled, if the mdoc cannot satisfy that request, we try again, skipping all optional fields
-    const docRequestMatch =
-      MdocDeviceResponse.matchInputDescriptor(mdoc, inputDescriptor, { skipOptionalFields: false }) ??
-      MdocDeviceResponse.matchInputDescriptor(mdoc, inputDescriptor, { skipOptionalFields: true })
-
-    if (!docRequestMatch) {
-      throw new MdocError(`Mdoc with doctype ${mdoc.docType} does not satisfy the input descriptor`)
-    }
-
-    const disclosedPayloadAsRecord: Record<string, Record<string, unknown>> = {}
-    for (const claim of docRequestMatch.claims.validClaims) {
-      disclosedPayloadAsRecord[claim.namespace] ??= {}
-      disclosedPayloadAsRecord[claim.namespace][claim.disclosedElementIdentifier] = claim.elementValue
-    }
-
-    return disclosedPayloadAsRecord
-  }
-
-  private static matchInputDescriptor(
-    mdoc: Mdoc,
-    inputDescriptor: PresentationDefinition['input_descriptors'][number],
-    { skipOptionalFields }: { skipOptionalFields: boolean }
-  ) {
-    // We take the first document request as we also only input a single input descriptor
-    const {
-      deviceRequest: {
-        docRequests: [convertedDocumentRequest],
-      },
-    } = convertPresentationDefinitionToDeviceRequest(
-      {
-        id: '<UNUSED_CREDO_ID>',
-        input_descriptors: [inputDescriptor],
-      },
-      { skipOptionalFields }
-    )
-
-    const { docRequests } = Holder.matchDeviceRequest({
-      deviceRequest: DeviceRequest.create({
-        version: '1.0',
-        docRequests: [
-          DocRequest.create({
-            itemsRequest: ItemsRequest.create({
-              docType: convertedDocumentRequest.itemsRequest.docType,
-              namespaces: convertedDocumentRequest.itemsRequest.nameSpaces,
-            }),
-          }),
-        ],
-      }),
-      credentials: [mdoc.issuerSigned],
-    })
-
-    return docRequests[0].success ? docRequests[0].validCredentials[0] : undefined
-  }
-
-  private static assertMdocInputDescriptor(inputDescriptor: InputDescriptorV2) {
-    if (!inputDescriptor.format?.mso_mdoc) {
-      throw new MdocError(`Input descriptor must contain 'mso_mdoc' format property`)
-    }
-
-    if (!inputDescriptor.format.mso_mdoc.alg) {
-      throw new MdocError(`Input descriptor mso_mdoc must contain 'alg' property`)
-    }
-
-    if (!inputDescriptor.constraints?.limit_disclosure || inputDescriptor.constraints.limit_disclosure !== 'required') {
-      throw new MdocError(
-        `Input descriptor must contain 'limit_disclosure' constraints property which is set to required`
-      )
-    }
-
-    if (!inputDescriptor.constraints?.fields?.every((field) => field.intent_to_retain !== undefined)) {
-      throw new MdocError(`Input descriptor must contain 'intent_to_retain' constraints property`)
-    }
-
-    return {
-      ...inputDescriptor,
-      format: {
-        mso_mdoc: inputDescriptor.format.mso_mdoc,
-      },
-      constraints: {
-        ...inputDescriptor.constraints,
-        limit_disclosure: 'required',
-        fields: (inputDescriptor.constraints.fields ?? []).map((field) => {
-          return {
-            ...field,
-            intent_to_retain: field.intent_to_retain ?? false,
-          }
-        }) as Field[],
-      },
-    } satisfies PresentationDefinition['input_descriptors'][number]
   }
 
   public static async createDeviceResponse(agentContext: AgentContext, options: MdocDeviceResponseOptions) {

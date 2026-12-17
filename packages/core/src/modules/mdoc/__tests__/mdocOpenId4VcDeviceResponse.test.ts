@@ -1,13 +1,11 @@
 import { DeviceResponse } from '@owf/mdoc'
-import type { InputDescriptorV2 } from '@sphereon/pex-models'
 import { getAgentOptions } from '../../../../tests'
 import { Agent } from '../../../agent/Agent'
-import type { DifPresentationExchangeDefinition } from '../../dif-presentation-exchange'
-import { assertMdocInputDescriptor, inputDescriptorToDocumentRequest } from '../../dif-presentation-exchange/utils/mdoc'
 import { PublicJwk } from '../../kms'
 import { X509Certificate } from '../../x509'
 import { Mdoc } from '../Mdoc'
 import { MdocDeviceResponse } from '../MdocDeviceResponse'
+import type { MdocDocumentRequest } from '../MdocOptions'
 
 const DEVICE_JWK_PUBLIC_P256 = {
   kty: 'EC',
@@ -46,72 +44,27 @@ PQQDAgNIADBFAiAJ/Qyrl7A+ePZOdNfc7ohmjEdqCvxaos6//gfTvncuqQIhANo4
 q8mKCA9J8k/+zh//yKbN1bLAtdqPx7dnrDqV3Lg+
 -----END CERTIFICATE-----`
 
-const PRESENTATION_DEFINITION_1 = {
-  id: 'mdl-test-all-data',
-  input_descriptors: [
-    {
-      id: 'org.iso.18013.5.1.mDL',
-      format: {
-        mso_mdoc: {
-          alg: ['EdDSA', 'ES256'],
-        },
-      },
-      constraints: {
-        limit_disclosure: 'required',
-        fields: [
-          {
-            path: ["$['org.iso.18013.5.1']['family_name']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['given_name']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['birth_date']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['issue_date']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['expiry_date']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['issuing_country']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['issuing_authority']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['issuing_jurisdiction']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['document_number']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['portrait']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['driving_privileges']"],
-            intent_to_retain: false,
-          },
-          {
-            path: ["$['org.iso.18013.5.1']['un_distinguishing_sign']"],
-            intent_to_retain: false,
-          },
-        ],
-      },
+const MDL_DOCUMENT_REQUEST = {
+  docType: 'org.iso.18013.5.1.mDL',
+  nameSpaces: {
+    'org.iso.18013.5.1': {
+      family_name: false,
+      given_name: false,
+      birth_date: false,
+      issue_date: false,
+      expiry_date: false,
+      issuing_country: false,
+      issuing_authority: false,
+      issuing_jurisdiction: false,
+      document_number: false,
+      portrait: false,
+      driving_privileges: false,
+      un_distinguishing_sign: false,
     },
-  ],
-} satisfies DifPresentationExchangeDefinition
+    // Device signed values are only disclosed when requested
+    'com.foobar-device': { test: false },
+  },
+} satisfies MdocDocumentRequest
 
 describe('mdoc device-response openid4vp test', () => {
   let deviceResponse: string
@@ -195,15 +148,7 @@ describe('mdoc device-response openid4vp test', () => {
       {
         const result = await MdocDeviceResponse.createDeviceResponse(agent.context, {
           mdocs: [mdoc],
-          documentRequests: (PRESENTATION_DEFINITION_1.input_descriptors as InputDescriptorV2[])
-            .filter((id) => Object.keys(id.format ?? {}).includes('mso_mdoc'))
-            .map(assertMdocInputDescriptor)
-            .map(inputDescriptorToDocumentRequest)
-            // Device signed values are only disclosed when requested
-            .map((documentRequest) => ({
-              ...documentRequest,
-              nameSpaces: { ...documentRequest.nameSpaces, 'com.foobar-device': { test: false } },
-            })),
+          documentRequests: [MDL_DOCUMENT_REQUEST],
           sessionTranscriptOptions: {
             type: 'openId4Vp',
             clientId,
@@ -366,15 +311,7 @@ describe('mdoc device-response openid4vp test', () => {
 
       const result = await MdocDeviceResponse.createDeviceResponse(agent.context, {
         mdocs: [mdoc],
-        documentRequests: (PRESENTATION_DEFINITION_1.input_descriptors as InputDescriptorV2[])
-          .filter((id) => Object.keys(id.format ?? {}).includes('mso_mdoc'))
-          .map(assertMdocInputDescriptor)
-          .map(inputDescriptorToDocumentRequest)
-          // Device signed values are only disclosed when requested
-          .map((documentRequest) => ({
-            ...documentRequest,
-            nameSpaces: { ...documentRequest.nameSpaces, 'com.foobar-device': { test: false } },
-          })),
+        documentRequests: [MDL_DOCUMENT_REQUEST],
         sessionTranscriptOptions: {
           type: 'openId4Vp',
           clientId,
