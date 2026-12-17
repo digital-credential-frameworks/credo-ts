@@ -152,6 +152,8 @@ testRecordEncoding(fixturesDirectory, {
       parentThreadId: 'parent-thread-id',
       content: 'Hello, world!',
       sentTime: '2026-01-01T00:00:00.000Z',
+      protocolVersion: 'v2',
+      lang: 'en',
     })
     record.updatedAt = updatedAt
     record.metadata.set('meta', { key: 'value' })

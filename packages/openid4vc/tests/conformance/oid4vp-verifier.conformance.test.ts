@@ -173,6 +173,7 @@ describe('OIDF - oid4vp-1final-verifier-haip-test-plan', () => {
 
     // Hand the request to the suite wallet. It extracts the params, fetches the
     // request object from the verifier, builds a response and posts it back.
+    if (typeof authorizationRequest !== 'string') throw new Error('Expected an authorization request URI')
     const queryStart = authorizationRequest.indexOf('?')
     if (queryStart === -1) {
       throw new Error(`Authorization request missing query parameters: ${authorizationRequest}`)

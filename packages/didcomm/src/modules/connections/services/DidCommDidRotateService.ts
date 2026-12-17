@@ -17,6 +17,7 @@ import {
 import { AckStatus } from '../../../messages'
 import type { DidCommInboundMessageContext, DidCommRouting } from '../../../models'
 import { DidCommOutboundMessageContext } from '../../../models'
+import { recordFormDid } from '../../../util/recordForm'
 import { getMediationRecordForDidDocument } from '../../routing/services/helpers'
 import type { DidCommConnectionDidRotatedEvent } from '../DidCommConnectionEvents'
 import { DidCommConnectionEventTypes } from '../DidCommConnectionEvents'
@@ -87,16 +88,18 @@ export class DidCommDidRotateService {
       mediatorId = routing.mediatorId
     }
 
-    const message = new DidCommDidRotateMessage({ toDid: resolvedDid.didDocument.id })
+    // A did:peer:4 given in its short form is sent in its long form, as the peer can only resolve that
+    const newDid = recordFormDid(resolvedDid.didDocument)
+    const message = new DidCommDidRotateMessage({ toDid: newDid })
 
     // We set new info into connection metadata for further 'sealing' it once we receive an acknowledge
     // All messages sent in-between will be using previous connection information
     connection.metadata.set(DidCommConnectionMetadataKeys.DidRotate, {
       threadId: message.threadId,
-      did: resolvedDid.didDocument.id,
+      did: newDid,
       mediatorId,
     })
-    if (toDid) addSharedDid(connection, resolvedDid.didDocument.id)
+    if (toDid) addSharedDid(connection, newDid)
 
     await agentContext.resolve(DidCommConnectionService).update(agentContext, connection)
 

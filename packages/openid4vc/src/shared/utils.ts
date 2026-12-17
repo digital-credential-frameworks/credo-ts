@@ -10,8 +10,8 @@ import {
   TypedArrayEncoder,
   X509Service,
 } from '@credo-ts/core'
-import type { Jwk, JwkSet, JwtSigner, JwtSignerJwk } from '@openid4vc/oauth2'
 import type { CredentialRequestEncryption, IssuerMetadataResult } from '@openid4vc/openid4vci'
+import type { Jwk, JwkSet, JwsSigner, JwsSignerCustom, JwsSignerJwk } from '@owf/jose'
 import type { OpenId4VcJwtIssuer, OpenId4VcJwtIssuerEncoded } from './models'
 
 export const supportedResponseEncryptionKeyAgreementAlgorithms = [
@@ -110,23 +110,23 @@ export function getCredentialRequestEncryption(
   return credentialRequestEncryption
 }
 
-export async function getPublicJwkFromDid(
+export async function getPublicJwkFromDidUrl(
   agentContext: AgentContext,
   didUrl: string,
   allowedPurposes: DidPurpose[] = ['authentication']
 ): Promise<Kms.PublicJwk> {
-  const didsApi = agentContext.dependencyManager.resolve(DidsApi)
-  const didDocument = await didsApi.resolveDidDocument(didUrl)
-  const verificationMethod = didDocument.dereferenceKey(didUrl, allowedPurposes)
+  const { verificationMethod } = await agentContext.dependencyManager
+    .resolve(DidsApi)
+    .dereferenceVerificationMethod(didUrl, { allowedPurposes })
 
   return getPublicJwkFromVerificationMethod(verificationMethod)
 }
 
-// shortcut: the backend travels as an extra property on the signer, which @openid4vc/oauth2 passes to the sign callback
-// by reference. Move it to the signer `context` once identity-common releases it.
-export type CredoJwtSigner = JwtSigner & { kmsBackend?: string }
+// shortcut: the backend, and the key of a `custom` signer, travel as extra properties on the signer, which @owf/jose
+// passes to the sign callback by reference. Move them to the signer `context` once identity-common releases it.
+export type CredoJwtSigner = JwsSigner & { kmsBackend?: string; kmsKey?: Kms.PublicJwk }
 
-export function withKmsBackend<Signer extends JwtSigner>(signer: Signer, kmsBackend: string | undefined): Signer {
+export function withKmsBackend<Signer extends JwsSigner>(signer: Signer, kmsBackend: string | undefined): Signer {
   return Object.assign(signer, { kmsBackend })
 }
 
@@ -157,7 +157,7 @@ export function getJwkSigner(publicJwk: Kms.PublicJwk, alg: string) {
       alg,
       publicJwk: publicJwk.toJson({ includeKid: false }) as Jwk,
       kid: publicJwk.hasKeyId ? publicJwk.keyId : undefined,
-    } satisfies JwtSignerJwk,
+    } satisfies JwsSignerJwk,
     publicJwk.kmsBackend
   )
 }
@@ -165,18 +165,22 @@ export function getJwkSigner(publicJwk: Kms.PublicJwk, alg: string) {
 /**
  * The public key of a `jwk` signer from {@link getJwkSigner}, with the KMS key id and backend it signs with.
  */
-export function getJwkSignerKey(signer: JwtSignerJwk): Kms.PublicJwk {
+export function getJwkSignerKey(signer: JwsSignerJwk): Kms.PublicJwk {
   const publicJwk = Kms.PublicJwk.fromUnknown(signer.kid ? { ...signer.publicJwk, kid: signer.kid } : signer.publicJwk)
   publicJwk.kmsBackend = (signer as CredoJwtSigner).kmsBackend
   return publicJwk
 }
 
 /**
- * The access token header gets the `kid` of the signer `publicJwk`, which is the `kid` the JWKS publishes.
+ * A `custom` signer, so the access token header gets the `kid` the JWKS publishes. The KMS signs with `publicJwk`.
  */
-export function getAccessTokenSigner(publicJwk: Kms.PublicJwk) {
-  const signer = getJwkSigner(publicJwk, publicJwk.supportedSignatureAlgorithms[0])
-  return { ...signer, publicJwk: getPublishedJwk(publicJwk) as Jwk }
+export function getAccessTokenSigner(publicJwk: Kms.PublicJwk): JwsSignerCustom & { kmsKey: Kms.PublicJwk } {
+  return {
+    method: 'custom',
+    alg: publicJwk.supportedSignatureAlgorithms[0],
+    kid: getThumbprintKid(publicJwk),
+    kmsKey: publicJwk,
+  }
 }
 
 export function encodeJwtIssuer(jwtIssuer: OpenId4VcJwtIssuer): OpenId4VcJwtIssuerEncoded {

@@ -26,11 +26,6 @@ import {
   type AccessTokenProfileJwtPayload,
   type AuthorizationServerMetadata,
   authorizationCodeGrantIdentifier,
-  calculateJwkThumbprint,
-  HashAlgorithm,
-  type Jwk,
-  type JwtSignerJwk,
-  type JwtSignerWithJwk,
   Oauth2AuthorizationServer,
   Oauth2Client,
   Oauth2ErrorCodes,
@@ -56,6 +51,7 @@ import {
   Openid4vciVersion,
   type ParseCredentialRequestReturn,
 } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, type Jwk, type JwsSignerJwk, type JwsSignerWithJwk } from '@owf/jose'
 import { OpenId4VcVerifierApi } from '../openid4vc-verifier'
 import type {
   OpenId4VciCredentialConfigurationSupportedWithFormats,
@@ -85,7 +81,7 @@ import {
   decodeJwtIssuer,
   encodeJwtIssuer,
   getJwkSignerKey,
-  getPublicJwkFromDid,
+  getPublicJwkFromDidUrl,
   getPublishedJwk,
   getThumbprintKid,
   supportedResponseEncryptionContentAlgorithms,
@@ -1290,7 +1286,7 @@ export class OpenId4VcIssuerService {
 
     if (proofType === 'jwt') {
       let firstNonce: string | undefined
-      const proofSigners: Array<(JwtSignerWithJwk & { method: 'did' }) | JwtSignerJwk> = []
+      const proofSigners: Array<(JwsSignerWithJwk & { method: 'did' }) | JwsSignerJwk> = []
 
       for (const jwt of proofValue) {
         const { signer, payload, header, keyAttestation } = await vcIssuer.verifyCredentialRequestJwtProof({
@@ -1439,7 +1435,7 @@ export class OpenId4VcIssuerService {
       }
 
       if (proofSigners[0].method === 'did') {
-        const signers = proofSigners as Array<JwtSignerWithJwk & { method: 'did' }>
+        const signers = proofSigners as Array<JwsSignerWithJwk & { method: 'did' }>
         return {
           proofType: 'jwt',
           bindingMethod: 'did',
@@ -1454,7 +1450,7 @@ export class OpenId4VcIssuerService {
       return {
         proofType: 'jwt',
         bindingMethod: 'jwk',
-        keys: (proofSigners as JwtSignerJwk[]).map((signer) => {
+        keys: (proofSigners as JwsSignerJwk[]).map((signer) => {
           return {
             method: 'jwk',
             jwk: Kms.PublicJwk.fromUnknown(signer.publicJwk),
@@ -2018,7 +2014,7 @@ export class OpenId4VcIssuerService {
 
     const dpopJkt = options.dpop
       ? await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(agentContext).hash,
           jwk: options.dpop.jwk,
         })
@@ -2782,7 +2778,7 @@ export class OpenId4VcIssuerService {
     options: OpenId4VciSignW3cCredentials['credentials'][number]
   ) {
     if (format === ClaimFormat.JwtVc) {
-      const publicJwk = await getPublicJwkFromDid(agentContext, options.verificationMethod)
+      const publicJwk = await getPublicJwkFromDidUrl(agentContext, options.verificationMethod)
       return await this.w3cCredentialService.signCredential(agentContext, {
         format: ClaimFormat.JwtVc,
         credential: options.credential,

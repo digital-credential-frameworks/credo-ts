@@ -1,8 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import type { AgentContext, KeyDidCreateOptions } from '@credo-ts/core'
-import { Agent, DidKey, JwtPayload, Kms, utils, X509ModuleConfig } from '@credo-ts/core'
-import type { Jwk, JwtSigner } from '@openid4vc/oauth2'
-import { decodeJwt } from '@openid4vc/oauth2'
+import { Agent, DidKey, JwtPayload, Kms, TypedArrayEncoder, utils, X509ModuleConfig } from '@credo-ts/core'
+import { decodeJwt, type Jwk, type JwsSigner, signJwt } from '@owf/jose'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { agentDependencies } from '../../../../node/src'
 import { OpenId4VcModule } from '../../OpenId4VcModule'
@@ -38,14 +37,27 @@ const issuanceSession = new OpenId4VcIssuanceSessionRecord({
 })
 
 // Signs a jwt with the given typ and returns everything the verify callback needs
-const createJwt = async (agentContext: AgentContext, options: { typ: string; signer: JwtSigner }) => {
-  const { jwt } = await getOid4vcJwtSignCallback(agentContext)(options.signer, {
-    header: { alg: options.signer.alg, typ: options.typ },
+const createJwt = async (agentContext: AgentContext, options: { typ: string; signer: JwsSigner }) => {
+  const { jwt } = await signJwt({
+    header: { typ: options.typ },
     payload: new JwtPayload({ iss: 'https://wallet-provider.com' }).toJson(),
+    signer: options.signer,
+    signJwsCallback: getOid4vcJwtSignCallback(agentContext),
   })
 
-  const { header, payload } = decodeJwt({ jwt })
-  return { signer: options.signer, compact: jwt, header, payload }
+  const { header, payload, payloadBytes, signature, signingInput } = decodeJwt({ jwt })
+  return {
+    signer: options.signer,
+    context: {
+      signingInput,
+      signingInputBytes: TypedArrayEncoder.fromUtf8String(signingInput),
+      protectedHeader: header,
+      payload: payloadBytes,
+      jwtPayload: payload,
+      signature,
+      compact: jwt,
+    },
+  }
 }
 
 beforeAll(async () => {
@@ -59,10 +71,10 @@ afterAll(async () => {
 describe('getOid4vcJwtVerifyCallback', () => {
   let didUrl: string
   let did: string
-  let didSigner: JwtSigner
-  let jwkSigner: JwtSigner
+  let didSigner: JwsSigner
+  let jwkSigner: JwsSigner
 
-  let x5cSigner: JwtSigner
+  let x5cSigner: JwsSigner
   let certificatePem: string
 
   const otherDid = 'did:key:zUC74VEqqhEHQcgv4zagSPkqFJxuNWuoBPKjJuHETEUeHLoSqWt92viSsmaWjy82y'
@@ -70,7 +82,7 @@ describe('getOid4vcJwtVerifyCallback', () => {
   const verify = (options: Awaited<ReturnType<typeof createJwt>>, callbackOptions?: { issuanceSession?: boolean }) =>
     getOid4vcJwtVerifyCallback(agent.context, {
       issuanceSession: callbackOptions?.issuanceSession === false ? undefined : issuanceSession,
-    })(options.signer, { compact: options.compact, header: options.header, payload: options.payload })
+    })(options.signer, options.context)
 
   beforeAll(async () => {
     const { keyId } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
@@ -297,7 +309,7 @@ describe('getOid4vcJwtVerifyCallback', () => {
       const result = await getOid4vcJwtVerifyCallback(agent.context, {
         issuanceSession,
         trustedCertificates: [certificatePem],
-      })(jwt.signer, { compact: jwt.compact, header: jwt.header, payload: jwt.payload })
+      })(jwt.signer, jwt.context)
 
       expect(result).toEqual(expect.objectContaining({ verified: true }))
       expect(getTrustedIssuersForVerification).not.toHaveBeenCalled()

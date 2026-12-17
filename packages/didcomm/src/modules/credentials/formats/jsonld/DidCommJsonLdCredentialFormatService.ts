@@ -306,10 +306,9 @@ export class DidCommJsonLdCredentialFormatService
     // actually gets the key type(s)
     const keyType = w3cJsonLdCredentialService.getVerificationMethodTypesByProofType(proofType)
 
-    const verificationMethod = issuerDidDocument.findVerificationMethodsByTypeAndPurpose(keyType, [
-      'assertionMethod',
-      'verificationMethod',
-    ])[0]
+    const verificationMethod = issuerDidDocument
+      .findVerificationMethodsByPurpose(['assertionMethod', 'verificationMethod'])
+      .find((method) => keyType.includes(method.type))
 
     if (!verificationMethod) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(

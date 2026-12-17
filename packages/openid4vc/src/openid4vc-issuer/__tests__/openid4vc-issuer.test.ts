@@ -41,7 +41,7 @@ import {
   W3cV2SdJwtVerifiableCredential,
   w3cDate,
 } from '@credo-ts/core'
-import type { Jwk } from '@openid4vc/oauth2'
+import type { Jwk } from '@owf/jose'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
 import { agentDependencies } from '../../../../node/src'
@@ -240,7 +240,7 @@ describe('OpenId4VcIssuer', () => {
     holderDid = holderDidCreateResult.didState.did as string
     const holderDidKey = DidKey.fromDid(holderDid)
     holderKid = `${holderDid}#${holderDidKey.publicJwk.fingerprint}`
-    const _holderVerificationMethod = holderDidCreateResult.didState.didDocument?.dereferenceKey(holderKid, [
+    const _holderVerificationMethod = holderDidCreateResult.didState.didDocument?.getVerificationMethod(holderKid, [
       'authentication',
     ])
     if (!_holderVerificationMethod) throw new Error('No verification method found')
@@ -261,7 +261,7 @@ describe('OpenId4VcIssuer', () => {
 
     const issuerDidKey = DidKey.fromDid(issuerDid)
     const issuerKid = `${issuerDid}#${issuerDidKey.publicJwk.fingerprint}`
-    const _issuerVerificationMethod = issuerDidCreateResult.didState.didDocument?.dereferenceKey(issuerKid, [
+    const _issuerVerificationMethod = issuerDidCreateResult.didState.didDocument?.getVerificationMethod(issuerKid, [
       'authentication',
     ])
     if (!_issuerVerificationMethod) throw new Error('No verification method found')

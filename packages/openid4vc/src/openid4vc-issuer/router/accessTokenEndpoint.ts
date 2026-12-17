@@ -2,12 +2,12 @@ import { type AgentContext, CredoError, joinUriParts, type Query, utils } from '
 import type { HttpMethod, VerifyAccessTokenRequestReturn } from '@openid4vc/oauth2'
 import {
   authorizationCodeGrantIdentifier,
-  decodeJwt,
   Oauth2ErrorCodes,
   Oauth2ServerErrorResponseError,
   preAuthorizedCodeGrantIdentifier,
   refreshTokenGrantIdentifier,
 } from '@openid4vc/oauth2'
+import { decodeJwt } from '@owf/jose'
 import type { NextFunction, Response, Router } from 'express'
 import {
   getRequestContext,

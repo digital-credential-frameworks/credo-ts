@@ -11,14 +11,9 @@ import {
   utils,
   type X509Certificate,
 } from '@credo-ts/core'
-import {
-  type AuthorizationServerMetadata,
-  calculateJwkThumbprint,
-  decodeJwt,
-  HashAlgorithm,
-  type Jwk,
-} from '@openid4vc/oauth2'
+import type { AuthorizationServerMetadata } from '@openid4vc/oauth2'
 import { AuthorizationFlow, Openid4vciWalletProvider } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, decodeJwt, type Jwk, signJwt } from '@owf/jose'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
 import { setupNockToExpress } from '../../../tests/nockToExpress'
@@ -287,7 +282,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       signer: {
         method: 'x5c',
         alg: Kms.KnownJwaSignatureAlgorithms.ES256,
-        x5c: [walletProviderCertificate.toString('base64url')],
+        x5c: [walletProviderCertificate.toString('base64')],
         kid: walletProviderCertificate.publicJwk.keyId,
       },
       walletName: 'Credo Wallet',
@@ -312,7 +307,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
         signer: {
           method: 'x5c',
           alg: Kms.KnownJwaSignatureAlgorithms.ES256,
-          x5c: [walletProviderCertificate.toString('base64url')],
+          x5c: [walletProviderCertificate.toString('base64')],
           kid: walletProviderCertificate.publicJwk.keyId,
         },
         use: 'proof_type.jwt',
@@ -493,7 +488,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
     const walletProviderSigner = {
       method: 'x5c' as const,
       alg: Kms.KnownJwaSignatureAlgorithms.ES256,
-      x5c: [walletProviderCertificate.toString('base64url')],
+      x5c: [walletProviderCertificate.toString('base64')],
       kid: walletProviderCertificate.publicJwk.keyId,
     }
     const walletAttestationJwtWithoutKid = await walletProvider.createWalletAttestationJwt({
@@ -902,15 +897,17 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
 
     const { header, payload } = decodeJwt({ jwt: walletAttestationJwt })
     const otherKey = await holder.agent.kms.createKey({ type: { kty: 'EC', crv: 'P-256' } })
-    const { jwt: otherWalletAttestationJwt } = await getOid4vcCallbacks(holder.agent.context).signJwt(
-      {
+    const { jwt: otherWalletAttestationJwt } = await signJwt({
+      signer: {
         method: 'x5c',
         alg: 'ES256',
         x5c: [walletProviderCertificate.toString('base64')],
         kid: walletProviderCertificate.publicJwk.keyId,
       },
-      { header, payload: { ...payload, cnf: { jwk: otherKey.publicJwk } } }
-    )
+      signJwsCallback: getOid4vcCallbacks(holder.agent.context).signJws,
+      header,
+      payload: { ...payload, cnf: { jwk: otherKey.publicJwk } },
+    })
 
     await expect(
       holder.agent.openid4vc.holder.retrieveAuthorizationCodeUsingPresentation({
@@ -1139,24 +1136,23 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       return async (popNbfAheadInSeconds: number) => {
         const { challenge } = await issuerService.createClientAttestationChallenge(agent.context, chainedIssuerRecord)
         const walletNowInSeconds = Math.floor(Date.now() / 1000) + popNbfAheadInSeconds
-        const { jwt: clientAttestationPopJwt } = await holderCallbacks.signJwt(
-          {
+        const { jwt: clientAttestationPopJwt } = await signJwt({
+          signer: {
             method: 'jwk',
             alg: Kms.KnownJwaSignatureAlgorithms.ES256,
             publicJwk: walletInstanceKey.toJson() as Jwk,
             kid: walletInstanceKey.keyId,
           },
-          {
-            header: { typ: 'oauth-client-attestation-pop+jwt', alg: Kms.KnownJwaSignatureAlgorithms.ES256 },
-            payload: {
-              aud: authorizationServer,
-              iat: walletNowInSeconds,
-              nbf: walletNowInSeconds,
-              jti: utils.uuid(),
-              challenge,
-            },
-          }
-        )
+          signJwsCallback: holderCallbacks.signJws,
+          header: { typ: 'oauth-client-attestation-pop+jwt' },
+          payload: {
+            aud: authorizationServer,
+            iat: walletNowInSeconds,
+            nbf: walletNowInSeconds,
+            jti: utils.uuid(),
+            challenge,
+          },
+        })
 
         const response = await fetch(`${authorizationServer}/par`, {
           method: 'POST',
@@ -1190,7 +1186,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       const pushAuthorizationRequest = await setupPushAuthorizationRequest(issuer.agent, issuerBaseUrl)
       await expect(pushAuthorizationRequest(31)).resolves.toMatchObject({
         status: 401,
-        body: { error: 'invalid_client', error_description: expect.stringContaining("'nbf' is in the future") },
+        body: { error: 'invalid_client', error_description: expect.stringContaining("The 'nbf' claim") },
       })
       await expect(pushAuthorizationRequest(29)).resolves.toMatchObject({
         status: 201,
@@ -1201,7 +1197,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       const pushSkewAuthorizationRequest = await setupPushAuthorizationRequest(skewIssuer.agent, skewIssuerBaseUrl)
       await expect(pushSkewAuthorizationRequest(29)).resolves.toMatchObject({
         status: 401,
-        body: { error: 'invalid_client', error_description: expect.stringContaining("'nbf' is in the future") },
+        body: { error: 'invalid_client', error_description: expect.stringContaining("The 'nbf' claim") },
       })
     } finally {
       vi.useRealTimers()
@@ -1470,7 +1466,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       required: true,
       confirmationJwkThumbprint: await calculateJwkThumbprint({
         jwk: walletInstanceKey.toJson() as Jwk,
-        hashAlgorithm: HashAlgorithm.Sha256,
+        hashAlgorithm: 'sha-256',
         hashCallback: getOid4vcCallbacks(holder.agent.context).hash,
       }),
       clientAttestationJwt: walletAttestationJwt,
@@ -1512,15 +1508,17 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       { clientId: 'wallet', jwk: otherKey.publicJwk, error: 'does not match the expected jwk thumbprint' },
       { clientId: 'other-wallet', jwk: walletInstanceKey.toJson(), error: 'does not match the expected client id' },
     ]) {
-      const { jwt } = await getOid4vcCallbacks(holder.agent.context).signJwt(
-        {
+      const { jwt } = await signJwt({
+        signer: {
           method: 'x5c',
           alg: 'ES256',
           x5c: [walletProviderCertificate.toString('base64')],
           kid: walletProviderCertificate.publicJwk.keyId,
         },
-        { header, payload: { ...payload, sub: variant.clientId, cnf: { jwk: variant.jwk } } }
-      )
+        signJwsCallback: getOid4vcCallbacks(holder.agent.context).signJws,
+        header,
+        payload: { ...payload, sub: variant.clientId, cnf: { jwk: variant.jwk } },
+      })
       await expect(
         holder.agent.openid4vc.holder.refreshToken({
           ...refreshOptions,
@@ -1565,7 +1563,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
           keys: attestedKeys,
         }),
       })
-    ).rejects.toThrow("jwt 'iss' does not match expected value")
+    ).rejects.toThrow("The 'iss' claim 'other-wallet' does not match the expected value 'wallet'")
   })
 
   it('throws error if the client attestation pop challenge is invalid', async () => {

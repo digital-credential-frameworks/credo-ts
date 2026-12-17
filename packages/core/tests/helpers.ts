@@ -8,10 +8,8 @@ import { AskarModule } from '../../askar/src/AskarModule'
 import type { AskarModuleConfigStoreOptions } from '../../askar/src/AskarModuleConfig'
 import { transformPrivateKeyToPrivateJwk } from '../../askar/src/utils'
 import type {
-  DidCommBasicMessage,
+  DidCommBasicMessageRecord,
   DidCommBasicMessageStateChangedEvent,
-  DidCommBasicMessageV2,
-  DidCommBasicMessageV2StateChangedEvent,
   DidCommConnectionDidRotatedEvent,
   DidCommConnectionRecordProps,
   DidCommConnectionStateChangedEvent,
@@ -52,7 +50,16 @@ import { anoncredsBundle } from '../../drizzle-storage/src/anoncreds/bundle'
 import type { AnyDrizzleDatabase } from '../../drizzle-storage/src/DrizzleStorageModuleConfig'
 import { didcommBundle } from '../../drizzle-storage/src/didcomm/bundle'
 import { agentDependencies, NodeInMemoryKeyManagementStorage, NodeKeyManagementService } from '../../node/src'
-import type { Agent, AgentDependencies, BaseEvent, InitConfig, InjectionToken, KeyDidCreateOptions } from '../src'
+import type {
+  Agent,
+  AgentDependencies,
+  BaseEvent,
+  DidDereferenceVerificationMethodOptions,
+  DidDocument,
+  InitConfig,
+  InjectionToken,
+  KeyDidCreateOptions,
+} from '../src'
 import { AgentConfig, AgentContext, DependencyManager, DidsApi, Kms, TypedArrayEncoder, X509Api } from '../src'
 import type { AgentModulesInput, EmptyModuleMap } from '../src/agent/AgentModules'
 import { DidKey } from '../src/modules/dids/methods/key'
@@ -566,11 +573,8 @@ export function waitForConnectionRecordSubject(
   )
 }
 
-const isBasicMessageStateChangedEvent = (
-  e: BaseEvent
-): e is DidCommBasicMessageStateChangedEvent | DidCommBasicMessageV2StateChangedEvent =>
-  e.type === DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged ||
-  e.type === DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged
+const isBasicMessageStateChangedEvent = (e: BaseEvent): e is DidCommBasicMessageStateChangedEvent =>
+  e.type === DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged
 
 export function waitForBasicMessageSubject(
   subject: ReplaySubject<BaseEvent> | Observable<BaseEvent>,
@@ -585,14 +589,14 @@ export function waitForBasicMessageSubject(
     connectionId?: string
     timeoutMs?: number
   }
-): Promise<DidCommBasicMessage | DidCommBasicMessageV2> {
+): Promise<DidCommBasicMessageRecord> {
   const observable = subject instanceof ReplaySubject ? subject.asObservable() : subject
 
   return firstValueWithStackTrace(
     observable.pipe(
       filter(isBasicMessageStateChangedEvent),
-      filter((e) => threadId === undefined || e.payload.message.threadId === threadId),
-      filter((e) => content === undefined || e.payload.message.content === content),
+      filter((e) => threadId === undefined || e.payload.basicMessageRecord.threadId === threadId),
+      filter((e) => content === undefined || e.payload.basicMessageRecord.content === content),
       filter((e) => connectionId === undefined || e.payload.basicMessageRecord.connectionId === connectionId),
       timeout(timeoutMs),
       catchError(() => {
@@ -602,7 +606,7 @@ export function waitForBasicMessageSubject(
   connectionId: ${connectionId}
 }`)
       }),
-      map((e) => e.payload.message)
+      map((e) => e.payload.basicMessageRecord)
     )
   )
 }
@@ -837,6 +841,17 @@ export function mockProperty<T extends {}, K extends keyof T>(object: T, propert
   Object.defineProperty(object, property, { get: () => value })
 }
 
+/**
+ * Mocks `dereferenceVerificationMethod` with a mocked `resolveDidDocument`, so tests can still check how the document
+ * was resolved and looked up.
+ */
+export function mockDereferenceVerificationMethod(resolveDidDocument: (didUrl: string) => Promise<unknown>) {
+  return vi.fn(async (didUrl: string, { allowedPurposes }: DidDereferenceVerificationMethodOptions = {}) => {
+    const didDocument = (await resolveDidDocument(didUrl)) as DidDocument
+    return { verificationMethod: didDocument.getVerificationMethod(didUrl, allowedPurposes), didDocument }
+  })
+}
+
 export async function retryUntilResult<T, M extends () => Promise<T | null>>(
   method: M,
   {
@@ -891,7 +906,7 @@ export async function createDidKidVerificationMethod(agentContext: AgentContext,
   const didKey = DidKey.fromDid(did)
   const kid = `${did}#${didKey.publicJwk.fingerprint}`
 
-  const verificationMethod = didCreateResult.didState.didDocument?.dereferenceKey(kid, ['authentication'])
+  const verificationMethod = didCreateResult.didState.didDocument?.getVerificationMethod(kid, ['authentication'])
   if (!verificationMethod) throw new Error('No verification method found')
 
   return { did, kid, verificationMethod, publicJwk: PublicJwk.fromPublicJwk(publicJwk) }

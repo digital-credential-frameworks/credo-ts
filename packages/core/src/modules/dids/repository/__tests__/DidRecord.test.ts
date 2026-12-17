@@ -1,6 +1,14 @@
-import type { Ed25519PublicJwk } from '../../../kms'
+import type { Ed25519PublicJwk, X25519PublicJwk } from '../../../kms'
 import { PublicJwk } from '../../../kms'
-import { DidCommV1Service, DidDocumentBuilder, getEd25519VerificationKey2018 } from '../../domain'
+import {
+  DidCommV1Service,
+  DidDocumentBuilder,
+  getEd25519VerificationKey2018,
+  getX25519KeyAgreementKey2019,
+  NewDidCommV2Service,
+  NewDidCommV2ServiceEndpoint,
+  VerificationMethod,
+} from '../../domain'
 import { DidDocumentRole } from '../../domain/DidDocumentRole'
 import { DidRecord } from '../DidRecord'
 import { DidRecordMetadataKeys } from '../didRecordMetadataTypes'
@@ -34,6 +42,37 @@ describe('DidRecord', () => {
         role: DidDocumentRole.Received,
         didDocument,
       })
+
+      expect(didRecord.getTags().recipientKeyFingerprints).toEqual([publicJwk.fingerprint])
+    })
+
+    it('leaves a keyAgreement key it cannot read, or one of another DID, out of the recipient keys of a DIDComm v2 document', () => {
+      const did = 'did:example:bob'
+      const publicJwk = PublicJwk.fromFingerprint(
+        'z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc'
+      ) as PublicJwk<X25519PublicJwk>
+      const didDocument = new DidDocumentBuilder(did)
+        // A verification method type Credo does not read
+        .addKeyAgreement(
+          new VerificationMethod({
+            id: `${did}#key-2020`,
+            type: 'X25519KeyAgreementKey2020',
+            controller: did,
+            publicKeyMultibase: 'z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc',
+          })
+        )
+        .addKeyAgreement(getX25519KeyAgreementKey2019({ id: `${did}#key-2019`, publicJwk, controller: did }))
+        // A reference to a method of another DID, which only DidsApi can dereference
+        .addKeyAgreement('did:example:agency#key-agreement-1')
+        .addService(
+          new NewDidCommV2Service({
+            id: '#didcomm',
+            serviceEndpoint: new NewDidCommV2ServiceEndpoint({ uri: 'https://example.com', accept: ['didcomm/v2'] }),
+          })
+        )
+        .build()
+
+      const didRecord = new DidRecord({ did, role: DidDocumentRole.Received, didDocument })
 
       expect(didRecord.getTags().recipientKeyFingerprints).toEqual([publicJwk.fingerprint])
     })

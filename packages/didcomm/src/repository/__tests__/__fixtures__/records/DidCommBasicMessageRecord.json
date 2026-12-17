@@ -6,12 +6,14 @@
   "content": "Hello, world!",
   "createdAt": "2026-01-01T00:00:00.000Z",
   "id": "basic-message-record-id",
+  "lang": "en",
   "metadata": {
     "meta": {
       "key": "value"
     }
   },
   "parentThreadId": "parent-thread-id",
+  "protocolVersion": "v2",
   "role": "receiver",
   "sentTime": "2026-01-01T00:00:00.000Z",
   "threadId": "thread-id",

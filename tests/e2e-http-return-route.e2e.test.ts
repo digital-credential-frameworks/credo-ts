@@ -104,7 +104,7 @@ describe('E2E HTTP return route', () => {
           awaitCompletionTimeoutMs: 5000,
         })
       ),
-      senderAgent.didcomm.basicMessages.sendMessage(senderConnection.id, 'hello'),
+      senderAgent.didcomm.basicMessages.sendMessage({ connectionId: senderConnection.id, content: 'hello' }),
     ])
 
     expect(mediatorErrorSpy).not.toHaveBeenCalled()
