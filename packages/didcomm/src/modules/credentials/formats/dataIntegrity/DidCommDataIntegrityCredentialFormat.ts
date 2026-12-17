@@ -43,7 +43,7 @@ export interface DidCommDataIntegrityAcceptRequestFormat {
 
   /**
    * The Data Integrity cryptosuite to secure a data model 2.0 credential with, for example
-   * `eddsa-jcs-2022`.
+   * `eddsa-jcs-2022` or `eddsa-rdfc-2022`.
    *
    * RFC 0809 leaves the choice of cryptosuite to the issuer, so this is not negotiated with the
    * holder. When omitted, the first registered cryptosuite that supports the key type of the issuer

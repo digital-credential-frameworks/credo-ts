@@ -3,6 +3,7 @@ import { injectable } from '../../plugins'
 import { Ed25519PublicJwk, P256PublicJwk, P384PublicJwk } from '../kms/jwk'
 import { EcdsaJcs2019Cryptosuite } from './cryptosuites/ecdsa-jcs-2019/EcdsaJcs2019Cryptosuite'
 import { EddsaJcs2022Cryptosuite } from './cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite'
+import { EddsaRdfc2022Cryptosuite } from './cryptosuites/eddsa-rdfc-2022/EddsaRdfc2022Cryptosuite'
 import { W3cDataIntegrityCryptosuiteToken } from './cryptosuites/types'
 import { W3cDataIntegrityApi } from './W3cDataIntegrityApi'
 import { W3cDataIntegrityCryptosuiteRegistry } from './W3cDataIntegrityCryptosuiteRegistry'
@@ -26,6 +27,13 @@ export class W3cDataIntegrityModule implements Module {
       cryptosuiteClass: EcdsaJcs2019Cryptosuite,
       cryptosuite: 'ecdsa-jcs-2019',
       supportedPublicJwkTypes: [P256PublicJwk, P384PublicJwk],
+    })
+
+    // Registered after the JCS cryptosuites, so it is not picked by default for an Ed25519 key.
+    dependencyManager.registerInstance(W3cDataIntegrityCryptosuiteToken, {
+      cryptosuiteClass: EddsaRdfc2022Cryptosuite,
+      cryptosuite: 'eddsa-rdfc-2022',
+      supportedPublicJwkTypes: [Ed25519PublicJwk],
     })
   }
 }

@@ -236,7 +236,7 @@ export interface W3cV2SdJwtVcPresentOptions {
  */
 export interface W3cV2DiSignCredentialOptions extends W3cV2SignCredentialOptionsBase<ClaimFormat.DiVc> {
   /**
-   * The cryptosuite to use for signing (e.g., 'eddsa-jcs-2022')
+   * The cryptosuite to use for signing (e.g., 'eddsa-jcs-2022' or 'eddsa-rdfc-2022')
    */
   cryptosuite: string
 }
@@ -259,8 +259,8 @@ export interface W3cV2DiSignPresentationOptions extends W3cV2SignPresentationOpt
   verificationMethod: string
 
   /**
-   * The cryptosuite to use for signing (e.g., 'eddsa-jcs-2022'). When omitted, the first registered cryptosuite
-   * that supports the key of the verification method is used.
+   * The cryptosuite to use for signing (e.g., 'eddsa-jcs-2022' or 'eddsa-rdfc-2022'). When omitted, the
+   * first registered cryptosuite that supports the key of the verification method is used.
    */
   cryptosuite?: string
 }
