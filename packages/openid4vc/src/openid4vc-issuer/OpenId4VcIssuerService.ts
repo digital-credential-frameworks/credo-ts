@@ -2,6 +2,7 @@ import {
   AgentContext,
   ClaimFormat,
   CredoError,
+  DidJwk,
   type DistributiveOmit,
   EventEmitter,
   injectable,
@@ -2407,8 +2408,13 @@ export class OpenId4VcIssuerService {
     const verifiedRequestHandler = this.openId4VcIssuerConfig.verifiedRequestHandler
     if (!verifiedRequestHandler) return
 
-    // A handler that returns no result fails the request, it doesn't accept it
     const result = await verifiedRequestHandler({ ...request, agentContext })
+    if (!result) {
+      throw new Oauth2ServerErrorResponseError(
+        { error: Oauth2ErrorCodes.ServerError },
+        { internalMessage: 'verifiedRequestHandler returned no result' }
+      )
+    }
     if (result.success) return
 
     if (!result.endSession) throw new OpenId4VcIssuanceSessionStateError(result.errorResponse)
@@ -2675,7 +2681,14 @@ export class OpenId4VcIssuerService {
       )
     }
 
-    const unboundIndex = holderBinding ? findCredentialNotBoundToHolderBindingKey(signOptions, holderBinding) : -1
+    // Without binding methods in the metadata, key binding isn't required
+    const unboundIndex = holderBinding
+      ? findCredentialNotBoundToHolderBindingKey(
+          signOptions,
+          holderBinding,
+          credentialConfiguration.cryptographic_binding_methods_supported !== undefined
+        )
+      : -1
     if (unboundIndex !== -1) {
       throw new CredoError(
         `Credential request to credential mapper returned credential ${unboundIndex}, which is not bound to 'holderBinding.keys[${unboundIndex}]'. Make sure to bind each credential to the holder binding key at the same index`
@@ -2803,25 +2816,34 @@ export class OpenId4VcIssuerService {
 }
 
 /**
- * Index of the first credential to sign that is not bound to the holder binding key at the same index, or -1.
+ * Index of the first credential to sign that is not bound to the holder binding key at the same index, or -1. When
+ * binding isn't required, a credential without a holder or subject DID is accepted too.
  */
 function findCredentialNotBoundToHolderBindingKey(
   signOptions: OpenId4VciSignCredentials,
-  holderBinding: VerifiedOpenId4VcCredentialHolderBinding
+  holderBinding: VerifiedOpenId4VcCredentialHolderBinding,
+  bindingRequired: boolean
 ) {
   type HolderBindingKey = VerifiedOpenId4VcCredentialHolderBinding['keys'][number]
   const { keys } = holderBinding
 
-  const isBoundToKey = (holder: SdJwtVcHolderBinding | undefined, key: HolderBindingKey) =>
-    holder !== undefined &&
-    (holder.method === 'did' ? key.method === 'did' && key.didUrl === holder.didUrl : key.jwk.equals(holder.jwk))
+  const isBoundToKey = (holder: SdJwtVcHolderBinding | undefined, key: HolderBindingKey) => {
+    if (!holder) return !bindingRequired
+    // A did proof key also has a jwk, the key its DID resolved to
+    return holder.method === 'did' ? key.method === 'did' && key.didUrl === holder.didUrl : key.jwk.equals(holder.jwk)
+  }
 
-  // A W3C credential can be bound without a key, to the DID of a credential subject
-  const isSubjectOfKey = (credential: { credentialSubjectIds: string[] }, key: HolderBindingKey) =>
-    key.method === 'did' &&
-    credential.credentialSubjectIds.some(
-      (subjectId) => subjectId.startsWith('did:') && parseDid(subjectId).did === parseDid(key.didUrl).did
+  // A W3C credential can be bound without a key, to the DID of a credential subject. A jwk proof key as a did:jwk.
+  const isSubjectOfKey = (credential: { credentialSubjectIds: string[] }, key: HolderBindingKey) => {
+    const subjectDids = credential.credentialSubjectIds.filter((subjectId) => subjectId.startsWith('did:'))
+    if (subjectDids.length === 0) return !bindingRequired
+
+    return subjectDids.some((subjectDid) =>
+      key.method === 'did'
+        ? parseDid(subjectDid).did === parseDid(key.didUrl).did
+        : subjectDid.startsWith('did:jwk:') && DidJwk.fromDid(subjectDid).publicJwk.equals(key.jwk)
     )
+  }
 
   if (signOptions.format === ClaimFormat.SdJwtDc) {
     return signOptions.credentials.findIndex((credential, index) => !isBoundToKey(credential.holder, keys[index]))

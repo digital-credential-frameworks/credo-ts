@@ -1946,5 +1946,18 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       state: OpenId4VcIssuanceSessionState.Error,
       errorMessage: 'The wallet attestation is revoked.',
     })
+
+    // A handler without a result, for example in plain JavaScript, fails the request
+    const issuanceWithoutResult = await startIssuance()
+    const loggerInfo = vi.spyOn(issuer.agent.config.logger, 'info')
+    handler.mockReturnValueOnce(undefined as unknown as OpenId4VciVerifiedRequestHandlerResult)
+    await expect(issuanceWithoutResult.requestToken()).rejects.toThrow('server_error')
+    expect(loggerInfo).toHaveBeenCalledWith(
+      expect.stringContaining('verifiedRequestHandler returned no result'),
+      expect.anything()
+    )
+    expect(await issuanceWithoutResult.getStoredSession()).toMatchObject({
+      state: OpenId4VcIssuanceSessionState.OfferUriRetrieved,
+    })
   })
 })
