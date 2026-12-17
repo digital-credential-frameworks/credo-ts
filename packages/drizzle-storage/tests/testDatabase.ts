@@ -42,7 +42,11 @@ export async function createDrizzlePostgresTestDatabase(): Promise<DrizzlePostgr
 }
 
 export type DrizzleRecordTest = Awaited<ReturnType<typeof setupDrizzleRecordTest>>
-export async function setupDrizzleRecordTest(databaseType: 'postgres' | 'sqlite', drizzleRecord: DrizzleRecord) {
+export async function setupDrizzleRecordTest(
+  databaseType: 'postgres' | 'sqlite',
+  drizzleRecord: DrizzleRecord,
+  dependencies: DrizzleRecord[] = []
+) {
   const postgresDrizzle = databaseType === 'postgres' ? await createDrizzlePostgresTestDatabase() : undefined
   const drizzle = postgresDrizzle ? postgresDrizzle.drizzle : await inMemoryDrizzleSqliteDatabase()
 
@@ -51,7 +55,7 @@ export async function setupDrizzleRecordTest(databaseType: 'postgres' | 'sqlite'
     bundles: [
       {
         name: 'drizzleRecordTest',
-        records: [drizzleRecord],
+        records: [...dependencies, drizzleRecord],
         migrations: {
           sqlite: { migrationsPath: '', schemaPath: '' },
           postgres: { migrationsPath: '', schemaPath: '' },
