@@ -25,6 +25,7 @@ import {
 } from '@credo-ts/core'
 import { DidCommMessageSender } from '../../../DidCommMessageSender'
 import { DidCommModuleConfig } from '../../../DidCommModuleConfig'
+import { DidCommInvalidMessageError } from '../../../errors/DidCommInvalidMessageError'
 import type { DidCommInboundMessageContext } from '../../../models'
 import type { DidCommEncryptedMessage } from '../../../types'
 import type { DidCommConnectionRecord } from '../../connections/repository'
@@ -440,7 +441,9 @@ export class DidCommMediatorService {
     }
 
     if (!connection) {
-      throw new CredoError(`No connection associated with incoming message ${messageContext.message.type}`)
+      throw new DidCommInvalidMessageError(
+        `No connection associated with incoming message ${messageContext.message.type}`
+      )
     }
 
     connection.assertReady()

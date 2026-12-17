@@ -153,7 +153,7 @@ describe('DidCommOutOfBandService', () => {
       mockFunction(outOfBandRepository.findSingleByQuery).mockResolvedValue(mockOob)
 
       await expect(outOfBandService.processHandshakeReuse(messageContext)).rejects.toThrow(
-        new CredoError(`No connection associated with incoming message ${reuseMessage.type}`)
+        `No connection associated with incoming message ${reuseMessage.type}`
       )
     })
 
@@ -343,7 +343,7 @@ describe('DidCommOutOfBandService', () => {
       mockFunction(outOfBandRepository.findSingleByQuery).mockResolvedValue(mockOob)
 
       await expect(outOfBandService.processHandshakeReuseAccepted(messageContext)).rejects.toThrow(
-        new CredoError(`No connection associated with incoming message ${reuseAcceptedMessage.type}`)
+        `No connection associated with incoming message ${reuseAcceptedMessage.type}`
       )
     })
 

@@ -2,7 +2,13 @@ import { createServer, request as httpRequest, type Server } from 'node:http'
 import type { AgentContext } from '@credo-ts/core'
 import { EventEmitter, JsonEncoder } from '@credo-ts/core'
 import type { DidCommEncryptedMessage } from '@credo-ts/didcomm'
-import { DidCommEventTypes, DidCommMimeType, DidCommModuleConfig, DidCommTransportService } from '@credo-ts/didcomm'
+import {
+  DidCommEventTypes,
+  DidCommInvalidMessageError,
+  DidCommMimeType,
+  DidCommModuleConfig,
+  DidCommTransportService,
+} from '@credo-ts/didcomm'
 import express from 'express'
 import { Subject } from 'rxjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +48,7 @@ function createAgentContext({ v2 = false } = {}) {
     config: {
       logger: {
         debug: vi.fn(),
+        warn: vi.fn(),
         error: vi.fn(),
       },
     },
@@ -283,19 +290,42 @@ describe('DIDComm inbound transports', () => {
     expect(response.status).toBe(202)
   })
 
-  it('answers 500 as soon as processing the message fails, without logging the failure again', async () => {
+  it.each([
+    { reason: 'the message is invalid', error: new DidCommInvalidMessageError('invalid'), status: 400 },
+    { reason: 'the agent fails', error: new Error('failed'), status: 500 },
+  ])(
+    'answers $status as soon as processing fails because $reason, without logging the failure again',
+    async ({ error, status }) => {
+      const app = createApp()
+      const agentContext = createAgentContext()
+      const eventEmitter = agentContext.dependencyManager.resolve(EventEmitter)
+      const events = eventEmitter.observable(
+        DidCommEventTypes.DidCommMessageProcessingFailed
+      ) as unknown as Subject<unknown>
+      vi.mocked(eventEmitter.emit).mockImplementation((_agentContext, event) =>
+        events.next({
+          type: DidCommEventTypes.DidCommMessageProcessingFailed,
+          payload: { error, message: (event.payload as { message: unknown }).message },
+        })
+      )
+      const transport = new DidCommHttpInboundTransport({ app, path: '/didcomm' })
+
+      await transport.start(agentContext)
+      const port = await listen(createServer(app))
+      const response = await fetch(`http://127.0.0.1:${port}/didcomm`, {
+        method: 'POST',
+        headers: { 'content-type': DidCommMimeType.V1 },
+        body: '{"protected":"e30"}',
+      })
+
+      expect(response.status).toBe(status)
+      expect(agentContext.config.logger.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([['notjson'], ['']])('answers 400 with a warning to a body that is not JSON: %j', async (body) => {
     const app = createApp()
     const agentContext = createAgentContext()
-    const eventEmitter = agentContext.dependencyManager.resolve(EventEmitter)
-    const events = eventEmitter.observable(
-      DidCommEventTypes.DidCommMessageProcessingFailed
-    ) as unknown as Subject<unknown>
-    vi.mocked(eventEmitter.emit).mockImplementation((_agentContext, event) =>
-      events.next({
-        type: DidCommEventTypes.DidCommMessageProcessingFailed,
-        payload: { error: new Error('failed'), message: (event.payload as { message: unknown }).message },
-      })
-    )
     const transport = new DidCommHttpInboundTransport({ app, path: '/didcomm' })
 
     await transport.start(agentContext)
@@ -303,10 +333,12 @@ describe('DIDComm inbound transports', () => {
     const response = await fetch(`http://127.0.0.1:${port}/didcomm`, {
       method: 'POST',
       headers: { 'content-type': DidCommMimeType.V1 },
-      body: '{"protected":"e30"}',
+      body,
     })
 
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(400)
+    expect(agentContext.dependencyManager.resolve(EventEmitter).emit).not.toHaveBeenCalled()
+    expect(agentContext.config.logger.warn).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'))
     expect(agentContext.config.logger.error).not.toHaveBeenCalled()
   })
 

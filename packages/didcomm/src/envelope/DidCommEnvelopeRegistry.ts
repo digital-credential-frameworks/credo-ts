@@ -2,6 +2,7 @@ import { CredoError, injectable } from '@credo-ts/core'
 import type { EnvelopeKeys } from '../DidCommEnvelopeService'
 import type { DidCommMessage } from '../DidCommMessage'
 import { DidCommModuleConfig } from '../DidCommModuleConfig'
+import { DidCommInvalidMessageError } from '../errors/DidCommInvalidMessageError'
 import type { DidCommConnectionRecord } from '../modules/connections/repository'
 import type { DidCommVersion } from '../util/didcommVersion'
 import { isDidCommV2SignedMessage } from '../util/didcommVersion'
@@ -88,7 +89,7 @@ export class DidCommEnvelopeRegistry {
 
     if (this.v1Envelope.supportsUnpacking(message)) return this.v1Envelope
 
-    throw new CredoError('Unable to parse incoming message: unrecognized envelope format')
+    throw new DidCommInvalidMessageError('Unable to parse incoming message: unrecognized envelope format')
   }
 
   /**
@@ -98,7 +99,7 @@ export class DidCommEnvelopeRegistry {
     if (this.config.isSupported('v2')) return
 
     const kind = isDidCommV2SignedMessage(message) ? 'signed' : 'encrypted'
-    throw new CredoError(
+    throw new DidCommInvalidMessageError(
       `Received DIDComm v2 ${kind} message but v2 is not enabled. Add "v2" to didcommVersions in DidCommModuleConfig to accept v2 messages.`
     )
   }

@@ -1,6 +1,7 @@
 import type { AgentContext, Kms } from '@credo-ts/core'
 import { CredoError } from '@credo-ts/core'
 import type { DidCommMessage } from '../DidCommMessage'
+import { DidCommInvalidMessageError } from '../errors/DidCommInvalidMessageError'
 import type { DidCommMessageHandler } from '../handlers'
 import type { DidCommConnectionRecord } from '../modules/connections/repository'
 import type { DidCommEncryptedMessage } from '../types'
@@ -94,7 +95,7 @@ export class DidCommInboundMessageContext<T extends DidCommMessage = DidCommMess
    */
   public assertReadyConnection(options?: { allowUnauthenticatedSender?: boolean }): DidCommConnectionRecord {
     if (!this.connection) {
-      throw new CredoError(`No connection associated with incoming message ${this.message.type}`)
+      throw new DidCommInvalidMessageError(`No connection associated with incoming message ${this.message.type}`)
     }
 
     // Make sure connection is ready. The message that terminates a connection is still its last message.

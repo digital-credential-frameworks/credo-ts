@@ -16,7 +16,14 @@ import {
   type UpdateAssistantUpdateOptions,
 } from '@credo-ts/core'
 import type { DidCommEncryptedMessage, DidCommRoutingCreatedEvent } from '@credo-ts/didcomm'
-import { DidCommModuleConfig, DidCommRoutingEventTypes, isValidJweStructure } from '@credo-ts/didcomm'
+import {
+  DidCommInvalidMessageError,
+  DidCommModuleConfig,
+  DidCommRoutingEventTypes,
+  isDidCommV2EncryptedMessage,
+  isDidCommV2SignedMessage,
+  isValidJweStructure,
+} from '@credo-ts/didcomm'
 import { TenantInactiveError } from '../error/TenantInactiveError'
 import { type TenantRecord, TenantStatus } from '../repository'
 import { TenantRecordService } from '../services'
@@ -111,6 +118,18 @@ export class TenantAgentContextProvider implements AgentContextProvider {
         : undefined
     let recipientKeys: Kms.PublicJwk[] = []
 
+    // A valid message the agent can't route, so not an invalid message
+    if (
+      !tenantId &&
+      (isDidCommV2EncryptedMessage(inboundMessage) ||
+        isDidCommV2SignedMessage(inboundMessage) ||
+        (isJsonObject(inboundMessage) && '@type' in inboundMessage))
+    ) {
+      const message = 'Only DIDComm v1 encrypted messages can be routed to a tenant without a contextCorrelationId'
+      this.logger.error(message)
+      throw new CredoError(message)
+    }
+
     if (!tenantId && isValidJweStructure(inboundMessage)) {
       this.logger.trace("Inbound message is a JWE, extracting tenant id from JWE's protected header")
       recipientKeys = this.getRecipientKeysFromEncryptedMessage(inboundMessage)
@@ -137,11 +156,11 @@ export class TenantAgentContextProvider implements AgentContextProvider {
     }
 
     if (!tenantId) {
-      this.logger.error("Couldn't determine tenant id for inbound message. Unable to create context", {
+      this.logger.warn("Couldn't determine tenant id for inbound message. Unable to create context", {
         inboundMessage,
         recipientKeys: recipientKeys.map((key) => key.fingerprint),
       })
-      throw new CredoError("Couldn't determine tenant id for inbound message. Unable to create context")
+      throw new DidCommInvalidMessageError("Couldn't determine tenant id for inbound message. Unable to create context")
     }
 
     const contextCorrelationId = this.tenantSessionCoordinator.getContextCorrelationIdForTenantId(tenantId)
@@ -159,14 +178,24 @@ export class TenantAgentContextProvider implements AgentContextProvider {
   }
 
   private getRecipientKeysFromEncryptedMessage(jwe: DidCommEncryptedMessage): Kms.PublicJwk[] {
-    const jweProtected = JsonEncoder.fromBase64Url(jwe.protected)
+    let jweProtected: unknown
+    try {
+      jweProtected = JsonEncoder.fromBase64Url(jwe.protected)
+    } catch (error) {
+      throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid protected header', { cause: error })
+    }
+    if (!isJsonObject(jweProtected)) {
+      throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid protected header')
+    }
     if (!Array.isArray(jweProtected.recipients)) return []
 
     // Finding the tenant costs a storage lookup for each recipient, before the envelope service checks the maximum
     const recipientCount = jweProtected.recipients.length
     const maxRecipients = this.rootAgentContext.dependencyManager.resolve(DidCommModuleConfig).maxV1EnvelopeRecipients
     if (recipientCount > maxRecipients) {
-      throw new CredoError(`DIDComm v1 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+      throw new DidCommInvalidMessageError(
+        `DIDComm v1 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`
+      )
     }
 
     const recipientKeys: Kms.PublicJwk[] = []
@@ -176,13 +205,17 @@ export class TenantAgentContextProvider implements AgentContextProvider {
       if (isJsonObject(recipient) && isJsonObject(recipient.header) && typeof recipient.header.kid === 'string') {
         // This won't work with other key types, we should detect what the encoding is of kid, and based on that
         // determine how we extract the key from the message
-        const publicJwk = Kms.PublicJwk.fromPublicKey({
-          crv: 'Ed25519',
-          kty: 'OKP',
-          publicKey: TypedArrayEncoder.fromBase58(recipient.header.kid),
-        })
-
-        recipientKeys.push(publicJwk)
+        try {
+          recipientKeys.push(
+            Kms.PublicJwk.fromPublicKey({
+              crv: 'Ed25519',
+              kty: 'OKP',
+              publicKey: TypedArrayEncoder.fromBase58(recipient.header.kid),
+            })
+          )
+        } catch (error) {
+          throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid recipient kid', { cause: error })
+        }
       }
     }
 

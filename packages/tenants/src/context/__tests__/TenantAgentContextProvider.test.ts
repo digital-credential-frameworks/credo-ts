@@ -1,7 +1,7 @@
 import type { AgentContext } from '@credo-ts/core'
 
 import { JsonEncoder, Kms } from '@credo-ts/core'
-import { DidCommModuleConfig } from '@credo-ts/didcomm'
+import { DidCommInvalidMessageError, DidCommModuleConfig } from '@credo-ts/didcomm'
 
 import type { MockedClassConstructor } from '../../../../../tests/types'
 import { EventEmitter } from '../../../../core/src/agent/EventEmitter'
@@ -151,14 +151,58 @@ describe('TenantAgentContextProvider', () => {
       expect(tenantRecordService.findTenantRoutingRecordByRecipientKey).not.toHaveBeenCalled()
     })
 
-    test('throws an error if not contextCorrelationId is provided and no tenant id could be extracted from the inbound message', async () => {
+    const noTenantError = "Couldn't determine tenant id for inbound message. Unable to create context"
+
+    test.each([
+      ['no routing record matches its recipient keys', inboundMessage, noTenantError],
+      [
+        'its protected header cannot be decoded',
+        { ...inboundMessage, protected: '!' },
+        'DIDComm v1 message has an invalid protected header',
+      ],
+      [
+        'a recipient kid is not base58',
+        { ...inboundMessage, protected: JsonEncoder.toBase64Url({ recipients: [{ header: { kid: '0' } }] }) },
+        'DIDComm v1 message has an invalid recipient kid',
+      ],
+      ['it is not a DIDComm message', {}, noTenantError],
+    ])('throws an invalid message error if no contextCorrelationId is provided and %s', async (_, message, error) => {
       // no routing records found
       mockFunction(tenantRecordService.findTenantRoutingRecordByRecipientKey).mockResolvedValue(null)
 
-      await expect(tenantAgentContextProvider.getContextForInboundMessage(inboundMessage)).rejects.toThrow(
-        "Couldn't determine tenant id for inbound message. Unable to create context"
-      )
+      const context = tenantAgentContextProvider.getContextForInboundMessage(message)
+      await expect(context).rejects.toThrow(error)
+      await expect(context).rejects.toBeInstanceOf(DidCommInvalidMessageError)
     })
+
+    test.each([
+      [
+        'DIDComm v2 encrypted',
+        {
+          ...inboundMessage,
+          protected: JsonEncoder.toBase64Url({ alg: 'ECDH-ES+A256KW', enc: 'A256GCM' }),
+          recipients: [{ header: { kid: 'did:example:alice#key-1' }, encrypted_key: 'key' }],
+        },
+      ],
+      [
+        'DIDComm v2 signed',
+        {
+          payload: 'payload',
+          signatures: [{ protected: JsonEncoder.toBase64Url({ alg: 'EdDSA' }), signature: 'sig' }],
+        },
+      ],
+      ['plaintext', { '@type': 'https://didcomm.org/trust_ping/1.0/ping' }],
+    ])(
+      'throws an error that is not an invalid message error for a %s message without contextCorrelationId',
+      async (_, message) => {
+        const context = tenantAgentContextProvider.getContextForInboundMessage(message)
+        await expect(context).rejects.toThrow(
+          'Only DIDComm v1 encrypted messages can be routed to a tenant without a contextCorrelationId'
+        )
+        await expect(context).rejects.not.toBeInstanceOf(DidCommInvalidMessageError)
+        expect(tenantRecordService.findTenantRoutingRecordByRecipientKey).not.toHaveBeenCalled()
+      }
+    )
 
     test('finds the tenant id based on the inbound message recipient keys and calls get agent context', async () => {
       const tenantRoutingRecord = new TenantRoutingRecord({
@@ -206,9 +250,9 @@ describe('TenantAgentContextProvider', () => {
         protected: JsonEncoder.toBase64Url({ recipients: Array(count).fill(recipient) }),
       })
 
-      await expect(
-        tenantAgentContextProvider.getContextForInboundMessage(messageWithRecipients(maxRecipients + 1))
-      ).rejects.toThrow(`has ${maxRecipients + 1} recipients, the maximum is ${maxRecipients}`)
+      const context = tenantAgentContextProvider.getContextForInboundMessage(messageWithRecipients(maxRecipients + 1))
+      await expect(context).rejects.toThrow(`has ${maxRecipients + 1} recipients, the maximum is ${maxRecipients}`)
+      await expect(context).rejects.toBeInstanceOf(DidCommInvalidMessageError)
       expect(tenantRecordService.findTenantRoutingRecordByRecipientKey).not.toHaveBeenCalled()
 
       await expect(

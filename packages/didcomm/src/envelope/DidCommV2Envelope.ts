@@ -7,6 +7,7 @@ import {
   getPublicJwkFromVerificationMethod,
   getShortFormDidPeer4,
   injectable,
+  isJsonObject,
   Kms,
   parseDid,
   toAbsoluteDidUrl,
@@ -16,6 +17,7 @@ import {
 import type { DidCommEnvelopeKey, EnvelopeKeys } from '../DidCommEnvelopeService'
 import type { DidCommMessage } from '../DidCommMessage'
 import { DidCommModuleConfig } from '../DidCommModuleConfig'
+import { DidCommInvalidMessageError } from '../errors/DidCommInvalidMessageError'
 import { DidCommConnectionMetadataKeys } from '../modules/connections/repository/DidCommConnectionMetadataTypes'
 import { getDidPeer4Addressing } from '../modules/connections/services/didPeer4ShortForm'
 import {
@@ -217,7 +219,20 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
     const recipientCount = encryptedMessage.recipients.length
     const maxRecipients = this.config.maxV2EnvelopeRecipients
     if (recipientCount > maxRecipients) {
-      throw new CredoError(`DIDComm v2 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+      throw new DidCommInvalidMessageError(
+        `DIDComm v2 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`
+      )
+    }
+
+    // The kids name the keys to look up, and come from the sender
+    const recipients: unknown[] = encryptedMessage.recipients
+    if (
+      !recipients.every(
+        (recipient) =>
+          isJsonObject(recipient) && isJsonObject(recipient.header) && typeof recipient.header.kid === 'string'
+      )
+    ) {
+      throw new DidCommInvalidMessageError('DIDComm v2 message has an invalid recipient')
     }
 
     const resolved = await this.keyResolver.resolveRecipientKey(agentContext, encryptedMessage)

@@ -99,9 +99,15 @@ export class DidCommWsInboundTransport implements DidCommInboundTransport {
     // biome-ignore lint/suspicious/noExplicitAny: no explanation
     socket.addEventListener('message', async (event: any) => {
       this.logger.debug('WebSocket message event received.', { url: event.target.url })
+      let encryptedMessage: DidCommEncryptedMessage
       try {
-        const encryptedMessage = JSON.parse(event.data) as DidCommEncryptedMessage
+        encryptedMessage = JSON.parse(event.data)
+      } catch (error) {
+        this.logger.warn(`Inbound message is not valid JSON: ${error.message}`)
+        return
+      }
 
+      try {
         const eventEmitter = agentContext.dependencyManager.resolve(EventEmitter)
         eventEmitter.emit<DidCommMessageReceivedEvent>(agentContext, {
           type: DidCommEventTypes.DidCommMessageReceived,
