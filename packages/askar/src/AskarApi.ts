@@ -81,6 +81,16 @@ export class AskarApi {
   }
 
   /**
+   * Sets the postgres password, e.g. a refreshed IAM token. It applies to the open stores, including those of tenants,
+   * and to the stores opened later. Open connections keep working.
+   *
+   * @throws {AskarStoreError} if the store doesn't use postgres or setting the password fails
+   */
+  public async setDatabasePassword(password: string): Promise<void> {
+    await this.askarStoreManager.setDatabasePassword(this.agentContext, password)
+  }
+
+  /**
    * Close the current askar store.
    *
    * This will close all sessions (also for tenants) in this store.

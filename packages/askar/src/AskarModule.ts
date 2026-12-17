@@ -1,6 +1,6 @@
+import { AskarError } from '@askar-ts/core'
 import type { AgentContext, DependencyManager, Module } from '@credo-ts/core'
 import { AgentConfig, CredoError, InjectionSymbols, Kms } from '@credo-ts/core'
-import { AskarError } from '@openwallet-foundation/askar-shared'
 import { AskarApi } from './AskarApi'
 import type { AskarModuleConfigOptions } from './AskarModuleConfig'
 import { AskarModuleConfig, AskarMultiWalletDatabaseScheme } from './AskarModuleConfig'

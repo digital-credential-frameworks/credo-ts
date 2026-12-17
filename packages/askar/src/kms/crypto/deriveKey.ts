@@ -1,6 +1,6 @@
+import type { Askar } from '@askar-ts/core'
+import { Key, KeyAlgorithm } from '@askar-ts/core'
 import { Kms, TypedArrayEncoder } from '@credo-ts/core'
-import type { Askar } from '@openwallet-foundation/askar-shared'
-import { Key, KeyAlgorithm } from '@openwallet-foundation/askar-shared'
 import { jwkEncToAskarAlg } from '../../utils'
 import type { AskarSupportedDecryptionOptions } from './decrypt'
 import { type AskarSupportedEncryptionOptions, aeadEncrypt } from './encrypt'

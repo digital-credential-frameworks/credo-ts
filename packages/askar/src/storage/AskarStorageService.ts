@@ -1,3 +1,4 @@
+import { Scan, Session } from '@askar-ts/core'
 import type {
   AgentContext,
   BaseRecord,
@@ -14,7 +15,6 @@ import {
   RecordDuplicateError,
   RecordNotFoundError,
 } from '@credo-ts/core'
-import { Scan, Session } from '@openwallet-foundation/askar-shared'
 
 import { AskarModuleConfig } from '../AskarModuleConfig'
 import { AskarStoreManager } from '../AskarStoreManager'

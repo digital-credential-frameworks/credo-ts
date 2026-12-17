@@ -1,14 +1,7 @@
+import type { JwkProps, KeyEntryObject, Session } from '@askar-ts/core'
+import { CryptoBox, Jwk, Key, KeyAlgorithm, KeyEntryList, SignatureAlgorithm } from '@askar-ts/core'
 import { type AgentContext, JsonEncoder, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
 import { p521 } from '@noble/curves/nist.js'
-import type { JwkProps, KeyEntryObject, Session } from '@openwallet-foundation/askar-shared'
-import {
-  CryptoBox,
-  Jwk,
-  Key,
-  KeyAlgorithm,
-  KeyEntryList,
-  SignatureAlgorithm,
-} from '@openwallet-foundation/askar-shared'
 import { AskarModuleConfig } from '../AskarModuleConfig'
 import { AskarStoreManager } from '../AskarStoreManager'
 import { AskarErrorCode, isAskarError, jwkCrvToAskarAlg, jwkEncToAskarAlg } from '../utils'
