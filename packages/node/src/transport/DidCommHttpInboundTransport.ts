@@ -12,6 +12,7 @@ import {
   DIDCOMM_V2_ENCRYPTED_MIME_TYPE,
   DIDCOMM_V2_SIGNED_MIME_TYPE,
   DidCommEventTypes,
+  DidCommInvalidMessageError,
   DidCommMimeType,
   DidCommModuleConfig,
   DidCommTransportService,
@@ -106,6 +107,14 @@ export class DidCommHttpInboundTransport implements DidCommInboundTransport {
           .send(`Unsupported content-type. Supported content-types are: ${acceptedContentTypes.join(', ')}`)
       }
 
+      let encryptedMessage: DidCommEncryptedMessage
+      try {
+        encryptedMessage = JSON.parse(req.body as string)
+      } catch (error) {
+        agentContext.config.logger.warn(`Inbound message is not valid JSON: ${error.message}`)
+        return res.status(400).send('Invalid message')
+      }
+
       const session = new HttpTransportSession(utils.uuid(), req, res)
       // We want to make sure the session is removed if the connection is closed, as it
       // can't be used anymore then. This could happen if the client abruptly closes the connection.
@@ -113,9 +122,6 @@ export class DidCommHttpInboundTransport implements DidCommInboundTransport {
       res.once('close', () => transportService.removeSession(session))
 
       try {
-        const message = req.body as string
-        const encryptedMessage = JSON.parse(message) as DidCommEncryptedMessage
-
         const eventEmitter = agentContext.dependencyManager.resolve(EventEmitter)
         const subject = new ReplaySubject<DidCommMessageProcessedEvent | DidCommMessageProcessingFailedEvent>(1)
 
@@ -153,7 +159,11 @@ export class DidCommHttpInboundTransport implements DidCommInboundTransport {
 
         // The failure is already logged where the event is emitted
         if (event.type === DidCommEventTypes.DidCommMessageProcessingFailed && !res.headersSent) {
-          res.status(500).send('Error processing message')
+          if (event.payload.error instanceof DidCommInvalidMessageError) {
+            res.status(400).send('Invalid message')
+          } else {
+            res.status(500).send('Error processing message')
+          }
         }
 
         // If agent did not use session when processing message we need to send response here.

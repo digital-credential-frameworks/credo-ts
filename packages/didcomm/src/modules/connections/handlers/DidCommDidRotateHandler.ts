@@ -1,4 +1,4 @@
-import { CredoError } from '@credo-ts/core'
+import { DidCommInvalidMessageError } from '../../../errors/DidCommInvalidMessageError'
 import type { DidCommMessageHandler, DidCommMessageHandlerInboundMessage } from '../../../handlers'
 import { DidCommDidRotateMessage } from '../messages'
 import type { DidCommDidRotateService } from '../services'
@@ -14,7 +14,7 @@ export class DidCommDidRotateHandler implements DidCommMessageHandler {
   public async handle(messageContext: DidCommMessageHandlerInboundMessage<DidCommDidRotateHandler>) {
     const { connection, recipientKey } = messageContext
     if (!connection) {
-      throw new CredoError(`Connection for verkey ${recipientKey?.fingerprint} not found!`)
+      throw new DidCommInvalidMessageError(`Connection for verkey ${recipientKey?.fingerprint} not found!`)
     }
 
     return this.didRotateService.processRotate(messageContext)

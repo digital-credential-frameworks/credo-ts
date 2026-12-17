@@ -4,6 +4,7 @@ import {
   InjectionSymbols,
   inject,
   injectable,
+  isJsonObject,
   JsonEncoder,
   Kms,
   type Logger,
@@ -12,6 +13,7 @@ import {
 } from '@credo-ts/core'
 import type { DidCommMessage } from './DidCommMessage'
 import { DidCommModuleConfig } from './DidCommModuleConfig'
+import { DidCommInvalidMessageError } from './errors/DidCommInvalidMessageError'
 import { getResolvedDidcommServiceWithSigningKeyId, toX25519 } from './modules/connections/services/helpers'
 import { DidCommOutOfBandRole } from './modules/oob/domain/DidCommOutOfBandRole'
 import { DidCommOutOfBandRepository } from './modules/oob/repository/DidCommOutOfBandRepository'
@@ -28,6 +30,19 @@ export interface EnvelopeKeys {
   /** DID URL of the sender key; used as skid in DIDComm v2 so recipient can resolve it */
   senderKeySkid?: string
 }
+
+interface DidCommV1Recipient {
+  header: {
+    kid: string
+    iv?: string
+    sender?: string
+  }
+  encrypted_key: string
+}
+
+// Only the kid is read to find the recipient. Decryption reads the other values.
+const isDidCommV1Recipient = (recipient: unknown): recipient is DidCommV1Recipient =>
+  isJsonObject(recipient) && isJsonObject(recipient.header) && typeof recipient.header.kid === 'string'
 
 @injectable()
 export class DidCommEnvelopeService {
@@ -152,38 +167,45 @@ export class DidCommEnvelopeService {
 
   private async decryptDidcommV1Message(agentContext: AgentContext, encryptedMessage: DidCommEncryptedMessage) {
     const kms = agentContext.dependencyManager.resolve(Kms.KeyManagementApi)
-    const protectedJson = JsonEncoder.fromBase64Url(encryptedMessage.protected)
+    let protectedJson: unknown
+    try {
+      protectedJson = JsonEncoder.fromBase64Url(encryptedMessage.protected)
+    } catch (error) {
+      throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid protected header', { cause: error })
+    }
+    if (!isJsonObject(protectedJson)) {
+      throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid protected header')
+    }
 
     const alg = protectedJson.alg as 'Anoncrypt' | 'Authcrypt'
     if (alg !== 'Anoncrypt' && alg !== 'Authcrypt') {
-      throw new CredoError(`Unsupported pack algorithm: ${alg}`)
+      throw new DidCommInvalidMessageError(`Unsupported pack algorithm: ${alg}`)
     }
 
     if (protectedJson.enc !== 'xchacha20poly1305_ietf') {
-      throw new CredoError(`Unsupported enc algorithm: ${protectedJson.enc}`)
+      throw new DidCommInvalidMessageError(`Unsupported enc algorithm: ${protectedJson.enc}`)
     }
 
     let recipientKey: Kms.PublicJwk<Kms.Ed25519PublicJwk> | null = null
-    let recipient: {
-      header: {
-        kid: string
-        iv?: string
-        sender?: string
-      }
-      encrypted_key: string
-    } | null = null
+    let recipient: DidCommV1Recipient | null = null
 
     // The sender is not authenticated yet and each recipient costs storage lookups, so the sender must not choose how many we do
-    const recipientCount = Array.isArray(protectedJson.recipients) ? protectedJson.recipients.length : 0
-    if (recipientCount === 0) {
-      throw new CredoError('DIDComm v1 message has no recipients')
+    const recipients = Array.isArray(protectedJson.recipients) ? protectedJson.recipients : []
+    if (recipients.length === 0) {
+      throw new DidCommInvalidMessageError('DIDComm v1 message has no recipients')
     }
     const maxRecipients = agentContext.dependencyManager.resolve(DidCommModuleConfig).maxV1EnvelopeRecipients
-    if (recipientCount > maxRecipients) {
-      throw new CredoError(`DIDComm v1 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+    if (recipients.length > maxRecipients) {
+      throw new DidCommInvalidMessageError(
+        `DIDComm v1 message has ${recipients.length} recipients, the maximum is ${maxRecipients}`
+      )
     }
 
-    for (const _recipient of protectedJson.recipients) {
+    for (const _recipient of recipients) {
+      if (!isDidCommV1Recipient(_recipient)) {
+        throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid recipient')
+      }
+
       recipientKey = await this.extractOurRecipientKeyWithKeyId(agentContext, _recipient)
 
       if (recipientKey) {
@@ -193,11 +215,11 @@ export class DidCommEnvelopeService {
     }
 
     if (!recipientKey || !recipient) {
-      throw new CredoError('No corresponding recipient key found')
+      throw new DidCommInvalidMessageError('No corresponding recipient key found')
     }
 
     if (alg === 'Authcrypt' && (!recipient.header.sender || !recipient.header.iv)) {
-      throw new CredoError('Sender and iv header values are required for Authcrypt')
+      throw new DidCommInvalidMessageError('Sender and iv header values are required for Authcrypt')
     }
 
     let senderPublicJwk: Kms.PublicJwk<Kms.Ed25519PublicJwk> | undefined
@@ -320,11 +342,16 @@ export class DidCommEnvelopeService {
   ): Promise<Kms.PublicJwk<Kms.Ed25519PublicJwk> | null> {
     const kms = agentContext.resolve(Kms.KeyManagementApi)
 
-    const publicKey = Kms.PublicJwk.fromPublicKey({
-      kty: 'OKP',
-      crv: 'Ed25519',
-      publicKey: TypedArrayEncoder.fromBase58(recipient.header.kid),
-    })
+    let publicKey: Kms.PublicJwk<Kms.Ed25519PublicJwk>
+    try {
+      publicKey = Kms.PublicJwk.fromPublicKey({
+        kty: 'OKP',
+        crv: 'Ed25519',
+        publicKey: TypedArrayEncoder.fromBase58(recipient.header.kid),
+      })
+    } catch (error) {
+      throw new DidCommInvalidMessageError('DIDComm v1 message has an invalid recipient kid', { cause: error })
+    }
 
     // We need to find the associated did based on the recipient key
     // so we can extract the kms key id from the did record.
@@ -448,6 +475,9 @@ export class DidCommEnvelopeService {
           publicKey.kmsBackend = kmsJwkPublic.backend
           return publicKey
         }
+      } else {
+        // The lookup failed, which says nothing about whether the key is ours
+        throw error
       }
     }
 

@@ -1,3 +1,4 @@
+export { DidCommInvalidMessageError } from './DidCommInvalidMessageError'
 export {
   type MessageSendingAttempt,
   MessageSendingError,

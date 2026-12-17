@@ -1,4 +1,4 @@
-import { CredoError } from '@credo-ts/core'
+import { DidCommInvalidMessageError } from '../../../errors/DidCommInvalidMessageError'
 import type { DidCommMessageHandler, DidCommMessageHandlerInboundMessage } from '../../../handlers'
 import { DidCommTrustPingMessage, DidCommTrustPingV2Message } from '../messages'
 import { DidCommDidExchangeState } from '../models'
@@ -17,7 +17,7 @@ export class DidCommTrustPingMessageHandler implements DidCommMessageHandler {
   public async handle(messageContext: DidCommMessageHandlerInboundMessage<DidCommTrustPingMessageHandler>) {
     const { connection, recipientKey } = messageContext
     if (!connection) {
-      throw new CredoError(`Connection for verkey ${recipientKey?.fingerprint} not found!`)
+      throw new DidCommInvalidMessageError(`Connection for verkey ${recipientKey?.fingerprint} not found!`)
     }
 
     // TODO: This is better addressed in a middleware of some kind because

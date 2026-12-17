@@ -7,12 +7,14 @@ import {
   getDidPeer4ShortFormForEquivalence,
   getPublicJwkFromVerificationMethod,
   injectable,
+  isJsonObject,
   Kms,
   utils,
 } from '@credo-ts/core'
 import type { DidCommEnvelopeKey, EnvelopeKeys } from '../DidCommEnvelopeService'
 import type { DidCommMessage } from '../DidCommMessage'
 import { DidCommModuleConfig } from '../DidCommModuleConfig'
+import { DidCommInvalidMessageError } from '../errors/DidCommInvalidMessageError'
 import { DidCommConnectionMetadataKeys } from '../modules/connections/repository/DidCommConnectionMetadataTypes'
 import { getDidPeer4Addressing } from '../modules/connections/services/didPeer4ShortForm'
 import {
@@ -207,6 +209,17 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
   ): Promise<DecryptedDidCommEnvelope> {
     if (!isDidCommV2EncryptedMessage(encryptedMessage)) {
       throw new CredoError('Message is not a DIDComm v2 encrypted envelope')
+    }
+
+    // The kids name the keys to look up, and come from the sender
+    const recipients: unknown[] = encryptedMessage.recipients
+    if (
+      !recipients.every(
+        (recipient) =>
+          isJsonObject(recipient) && isJsonObject(recipient.header) && typeof recipient.header.kid === 'string'
+      )
+    ) {
+      throw new DidCommInvalidMessageError('DIDComm v2 message has an invalid recipient')
     }
 
     const resolved = await this.keyResolver.resolveRecipientKey(agentContext, encryptedMessage)

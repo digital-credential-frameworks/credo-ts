@@ -4,13 +4,12 @@ import { DidCommEventTypes } from './DidCommEvents'
 import type { DidCommMessage } from './DidCommMessage'
 import { DidCommMessageHandlerRegistry } from './DidCommMessageHandlerRegistry'
 import { DidCommMessageSender } from './DidCommMessageSender'
-import { DidCommProblemReportError } from './errors/problem-reports'
+import { DidCommInvalidMessageError } from './errors/DidCommInvalidMessageError'
 import { DidCommMessageHandlerMiddlewareRunner } from './handlers'
 import type { DidCommMessageHandlerMiddleware } from './handlers/DidCommMessageHandlerMiddleware'
 import { DidCommProblemReportMessage, DidCommProblemReportV2Message } from './messages'
 import { DidCommOutboundMessageContext } from './models'
 import type { DidCommInboundMessageContext } from './models/DidCommInboundMessageContext'
-import { DidCommProblemReportReason } from './models/problem-reports'
 import { canHandleMessageType, type ParsedMessageType, parseMessageType } from './util/messageType'
 
 // Answering a problem report with another one can loop forever: https://identity.foundation/didcomm-messaging/spec/v2.1/#cascading-problems
@@ -53,11 +52,8 @@ export class DidCommDispatcher {
     }
 
     if (!messageHandler) {
-      throw new DidCommProblemReportError(
-        `Error handling message ${inboundMessageContext.message.id} with type ${inboundMessageContext.message.type}. The message type is not supported`,
-        {
-          problemCode: DidCommProblemReportReason.MessageParseFailure,
-        }
+      throw new DidCommInvalidMessageError(
+        `Error handling message ${inboundMessageContext.message.id} with type ${inboundMessageContext.message.type}. The message type is not supported`
       )
     }
 
@@ -79,9 +75,8 @@ export class DidCommDispatcher {
     const versions = [connection ? (connection.didcommVersion ?? 'v1') : undefined, didcommVersion]
     const unsupportedVersion = versions.find((version) => version !== undefined && !supported.includes(version))
     if (unsupportedVersion) {
-      throw new DidCommProblemReportError(
-        `Error handling message ${message.id} with type ${message.type}. The message type is not supported over DIDComm ${unsupportedVersion}`,
-        { problemCode: DidCommProblemReportReason.MessageParseFailure }
+      throw new DidCommInvalidMessageError(
+        `Error handling message ${message.id} with type ${message.type}. The message type is not supported over DIDComm ${unsupportedVersion}`
       )
     }
   }

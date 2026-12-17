@@ -25,7 +25,7 @@ import { DidCommTransportService } from './DidCommTransportService'
 import type { DidCommEnvelope } from './envelope'
 import { DidCommEnvelopeRegistry } from './envelope'
 import type { DecryptedDidCommEnvelope } from './envelope/DidCommEnvelope'
-import { DidCommProblemReportError } from './errors'
+import { DidCommInvalidMessageError } from './errors'
 import { DidCommProblemReportMessage, DidCommProblemReportV2Message } from './messages'
 import {
   DidCommInboundMessageContext,
@@ -145,7 +145,7 @@ export class DidCommMessageReceiver {
       } else if (this.isPlaintextMessage(inboundMessage)) {
         await this.receivePlaintextMessage(agentContext, inboundMessage, connection, receivedAt)
       } else {
-        throw new CredoError('Unable to parse incoming message: unrecognized format')
+        throw new DidCommInvalidMessageError('Unable to parse incoming message: unrecognized format')
       }
     } finally {
       // Always end the session for the agent context after handling the message.
@@ -719,21 +719,16 @@ export class DidCommMessageReceiver {
    * @param message the plaintext message for which to transform the message in to a class instance
    */
   private async transformMessage(message: DidCommPlaintextMessage): Promise<DidCommMessage> {
-    const messageType = message['@type']
-    const MessageClass = this.messageHandlerRegistry.getMessageClassForMessageType(messageType) ?? DidCommMessage
-
-    // Cast the plain JSON object to specific instance of Message extended from DidCommMessage
-    let messageTransformed: DidCommMessage
     try {
-      messageTransformed = JsonTransformer.fromJSON(message, MessageClass)
+      const MessageClass = this.messageHandlerRegistry.getMessageClassForMessageType(message['@type']) ?? DidCommMessage
+
+      // Cast the plain JSON object to specific instance of Message extended from DidCommMessage
+      return JsonTransformer.fromJSON(message, MessageClass)
     } catch (error) {
       this.logger.warn(`Error validating message ${message['@type']}`, { errors: error })
       this.logger.debug(`Contents of message ${message['@type']} that failed validating`, { message })
-      throw new DidCommProblemReportError(`Error validating message ${message['@type']}`, {
-        problemCode: DidCommProblemReportReason.MessageParseFailure,
-      })
+      throw new DidCommInvalidMessageError(`Error validating message ${message['@type']}`, { cause: error })
     }
-    return messageTransformed
   }
 
   /**

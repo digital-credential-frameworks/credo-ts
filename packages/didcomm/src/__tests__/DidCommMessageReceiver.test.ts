@@ -1,4 +1,4 @@
-import { getDidPeer4ShortFormForEquivalence, JsonEncoder, utils } from '@credo-ts/core'
+import { getDidPeer4ShortFormForEquivalence, JsonEncoder, TypedArrayEncoder, utils } from '@credo-ts/core'
 import { firstValueFrom } from 'rxjs'
 import { Agent } from '../../../core/src/agent/Agent'
 import { type EventReplaySubject, setupEventReplaySubjects } from '../../../core/tests'
@@ -12,6 +12,7 @@ import { setupSubjectTransports } from '../../../core/tests/transport'
 import { DidCommDispatcher } from '../DidCommDispatcher'
 import { DidCommMessageReceiver } from '../DidCommMessageReceiver'
 import { DidCommMessageSender } from '../DidCommMessageSender'
+import { DidCommInvalidMessageError } from '../errors'
 import { DidCommProblemReportV2Message } from '../messages'
 import { DidCommBasicMessageEventTypes } from '../modules/basic-messages/DidCommBasicMessageEvents'
 import { DidCommConnectionEventTypes } from '../modules/connections/DidCommConnectionEvents'
@@ -20,6 +21,7 @@ import { DidCommDidExchangeState } from '../modules/connections/models'
 import type { DidCommConnectionRecord } from '../modules/connections/repository'
 import { DidCommConnectionService } from '../modules/connections/services/DidCommConnectionService'
 import { toAbsoluteDidUrl, toDidUrlOfDid } from '../modules/connections/services/helpers'
+import { DidCommDocumentService } from '../services/DidCommDocumentService'
 import { isDidCommV2EncryptedMessage, isDidCommV2SignedMessage } from '../util/didcommVersion'
 import { DidCommV2EnvelopeService, type DidCommV2PlaintextMessage } from '../v2'
 
@@ -406,6 +408,79 @@ describe('DidCommMessageReceiver', () => {
       it('does not answer a message without a valid id', async () => {
         expect(await transformInvalidPing({ '@id': 'bad id!', '~thread': { thid: 'thread-1' } })).toEqual([])
       })
+    })
+  })
+
+  describe('invalid messages', () => {
+    let agent: Agent
+    let receiver: DidCommMessageReceiver
+
+    beforeAll(async () => {
+      agent = new Agent(
+        getAgentOptions('ReceiverInvalidMessages', { didcommVersions: ['v1', 'v2'] }, {}, undefined, {
+          requireDidcomm: true,
+        })
+      )
+      await agent.initialize()
+      receiver = agent.dependencyManager.resolve(DidCommMessageReceiver)
+    })
+
+    afterAll(async () => {
+      await agent.shutdown()
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const jwe = { iv: 'aXY', ciphertext: 'Y3Q', tag: 'dGFn' }
+    const v1Jwe = (header: unknown) => ({ ...jwe, protected: JsonEncoder.toBase64Url(header) })
+    const v1Header = { enc: 'xchacha20poly1305_ietf', typ: 'JWM/1.0', alg: 'Anoncrypt' }
+    const notOurKid = TypedArrayEncoder.toBase58(new Uint8Array(32).fill(1))
+    const toNotOurKey = v1Jwe({ ...v1Header, recipients: [{ header: { kid: notOurKid }, encrypted_key: 'a' }] })
+
+    it.each([
+      ['a JSON value that is not a DIDComm message', 'notjson'],
+      ['an object that is not a DIDComm message', {}],
+      ['an invalid message type', { '@type': 'x' }],
+      ['a message that fails validation', { '@type': 'https://didcomm.org/trust-ping/1.0/ping', '@id': 'x' }],
+      ['an unsupported message type', { '@type': 'https://didcomm.org/unknown/1.0/message', '@id': utils.uuid() }],
+      [
+        'a trust ping without a connection',
+        { '@type': 'https://didcomm.org/trust_ping/1.0/ping', '@id': utils.uuid() },
+      ],
+      [
+        'a message that needs a connection without one',
+        {
+          '@type': 'https://didcomm.org/basicmessage/1.0/message',
+          '@id': utils.uuid(),
+          content: 'hello',
+          sent_time: new Date().toISOString(),
+        },
+      ],
+      ['a protected header that is not base64url', { ...jwe, protected: '!' }],
+      ['a protected header that is not an object', v1Jwe(null)],
+      ['a recipient that is not an object', v1Jwe({ ...v1Header, recipients: [null] })],
+      ['a recipient kid that is not base58', v1Jwe({ ...v1Header, recipients: [{ header: { kid: '0OIl' } }] })],
+      ['a recipient key that is not ours', toNotOurKey],
+      [
+        'a DIDComm v2 recipient kid that is not a string',
+        {
+          ...jwe,
+          protected: JsonEncoder.toBase64Url({ alg: 'ECDH-ES+A256KW', enc: 'A256GCM' }),
+          recipients: [{ header: { kid: 5 }, encrypted_key: 'a' }],
+        },
+      ],
+    ])('rejects %s as an invalid message', async (_, message) => {
+      await expect(receiver.receiveMessage(message)).rejects.toBeInstanceOf(DidCommInvalidMessageError)
+    })
+
+    it('does not reject a message as invalid when looking up its recipient key fails', async () => {
+      vi.spyOn(DidCommDocumentService.prototype, 'resolveCreatedDidDocumentWithKeysByRecipientKey').mockRejectedValue(
+        new Error('Storage is unavailable')
+      )
+
+      await expect(receiver.receiveMessage(toNotOurKey)).rejects.toThrow('Storage is unavailable')
     })
   })
 })
