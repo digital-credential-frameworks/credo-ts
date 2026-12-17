@@ -881,6 +881,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     }
     await this.resolveDidUrlKey(agentContext, proof.verificationMethod, ['authentication'])
     assertNoLdpVcStatus(credential)
+    assertLdpVcProofsNotExpired(asArray(presentation.verifiableCredential)[0], agentContext.config.validitySkewSeconds)
 
     const result = await agentContext.resolve(W3cCredentialService).verifyPresentation(agentContext, {
       presentation: verifiablePresentation,
@@ -1296,6 +1297,20 @@ function assertNoLdpVcStatus(credential: LdpVcCredential): void {
     credential instanceof W3cJsonLdVerifiableCredential ? credential : credential.resolvedCredential
   if (credentialStatus !== undefined) {
     throw new CredoError("ldp_vc credential 'credentialStatus' cannot be checked")
+  }
+}
+
+// The VC Data Model 1.1 service does not check the `expires` of a credential proof. It is read from the JSON: the
+// LinkedDataProof model has no `expires`
+function assertLdpVcProofsNotExpired(credential: unknown, skewSeconds: number): void {
+  const now = Math.floor(Date.now() / 1000)
+  for (const proof of isJsonObject(credential) ? asArray(credential.proof) : []) {
+    if (!isJsonObject(proof) || proof.expires === undefined) continue
+
+    const expiresAt = toSeconds(proof.expires)
+    if (expiresAt === undefined || expiresAt < now - skewSeconds) {
+      throw new CredoError(`ldp_vc credential proof 'expires' ${proof.expires} is in the past`)
+    }
   }
 }
 

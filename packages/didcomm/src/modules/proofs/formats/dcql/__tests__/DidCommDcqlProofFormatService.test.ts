@@ -388,6 +388,15 @@ describe('DidCommDcqlProofFormatService', () => {
         }),
         "ldp_vc credential 'credentialStatus' cannot be checked",
       ],
+      [
+        'a VCDM 1.1 credential proof that is expired',
+        presentationV11({
+          verifiableCredential: [
+            credentialV11({ proof: { ...(credentialV11().proof as JsonObject), expires: '2026-01-02T00:00:00Z' } }),
+          ],
+        }),
+        "ldp_vc credential proof 'expires' 2026-01-02T00:00:00Z is in the past",
+      ],
     ])('discards a presentation with %s', async (_, entry, message) => {
       await expect(processLdpVc(entry)).rejects.toThrow(`Discarded presentations: degree: ${message}`)
     })
