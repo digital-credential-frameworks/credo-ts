@@ -24,8 +24,8 @@ import { transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
 import { agentDependencies } from '../../../../node/src'
 import { OpenId4VcModule } from '../../OpenId4VcModule'
 import {
+  OpenId4VcCredentialFormatProfile,
   type OpenId4VciCredentialConfigurationSupportedWithFormats,
-  OpenId4VciCredentialFormatProfile,
 } from '../../shared'
 import { OpenId4VciHolderService } from '../OpenId4VciHolderService'
 
@@ -109,7 +109,7 @@ describe('OpenId4VcHolder', () => {
         credentialToRequest: {
           id: 'ldpVc',
           configuration: {
-            format: OpenId4VciCredentialFormatProfile.LdpVc,
+            format: OpenId4VcCredentialFormatProfile.LdpVc,
             credential_definition: { '@context': [], type: ['VerifiableCredential'] },
             proof_types_supported: { jwt: { proof_signing_alg_values_supported: proofSigningAlgValuesSupported } },
           },
@@ -127,7 +127,7 @@ describe('OpenId4VcHolder', () => {
           credentialToRequest: {
             id: 'legacySdJwtVc',
             configuration: {
-              format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+              format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
               vct: 'UniversityDegreeCredential',
               proof_types_supported: { jwt: { proof_signing_alg_values_supported: ['EdDSA'] } },
             },
@@ -168,7 +168,7 @@ describe('OpenId4VcHolder', () => {
         { credentials: [{ credential }] },
         {
           verifyCredentialStatus: false,
-          format: credentialConfiguration.format as OpenId4VciCredentialFormatProfile,
+          format: credentialConfiguration.format as OpenId4VcCredentialFormatProfile,
           credentialConfigurationId: 'configurationId',
           credentialConfiguration,
           jwkThumbprintKmsKeyIdMapping,
@@ -190,9 +190,9 @@ describe('OpenId4VcHolder', () => {
         // biome-ignore lint/complexity/useLiteralKeys: bracket access calls the private method with its real types
         holderService['handleCredentialResponse'](holder.context, credentialResponse, {
           verifyCredentialStatus: false,
-          format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+          format: OpenId4VcCredentialFormatProfile.SdJwtDc,
           credentialConfigurationId: 'configurationId',
-          credentialConfiguration: { format: OpenId4VciCredentialFormatProfile.SdJwtDc, vct: 'Vct' },
+          credentialConfiguration: { format: OpenId4VcCredentialFormatProfile.SdJwtDc, vct: 'Vct' },
         })
       ).rejects.toThrow(error)
     })
@@ -221,7 +221,7 @@ describe('OpenId4VcHolder', () => {
         handleCredentialResponse(
           { credential: encoded },
           {
-            format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+            format: OpenId4VcCredentialFormatProfile.JwtVcJson,
             credential_definition: { type: ['VerifiableCredential', 'BarCredential'] },
           }
         )
@@ -233,7 +233,7 @@ describe('OpenId4VcHolder', () => {
             proof_types_supported: {
               jwt: { proof_signing_alg_values_supported: ['EdDSA', 'ES256', 'ES256K'] },
             },
-            format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+            format: OpenId4VcCredentialFormatProfile.JwtVcJson,
             credential_definition: { type: ['VerifiableCredential', 'FooCredential'] },
           }
         )
@@ -257,7 +257,7 @@ describe('OpenId4VcHolder', () => {
 
       await expect(
         handleCredentialResponse(credential, {
-          format: OpenId4VciCredentialFormatProfile.LdpVc,
+          format: OpenId4VcCredentialFormatProfile.LdpVc,
           credential_definition: {
             '@context': ['https://www.w3.org/2018/credentials/v1'],
             type: ['VerifiableCredential'],
@@ -266,7 +266,7 @@ describe('OpenId4VcHolder', () => {
       ).resolves.toMatchObject({ record: expect.any(W3cCredentialRecord) })
       await expect(
         handleCredentialResponse(credential, {
-          format: OpenId4VciCredentialFormatProfile.LdpVc,
+          format: OpenId4VcCredentialFormatProfile.LdpVc,
           credential_definition: {
             '@context': ['https://www.w3.org/2018/credentials/v1'],
             type: ['VerifiableCredential', 'OpenBadgeCredential'],
@@ -294,7 +294,7 @@ describe('OpenId4VcHolder', () => {
         handleCredentialResponse(
           { credential: encoded },
           {
-            format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+            format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
             credential_definition: { type: ['VerifiableCredential', 'OpenBadgeCredential'] },
           }
         )
@@ -303,7 +303,7 @@ describe('OpenId4VcHolder', () => {
         handleCredentialResponse(
           { credential: encoded },
           {
-            format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+            format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
             credential_definition: { type: ['VerifiableCredential', 'UniversityDegreeCredential'] },
           }
         )
@@ -340,13 +340,13 @@ describe('OpenId4VcHolder', () => {
 
       await expect(
         handleCredentialResponse(credential, {
-          format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+          format: OpenId4VcCredentialFormatProfile.MsoMdoc,
           doctype: 'org.iso.18013.5.1.mDL',
         })
       ).resolves.toMatchObject({ record: expect.any(MdocRecord) })
       await expect(
         handleCredentialResponse(credential, {
-          format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+          format: OpenId4VcCredentialFormatProfile.MsoMdoc,
           doctype: 'org.iso.23220.photoid.1',
         })
       ).rejects.toThrow(
@@ -355,7 +355,7 @@ describe('OpenId4VcHolder', () => {
     })
 
     const pidConfiguration = {
-      format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+      format: OpenId4VcCredentialFormatProfile.SdJwtDc,
       vct: 'https://example.com/pid',
     } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 

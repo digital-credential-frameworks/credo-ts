@@ -27,11 +27,11 @@ import { TenantsModule } from '../../tenants/src'
 import { TenantSessionCoordinator } from '../../tenants/src/context/TenantSessionCoordinator'
 import type { OpenId4VcIssuerModuleConfigOptions, OpenId4VciIssuerInfo, OpenId4VciSignMdocCredentials } from '../src'
 import {
+  OpenId4VcCredentialFormatProfile,
   OpenId4VcIssuanceSessionRepository,
   OpenId4VcIssuanceSessionState,
   OpenId4VcIssuerEvents,
   OpenId4VcIssuerModuleConfig,
-  OpenId4VciCredentialFormatProfile,
   OpenId4VcModule,
   Openid4vciSendNotificationError,
 } from '../src'
@@ -122,7 +122,7 @@ describe('OpenId4Vc', () => {
                 throw new Error('No verification method found')
               }
 
-              if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
+              if (credentialConfiguration.format === OpenId4VcCredentialFormatProfile.SdJwtDc) {
                 return {
                   type: 'credentials',
                   format: 'dc+sd-jwt',

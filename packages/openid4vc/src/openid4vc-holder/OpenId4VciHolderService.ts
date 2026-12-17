@@ -62,7 +62,7 @@ import {
 import { decodeJwt } from '@owf/jose'
 import type { OpenId4VciCredentialConfigurationSupportedWithFormats, OpenId4VciMetadata } from '../shared'
 
-import { OpenId4VciCredentialFormatProfile } from '../shared'
+import { OpenId4VcCredentialFormatProfile } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import { getDpopOptions } from '../shared/dpop'
 import {
@@ -661,7 +661,7 @@ export class OpenId4VciHolderService {
           // Create credential, but we don't store it yet (only after the user has accepted the credential)
           const credential = await this.handleCredentialResponse(agentContext, credentialResponse, {
             verifyCredentialStatus: verifyCredentialStatus ?? false,
-            format: offeredCredentialConfiguration.format as OpenId4VciCredentialFormatProfile,
+            format: offeredCredentialConfiguration.format as OpenId4VcCredentialFormatProfile,
             credentialConfigurationId: offeredCredentialId,
             credentialConfiguration: offeredCredentialConfiguration,
             jwkThumbprintKmsKeyIdMapping,
@@ -779,7 +779,7 @@ export class OpenId4VciHolderService {
         // Create credential, but we don't store it yet (only after the user has accepted the credential)
         const credential = await this.handleCredentialResponse(agentContext, deferredCredentialResponse, {
           verifyCredentialStatus: verifyCredentialStatus ?? false,
-          format: credentialConfiguration.format as OpenId4VciCredentialFormatProfile,
+          format: credentialConfiguration.format as OpenId4VcCredentialFormatProfile,
           credentialConfigurationId: credentialConfigurationId,
           credentialConfiguration: credentialConfiguration,
           jwkThumbprintKmsKeyIdMapping,
@@ -927,7 +927,7 @@ export class OpenId4VciHolderService {
       }
 
       // DIDs and mDOC are not compatible
-      if (configuration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+      if (configuration.format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
         throw new CredoError("Using a did for credential binding is not supported for the 'mso_mdoc' format.")
       }
 
@@ -987,10 +987,10 @@ export class OpenId4VciHolderService {
 
       // For W3C credentials (any variant) we only support binding to a DID.
       if (
-        configuration.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
-        configuration.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd ||
-        configuration.format === OpenId4VciCredentialFormatProfile.LdpVc ||
-        configuration.format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc
+        configuration.format === OpenId4VcCredentialFormatProfile.JwtVcJson ||
+        configuration.format === OpenId4VcCredentialFormatProfile.JwtVcJsonLd ||
+        configuration.format === OpenId4VcCredentialFormatProfile.LdpVc ||
+        configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc
       ) {
         throw new CredoError(
           `Using a JWK for credential binding is not supported for the '${configuration.format}' format.`
@@ -1164,7 +1164,7 @@ export class OpenId4VciHolderService {
     }
 
     // Before OpenID4VCI 1.0 an SD-JWT VC was issued with 'vc+sd-jwt', which is now only a W3C VC secured with SD-JWT
-    if (configuration.format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
+    if (configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
       throw new CredoError(
         `Requested credential with id '${configurationId}' has format 'vc+sd-jwt' with a 'vct'. An SD-JWT VC must use format 'dc+sd-jwt'.`
       )
@@ -1198,17 +1198,17 @@ export class OpenId4VciHolderService {
         signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms
       } else {
         switch (credentialToRequest.configuration.format) {
-          case OpenId4VciCredentialFormatProfile.JwtVcJson:
-          case OpenId4VciCredentialFormatProfile.JwtVcJsonLd:
-          case OpenId4VciCredentialFormatProfile.SdJwtW3cVc:
-          case OpenId4VciCredentialFormatProfile.SdJwtDc:
-          case OpenId4VciCredentialFormatProfile.MsoMdoc:
+          case OpenId4VcCredentialFormatProfile.JwtVcJson:
+          case OpenId4VcCredentialFormatProfile.JwtVcJsonLd:
+          case OpenId4VcCredentialFormatProfile.SdJwtW3cVc:
+          case OpenId4VcCredentialFormatProfile.SdJwtDc:
+          case OpenId4VcCredentialFormatProfile.MsoMdoc:
             signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) =>
               proofSigningAlgsSupported.includes(signatureAlgorithm)
             )
             break
           // FIXME: this is wrong, as the proof type is separate from the credential signing alg
-          case OpenId4VciCredentialFormatProfile.LdpVc:
+          case OpenId4VcCredentialFormatProfile.LdpVc:
             signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) => {
               try {
                 const jwkClass = Kms.PublicJwk.supportedPublicJwkClassForSignatureAlgorithm(signatureAlgorithm)
@@ -1264,7 +1264,7 @@ export class OpenId4VciHolderService {
     credentialResponse: CredentialResponse | DeferredCredentialResponse,
     options: {
       verifyCredentialStatus: boolean
-      format: OpenId4VciCredentialFormatProfile
+      format: OpenId4VcCredentialFormatProfile
       credentialConfigurationId: string
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
       jwkThumbprintKmsKeyIdMapping?: Record<string, OpenId4VciKmsKeyIdMappingValue>
@@ -1288,10 +1288,7 @@ export class OpenId4VciHolderService {
     const notificationId = credentialResponse.notification_id
 
     const format = options.format
-    if (
-      format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc ||
-      format === OpenId4VciCredentialFormatProfile.SdJwtDc
-    ) {
+    if (format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc || format === OpenId4VcCredentialFormatProfile.SdJwtDc) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are a string. ${JSON.stringify(
@@ -1299,7 +1296,7 @@ export class OpenId4VciHolderService {
           )}`
         )
       }
-      if (format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
+      if (format === OpenId4VcCredentialFormatProfile.SdJwtDc) {
         const sdJwtVcApi = agentContext.dependencyManager.resolve(SdJwtVcApi)
         const verificationResults = await Promise.all(
           credentials.map(async (compactSdJwtVc, index) => {
@@ -1402,8 +1399,8 @@ export class OpenId4VciHolderService {
     }
 
     if (
-      options.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
-      options.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd
+      options.format === OpenId4VcCredentialFormatProfile.JwtVcJson ||
+      options.format === OpenId4VcCredentialFormatProfile.JwtVcJsonLd
     ) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
@@ -1449,7 +1446,7 @@ export class OpenId4VciHolderService {
       }
     }
 
-    if (format === OpenId4VciCredentialFormatProfile.LdpVc) {
+    if (format === OpenId4VcCredentialFormatProfile.LdpVc) {
       if (!credentials.every((c) => typeof c === 'object' && c !== null)) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are an object. ${JSON.stringify(
@@ -1500,7 +1497,7 @@ export class OpenId4VciHolderService {
       }
     }
 
-    if (format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+    if (format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are a string. ${JSON.stringify(

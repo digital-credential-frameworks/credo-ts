@@ -3,9 +3,9 @@ import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
 import { setupNockToExpress } from '../../../tests/nockToExpress'
 import {
+  OpenId4VcCredentialFormatProfile,
   OpenId4VcIssuanceSessionState,
   type OpenId4VcIssuerModuleConfigOptions,
-  OpenId4VciCredentialFormatProfile,
   OpenId4VcModule,
 } from '../src'
 import type { OpenId4VciCredentialBindingResolver } from '../src/openid4vc-holder'
@@ -38,13 +38,13 @@ describe('OpenId4Vc Batch Issuance', () => {
           issuer: {
             baseUrl: issuerBaseUrl,
             credentialRequestToCredentialMapper: async ({ credentialConfiguration, holderBinding }) => {
-              if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+              if (credentialConfiguration.format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
                 if (holderBinding.bindingMethod !== 'jwk') {
                   throw new CredoError('Expected jwk binding method')
                 }
                 return {
                   type: 'credentials',
-                  format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+                  format: OpenId4VcCredentialFormatProfile.MsoMdoc,
                   credentials: holderBinding.keys.map((holderBinding, index) => ({
                     docType: credentialConfiguration.doctype,
                     holderKey: holderBinding.jwk,

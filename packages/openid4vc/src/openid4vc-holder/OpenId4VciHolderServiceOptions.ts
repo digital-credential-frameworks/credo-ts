@@ -16,7 +16,7 @@ import type {
   OpenId4VciKeyAttestationLevel,
   OpenId4VciMetadata,
 } from '../shared'
-import { OpenId4VciCredentialFormatProfile } from '../shared/models/OpenId4VciCredentialFormatProfile'
+import { OpenId4VcCredentialFormatProfile } from '../shared/models/OpenId4VcCredentialFormatProfile'
 import type { OpenId4VciNotificationEvent } from '../shared/models/OpenId4VciNotificationEvent'
 
 /**
@@ -27,20 +27,20 @@ export type OpenId4VciKmsKeyIdMappingValue = string | { kmsKeyId: string; kmsBac
 export { OpenId4VciAuthorizationFlow }
 
 export type OpenId4VciSupportedCredentialFormats =
-  | OpenId4VciCredentialFormatProfile.JwtVcJson
-  | OpenId4VciCredentialFormatProfile.JwtVcJsonLd
-  | OpenId4VciCredentialFormatProfile.SdJwtW3cVc
-  | OpenId4VciCredentialFormatProfile.SdJwtDc
-  | OpenId4VciCredentialFormatProfile.LdpVc
-  | OpenId4VciCredentialFormatProfile.MsoMdoc
+  | OpenId4VcCredentialFormatProfile.JwtVcJson
+  | OpenId4VcCredentialFormatProfile.JwtVcJsonLd
+  | OpenId4VcCredentialFormatProfile.SdJwtW3cVc
+  | OpenId4VcCredentialFormatProfile.SdJwtDc
+  | OpenId4VcCredentialFormatProfile.LdpVc
+  | OpenId4VcCredentialFormatProfile.MsoMdoc
 
 export const openId4VciSupportedCredentialFormats: OpenId4VciSupportedCredentialFormats[] = [
-  OpenId4VciCredentialFormatProfile.JwtVcJson,
-  OpenId4VciCredentialFormatProfile.JwtVcJsonLd,
-  OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
-  OpenId4VciCredentialFormatProfile.SdJwtDc,
-  OpenId4VciCredentialFormatProfile.LdpVc,
-  OpenId4VciCredentialFormatProfile.MsoMdoc,
+  OpenId4VcCredentialFormatProfile.JwtVcJson,
+  OpenId4VcCredentialFormatProfile.JwtVcJsonLd,
+  OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
+  OpenId4VcCredentialFormatProfile.SdJwtDc,
+  OpenId4VcCredentialFormatProfile.LdpVc,
+  OpenId4VcCredentialFormatProfile.MsoMdoc,
 ]
 
 export type OpenId4VciSignedMetadataPolicy = 'required' | 'preferred' | 'disallowed'

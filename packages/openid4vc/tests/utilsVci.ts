@@ -1,11 +1,11 @@
 import { Kms } from '@credo-ts/core'
 import type { OpenId4VciCredentialConfigurationSupportedWithFormats } from '../src'
 
-import { OpenId4VciCredentialFormatProfile } from '../src'
+import { OpenId4VcCredentialFormatProfile } from '../src'
 
 export const openBadgeCredential = {
   id: '/credentials/OpenBadgeCredential',
-  format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+  format: OpenId4VcCredentialFormatProfile.JwtVcJson,
   credential_definition: {
     type: ['VerifiableCredential', 'OpenBadgeCredential'],
   },
@@ -21,7 +21,7 @@ export const openBadgeCredential = {
 
 export const universityDegreeCredential = {
   id: '/credentials/UniversityDegreeCredential',
-  format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+  format: OpenId4VcCredentialFormatProfile.JwtVcJson,
   credential_definition: {
     type: ['VerifiableCredential', 'UniversityDegreeCredential'],
   },
@@ -37,7 +37,7 @@ export const universityDegreeCredential = {
 
 export const universityDegreeCredentialLd = {
   id: '/credentials/UniversityDegreeCredentialLd',
-  format: OpenId4VciCredentialFormatProfile.JwtVcJsonLd,
+  format: OpenId4VcCredentialFormatProfile.JwtVcJsonLd,
   credential_definition: {
     type: ['VerifiableCredential', 'UniversityDegreeCredential'],
     '@context': ['context'],
@@ -54,7 +54,7 @@ export const universityDegreeCredentialLd = {
 
 export const universityDegreeCredentialSdJwt = {
   id: 'https://openid4vc-issuer.com/credentials/UniversityDegreeCredentialSdJwt',
-  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+  format: OpenId4VcCredentialFormatProfile.SdJwtDc,
   vct: 'UniversityDegreeCredential',
   cryptographic_binding_methods_supported: ['did:key'],
   proof_types_supported: {
@@ -68,7 +68,7 @@ export const universityDegreeCredentialSdJwt = {
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
 export const universityDegreeCredentialConfigurationSupported = {
-  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+  format: OpenId4VcCredentialFormatProfile.SdJwtDc,
   scope: 'UniversityDegreeCredential',
   vct: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -83,7 +83,7 @@ export const universityDegreeCredentialConfigurationSupported = {
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
 export const universityDegreeCredentialConfigurationSupportedJwkOnly = {
-  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+  format: OpenId4VcCredentialFormatProfile.SdJwtDc,
   scope: 'UniversityDegreeCredential',
   vct: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -98,7 +98,7 @@ export const universityDegreeCredentialConfigurationSupportedJwkOnly = {
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
 export const universityDegreeCredentialConfigurationSupportedMdoc = {
-  format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+  format: OpenId4VcCredentialFormatProfile.MsoMdoc,
   scope: 'UniversityDegreeCredential',
   doctype: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -109,7 +109,7 @@ export const universityDegreeCredentialConfigurationSupportedMdoc = {
 
 export const universityDegreeCredentialSdJwt2 = {
   id: 'https://openid4vc-issuer.com/credentials/UniversityDegreeCredentialSdJwt2',
-  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+  format: OpenId4VcCredentialFormatProfile.SdJwtDc,
   vct: 'UniversityDegreeCredential2',
   proof_types_supported: {
     jwt: {

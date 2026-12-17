@@ -61,6 +61,7 @@ import type {
   OpenId4VcVerificationTypes,
   OpenId4VpAuthorizationRequestPayload,
 } from '../shared/index'
+import { OpenId4VcCredentialFormatProfile } from '../shared/models'
 import { storeActorIdForContextCorrelationId } from '../shared/router'
 import { getSdJwtVcTransactionDataHashes } from '../shared/transactionData'
 import {
@@ -145,7 +146,7 @@ export class OpenId4VpVerifierService {
 
     // Before OpenID4VP 1.0 an SD-JWT VC was requested with `vc+sd-jwt`, which is now only the W3C SD-JWT format
     const legacySdJwtVcQuery = options.dcql.query.credentials.find(
-      (c) => c.format === 'vc+sd-jwt' && c.meta && 'vct_values' in c.meta
+      (c) => c.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && c.meta && 'vct_values' in c.meta
     )
     if (legacySdJwtVcQuery) {
       throw new CredoError(
@@ -833,43 +834,43 @@ export class OpenId4VpVerifierService {
       // We only include the vp_formats_supported for formats we're requesting.
       // TODO: should allow dynamically setting the supported algs
       vp_formats_supported: {
-        ...(dcqlQueryFormats.has('dc+sd-jwt')
+        ...(dcqlQueryFormats.has(OpenId4VcCredentialFormatProfile.SdJwtDc)
           ? {
-              'dc+sd-jwt': {
+              [OpenId4VcCredentialFormatProfile.SdJwtDc]: {
                 'kb-jwt_alg_values': supportedAlgs,
                 'sd-jwt_alg_values': supportedAlgs,
               },
             }
           : {}),
 
-        ...(dcqlQueryFormats.has('vc+sd-jwt')
+        ...(dcqlQueryFormats.has(OpenId4VcCredentialFormatProfile.SdJwtW3cVc)
           ? {
-              'vc+sd-jwt': {
+              [OpenId4VcCredentialFormatProfile.SdJwtW3cVc]: {
                 alg_values: supportedAlgs,
               },
             }
           : {}),
 
-        ...(dcqlQueryFormats.has('mso_mdoc')
+        ...(dcqlQueryFormats.has(OpenId4VcCredentialFormatProfile.MsoMdoc)
           ? {
-              mso_mdoc: {
+              [OpenId4VcCredentialFormatProfile.MsoMdoc]: {
                 deviceauth_alg_values: mdocSupportedCoseSignatureAlgorithms,
                 issuerauth_alg_values: mdocSupportedCoseSignatureAlgorithms,
               },
             }
           : {}),
 
-        ...(dcqlQueryFormats.has('jwt_vc_json')
+        ...(dcqlQueryFormats.has(OpenId4VcCredentialFormatProfile.JwtVcJson)
           ? {
-              jwt_vc_json: {
+              [OpenId4VcCredentialFormatProfile.JwtVcJson]: {
                 alg_values: supportedAlgs,
               },
             }
           : {}),
 
-        ...(dcqlQueryFormats.has('ldp_vc')
+        ...(dcqlQueryFormats.has(OpenId4VcCredentialFormatProfile.LdpVc)
           ? {
-              ldp_vc: {
+              [OpenId4VcCredentialFormatProfile.LdpVc]: {
                 proof_type_values: supportedProofTypes as [string, ...string[]],
               },
             }
@@ -967,7 +968,10 @@ export class OpenId4VpVerifierService {
         // chain is resolved once, before deciding which issuers to trust, and set on the
         // presentation so DCQL matching reuses it. Both see the same chain.
         const credentialQuery = options.dcql.query.credentials.find(({ id }) => id === options.dcql.credentialQueryId)
-        const requestedVcts = credentialQuery?.format === 'dc+sd-jwt' ? credentialQuery.meta?.vct_values : undefined
+        const requestedVcts =
+          credentialQuery?.format === OpenId4VcCredentialFormatProfile.SdJwtDc
+            ? credentialQuery.meta?.vct_values
+            : undefined
         if (requestedVcts && !requestedVcts.includes(sdJwtVc.payload.vct)) {
           const resolvedTypeMetadata = await sdJwtVcApi.fetchTypeMetadata(sdJwtVc, {
             throwErrorOnFetchError: false,

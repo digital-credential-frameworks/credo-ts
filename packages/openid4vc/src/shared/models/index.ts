@@ -57,8 +57,8 @@ export type OpenId4VpAuthorizationRequestPayload = Openid4vpAuthorizationRequest
 export type OpenId4VpAuthorizationResponsePayload = Openid4vpAuthorizationResponse
 
 export * from './CredentialHolderBinding'
+export * from './OpenId4VcCredentialFormatProfile'
 export * from './OpenId4VciAuthorizationServerConfig'
-export * from './OpenId4VciCredentialFormatProfile'
 export * from './OpenId4VciKeyAttestationLevel'
 export * from './OpenId4VciNotificationEvent'
 export * from './OpenId4VcJwtIssuer'

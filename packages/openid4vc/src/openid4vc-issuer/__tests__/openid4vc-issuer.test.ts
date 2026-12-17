@@ -53,7 +53,7 @@ import type {
   OpenId4VciIssuerInfo,
   OpenId4VciMetadata,
 } from '../../shared'
-import { OpenId4VciCredentialFormatProfile } from '../../shared'
+import { OpenId4VcCredentialFormatProfile } from '../../shared'
 import { getOid4vcEncryptJweCallback } from '../../shared/callbacks'
 import { getAccessTokenJwks } from '../../shared/localJwks'
 import { getAccessTokenSigner, getThumbprintKid } from '../../shared/utils'
@@ -76,7 +76,7 @@ const decryptedWith = (keyId: string, backend: string | undefined) =>
 
 const openBadgeCredential = {
   id: 'openBadgeCredential',
-  format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+  format: OpenId4VcCredentialFormatProfile.JwtVcJson,
   credential_definition: {
     type: ['VerifiableCredential', 'OpenBadgeCredential'],
   },
@@ -84,7 +84,7 @@ const openBadgeCredential = {
 
 const openBadgeCredentialSdJwtVc = {
   id: 'openBadgeCredentialSdJwtVc',
-  format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+  format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
   credential_definition: {
     type: ['VerifiableCredential', 'OpenBadgeCredentialSdJwtVc'],
   },
@@ -92,7 +92,7 @@ const openBadgeCredentialSdJwtVc = {
 
 const universityDegreeCredential = {
   id: 'universityDegreeCredential',
-  format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+  format: OpenId4VcCredentialFormatProfile.JwtVcJson,
   credential_definition: {
     type: ['VerifiableCredential', 'UniversityDegreeCredential'],
   },
@@ -100,7 +100,7 @@ const universityDegreeCredential = {
 
 const universityDegreeCredentialLd = {
   id: 'universityDegreeCredentialLd',
-  format: OpenId4VciCredentialFormatProfile.JwtVcJsonLd,
+  format: OpenId4VcCredentialFormatProfile.JwtVcJsonLd,
   credential_definition: {
     '@context': [],
     type: ['VerifiableCredential', 'UniversityDegreeCredential'],
@@ -109,7 +109,7 @@ const universityDegreeCredentialLd = {
 
 const verifiableCredentialLdpVc = {
   id: 'verifiableCredentialLdpVc',
-  format: OpenId4VciCredentialFormatProfile.LdpVc,
+  format: OpenId4VcCredentialFormatProfile.LdpVc,
   credential_definition: {
     '@context': ['https://www.w3.org/2018/credentials/v1'],
     type: ['VerifiableCredential'],
@@ -118,7 +118,7 @@ const verifiableCredentialLdpVc = {
 
 const universityDegreeCredentialSdJwt = {
   id: 'universityDegreeCredentialSdJwt',
-  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
+  format: OpenId4VcCredentialFormatProfile.SdJwtDc,
   vct: 'UniversityDegreeCredential',
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
@@ -1995,7 +1995,7 @@ describe('OpenId4VcIssuer', () => {
   it('rejects an SD-JWT VC credential configuration with format vc+sd-jwt', async () => {
     const legacySdJwtVc = {
       id: 'legacySdJwtVc',
-      format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+      format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
       vct: 'UniversityDegreeCredential',
     } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
     const error = "Credential configuration 'legacySdJwtVc' has format 'vc+sd-jwt' with a 'vct'."

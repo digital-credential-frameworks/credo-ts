@@ -18,6 +18,7 @@ import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
 import { setupNockToExpress } from '../../../tests/nockToExpress'
 import {
+  OpenId4VcCredentialFormatProfile,
   OpenId4VcIssuanceSessionState,
   OpenId4VcIssuerApi,
   OpenId4VcIssuerModuleConfig,
@@ -25,7 +26,6 @@ import {
   OpenId4VcIssuerRecord,
   OpenId4VcIssuerService,
   type OpenId4VciCredentialConfigurationSupportedWithFormats,
-  OpenId4VciCredentialFormatProfile,
   OpenId4VciHolderService,
   OpenId4VciKeyAttestationLevel,
   type OpenId4VciVerifiedRequestHandlerOptions,
@@ -42,7 +42,7 @@ const highLevels = [OpenId4VciKeyAttestationLevel.High]
 const moderateLevels = [OpenId4VciKeyAttestationLevel.Moderate]
 
 const universityDegreeCredentialConfigurationSupportedMdoc = {
-  format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+  format: OpenId4VcCredentialFormatProfile.MsoMdoc,
   scope: 'UniversityDegreeCredential',
   doctype: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -67,7 +67,7 @@ const universityDegreeCredentialConfigurationSupportedMdoc = {
 // Only requires the `moderate` level, used to verify that a stronger attested level (`high`)
 // satisfies a weaker required level.
 const universityDegreeModerateCredentialConfigurationSupportedMdoc = {
-  format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+  format: OpenId4VcCredentialFormatProfile.MsoMdoc,
   scope: 'UniversityDegreeCredentialModerate',
   doctype: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -193,7 +193,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
             },
             credentialRequestToCredentialMapper: async ({ holderBinding, credentialConfiguration }) => {
               mappedHolderBinding = holderBinding
-              if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+              if (credentialConfiguration.format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
                 if (holderBinding.bindingMethod !== 'jwk') {
                   throw new CredoError('Expected jwk binding method')
                 }
@@ -223,7 +223,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
 
                 return {
                   type: 'credentials',
-                  format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+                  format: OpenId4VcCredentialFormatProfile.MsoMdoc,
                   credentials: holderBinding.keys.map((holderBinding, index) => ({
                     docType: credentialConfiguration.doctype,
                     holderKey: holderBinding.jwk,

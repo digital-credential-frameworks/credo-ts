@@ -1,6 +1,7 @@
 import type {
   AgentContext,
   DcqlCredentialsForRequest,
+  DcqlQuery,
   EncodedX509Certificate,
   HashName,
   MdocSessionTranscriptOptions,
@@ -33,6 +34,7 @@ import {
 import type { Jwk } from '@owf/jose'
 import type { OpenId4VpAuthorizationRequestPayload } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
+import { OpenId4VcCredentialFormatProfile } from '../shared/models'
 import { getSupportedEncryptionJwks } from '../shared/utils'
 import type {
   OpenId4VpAcceptAuthorizationRequestOptions,
@@ -77,7 +79,10 @@ export class OpenId4VpHolderService {
 
     // Before OpenID4VP 1.0 an SD-JWT VC was requested with `vc+sd-jwt`, which is now only the W3C SD-JWT format
     const legacySdJwtVcQuery = dcqlQuery.credentials.find(
-      (credential) => credential.format === 'vc+sd-jwt' && credential.meta && 'vct_values' in credential.meta
+      (credential) =>
+        credential.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc &&
+        credential.meta &&
+        'vct_values' in credential.meta
     )
     if (legacySdJwtVcQuery) {
       throw new Oauth2ServerErrorResponseError({
@@ -665,7 +670,13 @@ export class OpenId4VpHolderService {
 }
 
 // The DCQL formats this agent can present
-const supportedDcqlFormats = ['dc+sd-jwt', 'vc+sd-jwt', 'mso_mdoc', 'jwt_vc_json', 'ldp_vc']
+const supportedDcqlFormats: string[] = [
+  OpenId4VcCredentialFormatProfile.SdJwtDc,
+  OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
+  OpenId4VcCredentialFormatProfile.MsoMdoc,
+  OpenId4VcCredentialFormatProfile.JwtVcJson,
+  OpenId4VcCredentialFormatProfile.LdpVc,
+] satisfies DcqlQuery['credentials'][number]['format'][]
 
 /**
  * [OpenID4VP 1.0] Section 8.5: `vp_formats_not_supported` when none of the requested formats are supported.

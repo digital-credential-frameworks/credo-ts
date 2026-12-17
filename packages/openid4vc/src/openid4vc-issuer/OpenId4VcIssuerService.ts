@@ -58,7 +58,7 @@ import type {
   OpenId4VcJwtIssuer,
   VerifiedOpenId4VcCredentialHolderBinding,
 } from '../shared'
-import { keyAttestationLevelSatisfies, OpenId4VciCredentialFormatProfile } from '../shared'
+import { keyAttestationLevelSatisfies, OpenId4VcCredentialFormatProfile } from '../shared'
 import { dynamicOid4vciClientAuthentication, getOid4vcCallbacks } from '../shared/callbacks'
 import { getDpopOptions } from '../shared/dpop'
 import {
@@ -2526,7 +2526,7 @@ export class OpenId4VcIssuerService {
     }
   ): Promise<{
     credentials: string[] | Record<string, unknown>[]
-    format: `${OpenId4VciCredentialFormatProfile}`
+    format: `${OpenId4VcCredentialFormatProfile}`
   }> {
     const { credentialConfiguration, expectedLength, holderBinding } = options
 
@@ -2538,12 +2538,12 @@ export class OpenId4VcIssuerService {
     }
 
     const claimFormats: Record<string, ClaimFormat> = {
-      [OpenId4VciCredentialFormatProfile.JwtVcJson]: ClaimFormat.JwtVc,
-      [OpenId4VciCredentialFormatProfile.JwtVcJsonLd]: ClaimFormat.JwtVc,
-      [OpenId4VciCredentialFormatProfile.LdpVc]: ClaimFormat.LdpVc,
-      [OpenId4VciCredentialFormatProfile.MsoMdoc]: ClaimFormat.MsoMdoc,
-      [OpenId4VciCredentialFormatProfile.SdJwtDc]: ClaimFormat.SdJwtDc,
-      [OpenId4VciCredentialFormatProfile.SdJwtW3cVc]: ClaimFormat.SdJwtW3cVc,
+      [OpenId4VcCredentialFormatProfile.JwtVcJson]: ClaimFormat.JwtVc,
+      [OpenId4VcCredentialFormatProfile.JwtVcJsonLd]: ClaimFormat.JwtVc,
+      [OpenId4VcCredentialFormatProfile.LdpVc]: ClaimFormat.LdpVc,
+      [OpenId4VcCredentialFormatProfile.MsoMdoc]: ClaimFormat.MsoMdoc,
+      [OpenId4VcCredentialFormatProfile.SdJwtDc]: ClaimFormat.SdJwtDc,
+      [OpenId4VcCredentialFormatProfile.SdJwtW3cVc]: ClaimFormat.SdJwtW3cVc,
     }
     const expectedClaimFormat = claimFormats[credentialConfiguration.format]
     if (signOptions.format !== expectedClaimFormat) {
@@ -2595,7 +2595,7 @@ export class OpenId4VcIssuerService {
         credentials: await Promise.all(
           signOptions.credentials.map((credential) =>
             sdJwtVcApi
-              .sign({ ...credential, headerType: OpenId4VciCredentialFormatProfile.SdJwtDc })
+              .sign({ ...credential, headerType: OpenId4VcCredentialFormatProfile.SdJwtDc })
               .then((signed) => signed.compact)
           )
         ),
@@ -2612,7 +2612,7 @@ export class OpenId4VcIssuerService {
 
       const mdocApi = agentContext.dependencyManager.resolve(MdocApi)
       return {
-        format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+        format: OpenId4VcCredentialFormatProfile.MsoMdoc,
         credentials: await Promise.all(
           signOptions.credentials.map((credential) => mdocApi.sign(credential).then((signed) => signed.base64Url))
         ),
@@ -2877,7 +2877,7 @@ export function assertCredentialConfigurationsSupported(
   credentialConfigurationsSupported: OpenId4VcIssuerRecord['credentialConfigurationsSupported'] | undefined
 ) {
   for (const [id, configuration] of Object.entries(credentialConfigurationsSupported ?? {})) {
-    if (configuration.format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
+    if (configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
       throw new CredoError(
         `Credential configuration '${id}' has format 'vc+sd-jwt' with a 'vct'. Use format 'dc+sd-jwt' for an SD-JWT VC, 'vc+sd-jwt' is only for a W3C VCDM 2.0 secured with SD-JWT.`
       )
