@@ -219,7 +219,9 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
     const recipientCount = encryptedMessage.recipients.length
     const maxRecipients = this.config.maxV2EnvelopeRecipients
     if (recipientCount > maxRecipients) {
-      throw new CredoError(`DIDComm v2 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+      throw new DidCommInvalidMessageError(
+        `DIDComm v2 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`
+      )
     }
 
     // The kids name the keys to look up, and come from the sender

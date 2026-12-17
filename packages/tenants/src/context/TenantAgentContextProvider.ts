@@ -193,7 +193,9 @@ export class TenantAgentContextProvider implements AgentContextProvider {
     const recipientCount = jweProtected.recipients.length
     const maxRecipients = this.rootAgentContext.dependencyManager.resolve(DidCommModuleConfig).maxV1EnvelopeRecipients
     if (recipientCount > maxRecipients) {
-      throw new CredoError(`DIDComm v1 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`)
+      throw new DidCommInvalidMessageError(
+        `DIDComm v1 message has ${recipientCount} recipients, the maximum is ${maxRecipients}`
+      )
     }
 
     const recipientKeys: Kms.PublicJwk[] = []

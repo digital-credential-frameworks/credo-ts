@@ -250,9 +250,9 @@ describe('TenantAgentContextProvider', () => {
         protected: JsonEncoder.toBase64Url({ recipients: Array(count).fill(recipient) }),
       })
 
-      await expect(
-        tenantAgentContextProvider.getContextForInboundMessage(messageWithRecipients(maxRecipients + 1))
-      ).rejects.toThrow(`has ${maxRecipients + 1} recipients, the maximum is ${maxRecipients}`)
+      const context = tenantAgentContextProvider.getContextForInboundMessage(messageWithRecipients(maxRecipients + 1))
+      await expect(context).rejects.toThrow(`has ${maxRecipients + 1} recipients, the maximum is ${maxRecipients}`)
+      await expect(context).rejects.toBeInstanceOf(DidCommInvalidMessageError)
       expect(tenantRecordService.findTenantRoutingRecordByRecipientKey).not.toHaveBeenCalled()
 
       await expect(

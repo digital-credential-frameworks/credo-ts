@@ -21,6 +21,7 @@ import {
 import { Agent } from '../../../../core/src/agent/Agent'
 import { JsonEncoder } from '../../../../core/src/utils/JsonEncoder'
 import { getAgentOptions } from '../../../../core/tests/helpers'
+import { DidCommInvalidMessageError } from '../../errors'
 import { DidCommTrustPingMessage } from '../../modules/connections/messages'
 import { DidCommDidExchangeRole, DidCommDidExchangeState } from '../../modules/connections/models'
 import { DidCommConnectionRecord } from '../../modules/connections/repository'
@@ -577,9 +578,9 @@ describe('DidCommV2Envelope', () => {
     const resolveRecipientKey = vi.spyOn(DidCommV2KeyResolver.prototype, 'resolveRecipientKey').mockResolvedValue(null)
 
     try {
-      await expect(envelope.unpack(agent.context, messageWithRecipients(9))).rejects.toThrow(
-        'has 9 recipients, the maximum is 8'
-      )
+      const unpacked = envelope.unpack(agent.context, messageWithRecipients(9))
+      await expect(unpacked).rejects.toThrow('has 9 recipients, the maximum is 8')
+      await expect(unpacked).rejects.toBeInstanceOf(DidCommInvalidMessageError)
       expect(resolveRecipientKey).not.toHaveBeenCalled()
 
       await expect(envelope.unpack(agent.context, messageWithRecipients(8))).rejects.toThrow(
