@@ -784,6 +784,34 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     warnSpy.mockRestore()
   })
 
+  it('rejects an authorization response without the session query param', async () => {
+    const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+    const { verificationSession } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+      verifierId: openIdVerifier.verifierId,
+      requestSigner: { method: 'none' },
+      responseMode: 'direct_post',
+      dcql: { query: openBadgeDcqlQuery },
+    })
+
+    const response = await fetch(`${verificationBaseUrl}/${openIdVerifier.verifierId}/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        state: verificationSession.requestPayload.state as string,
+        vp_token: JSON.stringify({ OpenBadgeCredentialDescriptor: ['ey.ey.S'] }),
+      }).toString(),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      error: 'invalid_request',
+      error_description: "Missing or invalid 'session' query param",
+    })
+    expect(await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)).toMatchObject({
+      state: OpenId4VcVerificationSessionState.RequestCreated,
+    })
+  })
+
   it('Invalid verifier attestation in combination with dcql', async () => {
     const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
 

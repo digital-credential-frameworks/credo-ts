@@ -1,7 +1,7 @@
 import { AgentContext } from '@credo-ts/core'
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 // FIXME: export parseOpenid4VpAuthorizationResponsePayload from openid4vp
-import { Openid4vpAuthorizationResponseError, zOpenid4vpAuthorizationResponse } from '@openid4vc/openid4vp'
+import { Openid4vpAuthorizationResponseError } from '@openid4vc/openid4vp'
 import { ValidationError } from '@owf/identity-common'
 import type { NextFunction, Request, Response, Router } from 'express'
 import {
@@ -104,82 +104,37 @@ async function getVerificationSession(
   )
 
   try {
-    if (request.query.session) {
-      if (typeof request.query.session !== 'string') {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Unexpected value for 'session' query param`
-        )
-        return { success: false }
-      }
-
-      const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
-        verifierId: verifier.verifierId,
-        authorizationRequestId: request.query.session,
-      })
-
-      if (!verificationSession) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Invalid 'session' parameter`
-        )
-        return { success: false }
-      }
-
-      return { success: true, verificationSession }
+    // The response_uri of each request has the session query param, which a wallet posts the response to unchanged
+    if (typeof request.query.session !== 'string') {
+      sendErrorResponse(
+        response,
+        next,
+        agentContext.config.logger,
+        400,
+        Oauth2ErrorCodes.InvalidRequest,
+        `Missing or invalid 'session' query param`
+      )
+      return { success: false }
     }
 
-    const parsedResponse = zOpenid4vpAuthorizationResponse.safeParse(request.body)
-    if (parsedResponse.success) {
-      if (!parsedResponse.data.state) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Missing required 'state' parameter in response without response encryption`
-        )
-        return { success: false }
-      }
+    const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
+      verifierId: verifier.verifierId,
+      authorizationRequestId: request.query.session,
+    })
 
-      const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
-        payloadState: parsedResponse.data.state,
-        verifierId: verifier.verifierId,
-      })
-
-      if (!verificationSession) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Invalid 'state' parameter`
-        )
-        return { success: false }
-      }
-
-      return { success: true, verificationSession }
+    if (!verificationSession) {
+      sendErrorResponse(
+        response,
+        next,
+        agentContext.config.logger,
+        400,
+        Oauth2ErrorCodes.InvalidRequest,
+        `Invalid 'session' parameter`
+      )
+      return { success: false }
     }
 
-    sendErrorResponse(
-      response,
-      next,
-      agentContext.config.logger,
-      400,
-      Oauth2ErrorCodes.InvalidRequest,
-      'Invalid response'
-    )
-    return { success: false }
+    return { success: true, verificationSession }
   } catch (error) {
     sendUnknownServerErrorResponse(response, next, agentContext.config.logger, error)
     return { success: false }

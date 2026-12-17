@@ -502,9 +502,7 @@ export class OpenId4VpVerifierService {
       // In a DC API request the audience is always origin: (not the client id)
       const audience = isDcApiRequest ? `origin:${options.origin}` : clientId
 
-      const responseUri = isOpenid4vpAuthorizationRequestDcApi(authorizationRequest)
-        ? undefined
-        : authorizationRequest.response_uri
+      const responseUri = isDcApiRequest ? undefined : authorizationRequest.response_uri
 
       if (result.type !== 'dcql') {
         throw new Oauth2ServerErrorResponseError({

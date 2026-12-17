@@ -6,7 +6,16 @@ import type {
   MdocSessionTranscriptOptions,
   X509Certificate,
 } from '@credo-ts/core'
-import { ClaimFormat, CredoError, DcqlService, Hasher, injectable, Kms, TypedArrayEncoder } from '@credo-ts/core'
+import {
+  ClaimFormat,
+  CredoError,
+  DcqlService,
+  Hasher,
+  injectable,
+  Kms,
+  mapNonEmptyArray,
+  TypedArrayEncoder,
+} from '@credo-ts/core'
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 import {
   extractEncryptionJwkFromJwks,
@@ -278,10 +287,7 @@ export class OpenId4VpHolderService {
       credentialsToTransactionData[credentialId].push(transactionDataEntry)
     })
 
-    // Widened so entries can be updated with a plain array map
-    const updatedCredentials: Record<string, Array<DcqlCredentialsForRequest[string][number]>> = {
-      ...selectedCredentials,
-    }
+    const updatedCredentials: DcqlCredentialsForRequest = { ...selectedCredentials }
     for (const [credentialId, entries] of Object.entries(credentialsToTransactionData)) {
       const allowedHashAlgs = entries.reduce<string[] | undefined>(
         (allowedHashValues, entry) =>
@@ -312,7 +318,7 @@ export class OpenId4VpHolderService {
         TypedArrayEncoder.toBase64Url(Hasher.hash(entry.encoded, transactionDataHahsesAlg))
       )
 
-      updatedCredentials[credentialId] = updatedCredentials[credentialId].map((credential) => {
+      updatedCredentials[credentialId] = mapNonEmptyArray(updatedCredentials[credentialId], (credential) => {
         if (credential.claimFormat !== ClaimFormat.SdJwtDc) {
           // We already verified this above
           throw new CredoError(
@@ -331,8 +337,7 @@ export class OpenId4VpHolderService {
       })
     }
 
-    // Only the additional payload was extended, so each entry keeps its length
-    return updatedCredentials as DcqlCredentialsForRequest
+    return updatedCredentials
   }
 
   public async acceptAuthorizationRequest(
@@ -367,7 +372,7 @@ export class OpenId4VpHolderService {
       : undefined
 
     let mdocSessionTranscript: MdocSessionTranscriptOptions
-    if (isOpenid4vpAuthorizationRequestDcApi(authorizationRequestPayload)) {
+    if (isDcApiRequest) {
       if (!options.origin) {
         throw new CredoError('Missing required parameter `origin` parameter for accepting openid4vp dc api requests.')
       }
