@@ -47,7 +47,7 @@ export interface OpenId4VcCredentialHolderJwkBinding {
   keys: Kms.PublicJwk[]
 }
 
-export type VerifiedOpenId4VcCredentialHolderBinding = {
+export type VerifiedOpenId4VcCredentialHolderBinding<KeyAttestationJwt extends string | undefined = string> = {
   proofType: 'jwt' | 'attestation'
 
   /**
@@ -61,7 +61,7 @@ export type VerifiedOpenId4VcCredentialHolderBinding = {
     /**
      * The compact key attestation JWT.
      */
-    jwt: string
+    jwt: KeyAttestationJwt
   }
 
   /**

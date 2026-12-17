@@ -2408,7 +2408,7 @@ export class OpenId4VcIssuerService {
     if (!result) {
       throw new Oauth2ServerErrorResponseError(
         { error: Oauth2ErrorCodes.ServerError },
-        { internalMessage: 'verifiedRequestHandler returned no result' }
+        { internalMessage: 'verifiedRequestHandler returned no result', status: 500 }
       )
     }
     if (result.success) return
@@ -2644,7 +2644,7 @@ export class OpenId4VcIssuerService {
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
       expectedLength: number
       // Not stored on deferred transactions created before 0.6.3
-      holderBinding?: VerifiedOpenId4VcCredentialHolderBinding
+      holderBinding?: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>
     }
   ): Promise<{
     credentials: string[] | Record<string, unknown>[]
@@ -2817,7 +2817,7 @@ export class OpenId4VcIssuerService {
  */
 function findCredentialNotBoundToHolderBindingKey(
   signOptions: OpenId4VciSignCredentials,
-  holderBinding: VerifiedOpenId4VcCredentialHolderBinding,
+  holderBinding: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>,
   bindingRequired: boolean
 ) {
   type HolderBindingKey = VerifiedOpenId4VcCredentialHolderBinding['keys'][number]

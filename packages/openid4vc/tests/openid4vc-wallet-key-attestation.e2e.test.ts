@@ -125,15 +125,17 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
   // A wallet attestation that differs from `walletAttestationJwt`, for the same wallet instance key and client id
   const createNewerWalletAttestationJwt = async () => {
     const { header, payload } = decodeJwt({ jwt: walletAttestationJwt })
-    const { jwt } = await getOid4vcCallbacks(holder.agent.context).signJwt(
-      {
+    const { jwt } = await signJwt({
+      signer: {
         method: 'x5c',
         alg: 'ES256',
         x5c: [walletProviderCertificate.toString('base64')],
         kid: walletProviderCertificate.publicJwk.keyId,
       },
-      { header, payload: { ...payload, iat: Number(payload.iat) + 1 } }
-    )
+      signJwsCallback: getOid4vcCallbacks(holder.agent.context).signJws,
+      header,
+      payload: { ...payload, iat: Number(payload.iat) + 1 },
+    })
     return jwt
   }
 
@@ -1827,18 +1829,17 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       const { challenge } = await issuer.agent.dependencyManager
         .resolve(OpenId4VcIssuerService)
         .createClientAttestationChallenge(issuer.agent.context, chainedIssuerRecord)
-      const { jwt: clientAttestationPopJwt } = await getOid4vcCallbacks(holder.agent.context).signJwt(
-        {
+      const { jwt: clientAttestationPopJwt } = await signJwt({
+        signer: {
           method: 'jwk',
           alg: Kms.KnownJwaSignatureAlgorithms.ES256,
           publicJwk: walletInstanceKey.toJson() as Jwk,
           kid: walletInstanceKey.keyId,
         },
-        {
-          header: { typ: 'oauth-client-attestation-pop+jwt', alg: Kms.KnownJwaSignatureAlgorithms.ES256 },
-          payload: { aud: authorizationServer, iat: utils.dateToSeconds(new Date()), jti: utils.uuid(), challenge },
-        }
-      )
+        signJwsCallback: getOid4vcCallbacks(holder.agent.context).signJws,
+        header: { typ: 'oauth-client-attestation-pop+jwt', alg: Kms.KnownJwaSignatureAlgorithms.ES256 },
+        payload: { aud: authorizationServer, iat: utils.dateToSeconds(new Date()), jti: utils.uuid(), challenge },
+      })
 
       const response = await fetch(`${authorizationServer}/par`, {
         method: 'POST',
@@ -1947,10 +1948,10 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
 
     // A handler without a result, for example in plain JavaScript, fails the request
     const issuanceWithoutResult = await startIssuance()
-    const loggerInfo = vi.spyOn(issuer.agent.config.logger, 'info')
+    const loggerWarn = vi.spyOn(issuer.agent.config.logger, 'warn')
     handler.mockReturnValueOnce(undefined as unknown as OpenId4VciVerifiedRequestHandlerResult)
     await expect(issuanceWithoutResult.requestToken()).rejects.toThrow('server_error')
-    expect(loggerInfo).toHaveBeenCalledWith(
+    expect(loggerWarn).toHaveBeenCalledWith(
       expect.stringContaining('verifiedRequestHandler returned no result'),
       expect.anything()
     )
