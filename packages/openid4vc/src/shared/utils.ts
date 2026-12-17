@@ -270,21 +270,6 @@ export async function credoJwtIssuerToOpenId4VcJwtIssuer(
   throw new CredoError(`Unsupported jwt issuer method '${(createJwtIssuer as OpenId4VcJwtIssuer).method}'`)
 }
 
-export function parseIfJson<T>(input: T): T | Record<string, unknown> {
-  if (typeof input !== 'string') {
-    return input
-  }
-
-  try {
-    // Try to parse the string as JSON
-    return JSON.parse(input)
-  } catch (_error) {
-    /* empty */
-  }
-
-  return input
-}
-
 export function dcqlCredentialQueryToPresentationFormat(credential: DcqlQuery['credentials'][number]) {
   switch (credential.format) {
     case 'dc+sd-jwt':
