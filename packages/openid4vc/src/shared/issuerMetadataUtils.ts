@@ -19,7 +19,7 @@ export function assertW3cCredentialTypeMatchesConfiguration(
     credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
     credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd ||
     credentialConfiguration.format === OpenId4VciCredentialFormatProfile.LdpVc ||
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc
+    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc
       ? credentialConfiguration.credential_definition?.type
       : undefined
   const type = asArray(credentialType)

@@ -118,6 +118,25 @@ describe('OpenId4VcHolder', () => {
       }).proofTypes.jwt?.supportedSignatureAlgorithms
     }
 
+    it('rejects an SD-JWT VC credential configuration with format vc+sd-jwt', () => {
+      const holderService = holder.dependencyManager.resolve(OpenId4VciHolderService)
+
+      expect(() =>
+        // biome-ignore lint/complexity/useLiteralKeys: bracket access calls the private method with its real types
+        holderService['getProofOfPossessionRequirements'](holder.context, {
+          credentialToRequest: {
+            id: 'legacySdJwtVc',
+            configuration: {
+              format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+              vct: 'UniversityDegreeCredential',
+              proof_types_supported: { jwt: { proof_signing_alg_values_supported: ['EdDSA'] } },
+            },
+          },
+          possibleProofOfPossessionSignatureAlgorithms: ['EdDSA'],
+        })
+      ).toThrow("Requested credential with id 'legacySdJwtVc' has format 'vc+sd-jwt' with a 'vct'.")
+    })
+
     it.each([
       [['Ed25519Signature2018'], ['EdDSA']],
       [['Ed25519Signature2020'], ['EdDSA']],
@@ -275,7 +294,7 @@ describe('OpenId4VcHolder', () => {
         handleCredentialResponse(
           { credential: encoded },
           {
-            format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+            format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
             credential_definition: { type: ['VerifiableCredential', 'OpenBadgeCredential'] },
           }
         )
@@ -284,7 +303,7 @@ describe('OpenId4VcHolder', () => {
         handleCredentialResponse(
           { credential: encoded },
           {
-            format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+            format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
             credential_definition: { type: ['VerifiableCredential', 'UniversityDegreeCredential'] },
           }
         )

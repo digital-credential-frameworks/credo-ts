@@ -84,7 +84,7 @@ const openBadgeCredential = {
 
 const openBadgeCredentialSdJwtVc = {
   id: 'openBadgeCredentialSdJwtVc',
-  format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+  format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
   credential_definition: {
     type: ['VerifiableCredential', 'OpenBadgeCredentialSdJwtVc'],
   },
@@ -118,7 +118,7 @@ const verifiableCredentialLdpVc = {
 
 const universityDegreeCredentialSdJwt = {
   id: 'universityDegreeCredentialSdJwt',
-  format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
   vct: 'UniversityDegreeCredential',
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
@@ -551,6 +551,12 @@ describe('OpenId4VcIssuer', () => {
     const credentialInResponse = (
       credentialResponse.credentials?.[0] as { credential: string | Record<string, unknown> } | undefined
     )?.credential
+    if (credentialConfiguration.format === 'dc+sd-jwt' && typeof credentialInResponse === 'string') {
+      const api = agentContext.dependencyManager.resolve(SdJwtVcApi)
+      await api.verify({ sdJwtVc: credentialInResponse })
+      return
+    }
+
     if (credentialConfiguration.format === 'vc+sd-jwt' && typeof credentialInResponse === 'string') {
       if (credentialConfiguration.credential_definition?.type) {
         const w3cVerifiableCredential = W3cV2SdJwtVerifiableCredential.fromCompact(credentialInResponse)
@@ -571,12 +577,8 @@ describe('OpenId4VcIssuer', () => {
         ) {
           throw new Error('Invalid credential type')
         }
-
-        return
       }
 
-      const api = agentContext.dependencyManager.resolve(SdJwtVcApi)
-      await api.verify({ sdJwtVc: credentialInResponse })
       return
     }
 
@@ -1988,6 +1990,31 @@ describe('OpenId4VcIssuer', () => {
         credentialConfigurationsSupported: { openBadgeCredential },
       })
     ).rejects.toThrow(`Signing the credential issuer metadata with a 'jwk' signer is not supported.`)
+  })
+
+  it('rejects an SD-JWT VC credential configuration with format vc+sd-jwt', async () => {
+    const legacySdJwtVc = {
+      id: 'legacySdJwtVc',
+      format: OpenId4VciCredentialFormatProfile.SdJwtW3cVc,
+      vct: 'UniversityDegreeCredential',
+    } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
+    const error = "Credential configuration 'legacySdJwtVc' has format 'vc+sd-jwt' with a 'vct'."
+
+    await expect(
+      issuer.openid4vc.issuer.createIssuer({ credentialConfigurationsSupported: { legacySdJwtVc } })
+    ).rejects.toThrow(error)
+
+    await expect(
+      issuer.openid4vc.issuer.updateIssuerMetadata({
+        issuerId: openId4VcIssuer.issuerId,
+        credentialConfigurationsSupported: { legacySdJwtVc },
+      })
+    ).rejects.toThrow(error)
+
+    // Issuer records stored before the format was rejected can still have one
+    openId4VcIssuer.credentialConfigurationsSupported = { legacySdJwtVc }
+    await issuer.context.dependencyManager.resolve(OpenId4VcIssuerRepository).update(issuer.context, openId4VcIssuer)
+    await expect(issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)).rejects.toThrow(error)
   })
 
   it('re-signs the metadata with a stored x5c signer', async () => {

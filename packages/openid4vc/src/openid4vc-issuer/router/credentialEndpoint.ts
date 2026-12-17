@@ -1,9 +1,8 @@
 import { joinUriParts, utils } from '@credo-ts/core'
 import type { HttpMethod } from '@openid4vc/oauth2'
 import { Oauth2ErrorCodes, Oauth2ResourceUnauthorizedError, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import type { CredentialConfigurationsSupportedWithFormats } from '@openid4vc/openid4vci'
 import type { Response, Router } from 'express'
-import { getCredentialConfigurationsSupportedForScopes, type OpenId4VciParsedCredentialRequest } from '../../shared'
+import { type OpenId4VciParsedCredentialRequest } from '../../shared'
 import {
   getRequestContext,
   sendJsonResponse,
@@ -248,24 +247,12 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
     const isExistingSession = issuanceSession !== null
     if (!issuanceSession) {
       // No session bound to the access token. This is a dynamic (wallet-initiated) issuance request
-      // for an external authorization server. The credential configurations that can be issued are
-      // derived from the access token scope and the credential request.
-      const configurationsForScope = getCredentialConfigurationsSupportedForScopes(
-        issuerMetadata.credentialIssuer.credential_configurations_supported,
-        tokenPayload.scope?.split(' ') ?? []
-      )
+      // for an external authorization server. The access token scope must cover the requested credential
+      // configuration, so we don't create an issuance session that will fail immediately after.
+      const requestedScopes = tokenPayload.scope?.split(' ') ?? []
+      const { credentialConfigurationId, credentialConfiguration } = parsedCredentialRequest
 
-      // All credential configurations that match the request scope and credential request
-      // This is just so we don't create an issuance session that will fail immediately after
-      const configurationsForToken: CredentialConfigurationsSupportedWithFormats = configurationsForScope[
-        parsedCredentialRequest.credentialConfigurationId
-      ]
-        ? {
-            [parsedCredentialRequest.credentialConfigurationId]: parsedCredentialRequest.credentialConfiguration,
-          }
-        : {}
-
-      if (Object.keys(configurationsForToken).length === 0) {
+      if (!credentialConfiguration.scope || !requestedScopes.includes(credentialConfiguration.scope)) {
         return sendUnauthorizedError(
           response,
           next,
@@ -291,8 +278,8 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
           origin: 'credentialRequest',
           issuer,
           clientId: tokenPayload.client_id,
-          requestedScopes: tokenPayload.scope?.split(' ') ?? [],
-          requestedCredentialConfigurations: configurationsForToken,
+          requestedScopes,
+          requestedCredentialConfigurations: { [credentialConfigurationId]: credentialConfiguration },
           supportedAuthorizationFlows: ['external'],
           accessTokenPayload: tokenPayload,
         })

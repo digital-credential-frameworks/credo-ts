@@ -132,7 +132,7 @@ describe('OpenId4Vci (Deferred)', () => {
                 throw new Error('No verification method found')
               }
 
-              if (credentialFormat === 'vc+sd-jwt') {
+              if (credentialFormat === 'dc+sd-jwt') {
                 return {
                   type: 'credentials',
                   format: 'dc+sd-jwt',

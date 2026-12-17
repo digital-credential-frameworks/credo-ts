@@ -122,11 +122,7 @@ describe('OpenId4Vc', () => {
                 throw new Error('No verification method found')
               }
 
-              if (
-                (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc ||
-                  credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtDc) &&
-                credentialConfiguration.vct
-              ) {
+              if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
                 return {
                   type: 'credentials',
                   format: 'dc+sd-jwt',

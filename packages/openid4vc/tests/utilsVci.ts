@@ -54,7 +54,7 @@ export const universityDegreeCredentialLd = {
 
 export const universityDegreeCredentialSdJwt = {
   id: 'https://openid4vc-issuer.com/credentials/UniversityDegreeCredentialSdJwt',
-  format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
   vct: 'UniversityDegreeCredential',
   cryptographic_binding_methods_supported: ['did:key'],
   proof_types_supported: {
@@ -68,7 +68,7 @@ export const universityDegreeCredentialSdJwt = {
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
 export const universityDegreeCredentialConfigurationSupported = {
-  format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
   scope: 'UniversityDegreeCredential',
   vct: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -83,7 +83,7 @@ export const universityDegreeCredentialConfigurationSupported = {
 } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
 
 export const universityDegreeCredentialConfigurationSupportedJwkOnly = {
-  format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
   scope: 'UniversityDegreeCredential',
   vct: 'UniversityDegreeCredential',
   proof_types_supported: {
@@ -109,7 +109,7 @@ export const universityDegreeCredentialConfigurationSupportedMdoc = {
 
 export const universityDegreeCredentialSdJwt2 = {
   id: 'https://openid4vc-issuer.com/credentials/UniversityDegreeCredentialSdJwt2',
-  format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+  format: OpenId4VciCredentialFormatProfile.SdJwtDc,
   vct: 'UniversityDegreeCredential2',
   proof_types_supported: {
     jwt: {

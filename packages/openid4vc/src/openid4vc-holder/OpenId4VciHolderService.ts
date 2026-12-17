@@ -927,7 +927,7 @@ export class OpenId4VciHolderService {
       }
 
       // DIDs and mDOC are not compatible
-      if (configuration.format === 'mso_mdoc') {
+      if (configuration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
         throw new CredoError("Using a did for credential binding is not supported for the 'mso_mdoc' format.")
       }
 
@@ -987,10 +987,10 @@ export class OpenId4VciHolderService {
 
       // For W3C credentials (any variant) we only support binding to a DID.
       if (
-        configuration.format === 'jwt_vc_json' ||
-        configuration.format === 'jwt_vc_json-ld' ||
-        configuration.format === 'ldp_vc' ||
-        (configuration.format === 'vc+sd-jwt' && !configuration.vct)
+        configuration.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
+        configuration.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd ||
+        configuration.format === OpenId4VciCredentialFormatProfile.LdpVc ||
+        configuration.format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc
       ) {
         throw new CredoError(
           `Using a JWK for credential binding is not supported for the '${configuration.format}' format.`
@@ -1163,6 +1163,13 @@ export class OpenId4VciHolderService {
       )
     }
 
+    // Before OpenID4VCI 1.0 an SD-JWT VC was issued with 'vc+sd-jwt', which is now only a W3C VC secured with SD-JWT
+    if (configuration.format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
+      throw new CredoError(
+        `Requested credential with id '${configurationId}' has format 'vc+sd-jwt' with a 'vct'. An SD-JWT VC must use format 'dc+sd-jwt'.`
+      )
+    }
+
     // For each of the supported algs, find the key types, then find the proof types
     const signatureSuiteRegistry = agentContext.dependencyManager.resolve(SignatureSuiteRegistry)
 
@@ -1193,7 +1200,7 @@ export class OpenId4VciHolderService {
         switch (credentialToRequest.configuration.format) {
           case OpenId4VciCredentialFormatProfile.JwtVcJson:
           case OpenId4VciCredentialFormatProfile.JwtVcJsonLd:
-          case OpenId4VciCredentialFormatProfile.SdJwtVc:
+          case OpenId4VciCredentialFormatProfile.SdJwtW3cVc:
           case OpenId4VciCredentialFormatProfile.SdJwtDc:
           case OpenId4VciCredentialFormatProfile.MsoMdoc:
             signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) =>
@@ -1281,7 +1288,10 @@ export class OpenId4VciHolderService {
     const notificationId = credentialResponse.notification_id
 
     const format = options.format
-    if (format === OpenId4VciCredentialFormatProfile.SdJwtVc || format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
+    if (
+      format === OpenId4VciCredentialFormatProfile.SdJwtW3cVc ||
+      format === OpenId4VciCredentialFormatProfile.SdJwtDc
+    ) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are a string. ${JSON.stringify(
@@ -1289,7 +1299,7 @@ export class OpenId4VciHolderService {
           )}`
         )
       }
-      if (format === OpenId4VciCredentialFormatProfile.SdJwtDc || credentialConfiguration.vct) {
+      if (format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
         const sdJwtVcApi = agentContext.dependencyManager.resolve(SdJwtVcApi)
         const verificationResults = await Promise.all(
           credentials.map(async (compactSdJwtVc, index) => {

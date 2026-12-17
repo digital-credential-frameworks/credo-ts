@@ -103,7 +103,7 @@ describe('OpenId4Vc (Wallet Initiated Presentation During Issuance)', () => {
               }
               const fullName = `${credential.prettyClaims.given_name} ${credential.prettyClaims.family_name}`
 
-              if (credentialConfiguration.format === 'vc+sd-jwt' && credentialConfiguration.vct) {
+              if (credentialConfiguration.format === 'dc+sd-jwt') {
                 return {
                   type: 'credentials',
                   format: 'dc+sd-jwt',

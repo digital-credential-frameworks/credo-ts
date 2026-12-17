@@ -55,7 +55,7 @@ const getNextMonth = () => {
 
 export const credentialConfigurationsSupported = {
   PresentationAuthorization: {
-    format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+    format: OpenId4VciCredentialFormatProfile.SdJwtDc,
     vct: 'PresentationAuthorization',
     scope: 'openid4vc:credential:PresentationAuthorization',
     cryptographic_binding_methods_supported: ['jwk', 'did:key', 'did:jwk'],
@@ -95,7 +95,7 @@ export const credentialConfigurationsSupported = {
     },
   },
   'UniversityDegreeCredential-sdjwt': {
-    format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+    format: OpenId4VciCredentialFormatProfile.SdJwtDc,
     vct: 'UniversityDegreeCredential',
     scope: 'openid4vc:credential:OpenBadgeCredential',
     cryptographic_binding_methods_supported: ['jwk'],
@@ -206,7 +206,7 @@ function getCredentialRequestToCredentialMapper({
       } satisfies OpenId4VciSignW3cCredentials
     }
 
-    if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc && credentialConfiguration.vct) {
+    if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
       return {
         type: 'credentials',
         format: ClaimFormat.SdJwtDc,
