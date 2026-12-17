@@ -2,6 +2,7 @@
  * Internal Data Integrity surface for internal modules and direct-import consumers
  */
 export { EddsaJcs2022Cryptosuite } from './cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite'
+export { EddsaRdfc2022Cryptosuite } from './cryptosuites/eddsa-rdfc-2022/EddsaRdfc2022Cryptosuite'
 export type { W3cDataIntegrityCryptosuite, W3cDataIntegrityCryptosuiteInfo } from './cryptosuites/types'
 export { W3cDataIntegrityCryptosuiteToken } from './cryptosuites/types'
 export { W3cDataIntegrityApi } from './W3cDataIntegrityApi'
