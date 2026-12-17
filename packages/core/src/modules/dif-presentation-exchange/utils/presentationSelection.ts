@@ -2,6 +2,7 @@ import { JSONPath } from '@astronautlabs/jsonpath'
 import { CredoError } from '../../../error'
 import type { SingleOrArray } from '../../../types'
 import { asArray } from '../../../utils/array'
+import type { VerifiablePresentation } from '../../dcql/models'
 import type { SdJwtVc } from '../../sd-jwt-vc'
 import {
   ClaimFormat,
@@ -11,11 +12,7 @@ import {
 } from '../../vc'
 import { W3cV2DataIntegrityVerifiablePresentation } from '../../vc/data-integrity'
 import { W3cV2SdJwtVerifiablePresentation } from '../../vc/sd-jwt-vc'
-import type {
-  DifPresentationExchangeDefinition,
-  DifPresentationExchangeSubmission,
-  VerifiablePresentation,
-} from '../models'
+import type { DifPresentationExchangeDefinition, DifPresentationExchangeSubmission } from '../models'
 
 export type DifPexPresentationWithDescriptor = ReturnType<
   typeof extractPresentationsWithDescriptorsFromSubmission

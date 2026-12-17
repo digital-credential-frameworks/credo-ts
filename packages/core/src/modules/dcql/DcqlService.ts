@@ -17,7 +17,6 @@ import {
   useInstanceFromCredentialRecord,
 } from '../../utils/credentialUse'
 import { DidsApi, getPublicJwkFromVerificationMethod, VerificationMethod } from '../dids'
-import type { VerifiableCredential, VerifiablePresentation } from '../dif-presentation-exchange/index'
 import {
   Mdoc,
   MdocApi,
@@ -70,6 +69,8 @@ import type {
   DcqlQueryResult,
   DcqlSelectiveDisclosure,
   DcqlValidCredential,
+  VerifiableCredential,
+  VerifiablePresentation,
 } from './models'
 import { dcqlGetPresentationsToCreate as getDcqlVcPresentationsToCreate } from './utils'
 

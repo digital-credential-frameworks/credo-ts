@@ -7,12 +7,12 @@ import type { AgentContext } from '../../../agent'
 import { Jwt } from '../../../crypto'
 import { CredoError } from '../../../error'
 import { JsonTransformer } from '../../../utils'
+import type { VerifiablePresentation } from '../../dcql/models'
 import type { SdJwtVcRecord } from '../../sd-jwt-vc'
 import { SdJwtVcApi } from '../../sd-jwt-vc'
 import type { W3cCredentialRecord } from '../../vc'
 import { W3cJsonLdVerifiablePresentation, W3cJwtVerifiablePresentation } from '../../vc'
 import type { W3cJsonPresentation } from '../../vc/models/presentation/W3cJsonPresentation'
-import type { VerifiablePresentation } from '../models'
 
 export function getSphereonOriginalVerifiableCredential(
   credentialRecord: W3cCredentialRecord | SdJwtVcRecord

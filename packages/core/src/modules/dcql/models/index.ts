@@ -9,11 +9,31 @@ import type {
   DcqlSdJwtVcCredential as _DcqlSdJwtVcCredential,
   DcqlW3cVcCredential as _DcqlW3cVcCredential,
 } from 'dcql'
-import type { VerifiablePresentation } from '../../dif-presentation-exchange'
-import type { MdocRecord } from '../../mdoc'
-import type { SdJwtVcRecord } from '../../sd-jwt-vc'
+import type { Mdoc, MdocDeviceResponse, MdocRecord } from '../../mdoc'
+import type { SdJwtVc, SdJwtVcRecord } from '../../sd-jwt-vc'
 import type { ClaimPath } from '../../sd-jwt-vc/disclosureFrame'
-import type { W3cCredentialRecord, W3cV2CredentialRecord } from '../../vc'
+import type {
+  W3cCredentialRecord,
+  W3cV2CredentialRecord,
+  W3cV2VerifiableCredential,
+  W3cVerifiableCredential,
+  W3cVerifiablePresentation,
+} from '../../vc'
+import type { W3cV2VerifiablePresentation } from '../../vc/models/presentation/W3cV2VerifiablePresentation'
+
+/**
+ * A credential of any format Credo supports.
+ */
+export type VerifiableCredential = W3cV2VerifiableCredential | W3cVerifiableCredential | SdJwtVc | Mdoc
+
+/**
+ * A presentation of any format Credo supports.
+ */
+export type VerifiablePresentation =
+  | W3cV2VerifiablePresentation
+  | W3cVerifiablePresentation
+  | SdJwtVc
+  | MdocDeviceResponse
 
 export type DcqlQuery = _DcqlQuery.Input | _DcqlQuery.Output
 export type DcqlCredential = _DcqlCredential.Model['Input']

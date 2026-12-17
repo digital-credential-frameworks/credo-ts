@@ -12,6 +12,7 @@ import { CredoError } from '../../error'
 import { injectable } from '../../plugins'
 import type { Query } from '../../storage/StorageService'
 import { JsonTransformer } from '../../utils'
+import type { VerifiablePresentation } from '../dcql/models'
 import type { VerificationMethod } from '../dids'
 import { DidsApi, getPublicJwkFromVerificationMethod } from '../dids'
 import { getJwkHumanDescription } from '../kms'
@@ -40,7 +41,6 @@ import type {
   DifPresentationExchangeDefinitionV1,
   DifPresentationExchangeDefinitionV2,
   DifPresentationExchangeSubmission,
-  VerifiablePresentation,
 } from './models'
 import { DifPresentationExchangeSubmissionLocation } from './models'
 import type { PresentationToCreate } from './utils'
