@@ -32,10 +32,10 @@
   "react-native": {
     "./build/modules/vc/jsonld/nativeDocumentLoader.mjs": "./build/modules/vc/jsonld/nativeDocumentLoader.native.mjs"
   },
-  "homepage": "https://github.com/openwallet-foundation/credo-ts/tree/main/packages/core",
+  "homepage": "https://github.com/digital-credential-frameworks/credo-ts/tree/main/packages/core",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openwallet-foundation/credo-ts",
+    "url": "https://github.com/digital-credential-frameworks/credo-ts",
     "directory": "packages/core"
   },
   "scripts": {
