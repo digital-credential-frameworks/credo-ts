@@ -97,16 +97,18 @@ export class DidCommDidRotateV2Service {
       throw new CredoError(`There is already an existing opened did rotation flow for connection id ${connection.id}`)
     }
 
+    const routingService = agentContext.dependencyManager.resolve(DidCommRoutingService)
     const priorDid = connection.did
     let newDid: string
     let mediatorId: string | undefined
 
     if (toDid) {
       const dids = agentContext.dependencyManager.resolve(DidsApi)
-      const { didDocument } = await dids.resolveCreatedDidDocumentWithKeys(toDid)
+      const { didDocument, keys } = await dids.resolveCreatedDidDocumentWithKeys(toDid)
       // A did:peer:4 given in its short form is sent in its long form, as the peer can only resolve that
       newDid = recordFormDid(didDocument)
       mediatorId = (await getMediationRecordForDidDocument(agentContext, didDocument))?.id
+      await routingService.announceReusedRecipientDidForV2Routing(agentContext, newDid, { didDocument, keys })
     } else {
       if (!routing) {
         throw new CredoError('Routing configuration must be defined when rotating to a new peer did')
@@ -114,7 +116,6 @@ export class DidCommDidRotateV2Service {
       const created = await createPeerDidForV2OOB(agentContext, routing)
       // Register the rotated DID with the mediator BEFORE committing the rotation, so a failed
       // registration cannot leave a connection whose inbound forwards the mediator can't route.
-      const routingService = agentContext.dependencyManager.resolve(DidCommRoutingService)
       await routingService.registerRecipientDidForV2Routing(agentContext, routing, created.did)
       newDid = created.did
       mediatorId = routing.mediatorId

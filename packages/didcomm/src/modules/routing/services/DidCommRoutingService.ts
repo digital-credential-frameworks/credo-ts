@@ -1,10 +1,19 @@
-import type { AgentContext } from '@credo-ts/core'
-import { CredoError, EventEmitter, getShortFormDidPeer4, injectable, Kms } from '@credo-ts/core'
+import type { AgentContext, DidDocument, DidDocumentKey } from '@credo-ts/core'
+import {
+  CredoError,
+  DidResolverService,
+  EventEmitter,
+  getDidDocumentKeyForVerificationMethod,
+  getShortFormDidPeer4,
+  injectable,
+  Kms,
+} from '@credo-ts/core'
 import { DidCommModuleConfig } from '../../../DidCommModuleConfig'
 import type { DidCommRouting } from '../../../models'
+import { recordFormDid } from '../../../util/recordForm'
 import type { DidCommV2KeyAgreementJwk } from '../../../v2/types'
 import { keyTypeForCurve } from '../../../v2/types'
-import type { DidCommRoutingCreatedEvent } from '../DidCommRoutingEvents'
+import type { DidCommRecipientDidAddedEvent, DidCommRoutingCreatedEvent } from '../DidCommRoutingEvents'
 import { DidCommRoutingEventTypes } from '../DidCommRoutingEvents'
 import { KeylistUpdateActionV2 } from '../protocol/v2/messages'
 
@@ -69,16 +78,98 @@ export class DidCommRoutingService {
     return routing
   }
 
+  private announceRecipientDidForV2Routing(agentContext: AgentContext, did: string): void {
+    this.eventEmitter.emit<DidCommRecipientDidAddedEvent>(agentContext, {
+      type: DidCommRoutingEventTypes.RecipientDidAdded,
+      payload: { recipientDid: did },
+    })
+  }
+
+  /**
+   * Whether the KMS holds a key agreement key of the document. A DID that was imported without its keys is not ours to
+   * announce.
+   */
+  private async holdsKeyAgreementKey(
+    agentContext: AgentContext,
+    didDocument: DidDocument,
+    keys?: DidDocumentKey[]
+  ): Promise<boolean> {
+    const kms = agentContext.resolve(Kms.KeyManagementApi)
+
+    for (const { verificationMethod, publicJwk } of didDocument.findPublicKeysByPurpose(['keyAgreement'])) {
+      const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
+      const kmsKey = await kms
+        .getPublicKey({ keyId: key?.kmsKeyId ?? publicJwk.legacyKeyId, backend: key?.kmsBackend })
+        .catch((error) => {
+          if (error instanceof Kms.KeyManagementKeyNotFoundError) return null
+          throw error
+        })
+
+      if (
+        kmsKey &&
+        Kms.isJwkAsymmetric(kmsKey.publicKey) &&
+        Kms.PublicJwk.fromPublicJwk(kmsKey.publicKey).equals(publicJwk)
+      ) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  /**
+   * Announce a created DID that can get a first DIDComm v2 message without an invitation, such as a public DID. The
+   * KMS must hold a key agreement key of the DID.
+   */
+  public async registerCreatedRecipientDidForV2Routing(agentContext: AgentContext, did: string): Promise<void> {
+    const { didDocument, keys } = await agentContext
+      .resolve(DidResolverService)
+      .resolveCreatedDidDocumentWithKeys(agentContext, did)
+
+    if (!(await this.holdsKeyAgreementKey(agentContext, didDocument, keys))) {
+      throw new CredoError(`Cannot register recipient did '${did}', the agent holds no key agreement key of it`)
+    }
+    this.announceRecipientDidForV2Routing(agentContext, recordFormDid(didDocument, did))
+  }
+
+  /**
+   * Announce a created DID that is used again, as `ourDid` or as `toDid`, when the KMS holds a key agreement key of it.
+   * It does not throw, as the DID could be used before it was announced.
+   */
+  public async announceReusedRecipientDidForV2Routing(
+    agentContext: AgentContext,
+    did: string,
+    resolved?: { didDocument: DidDocument; keys?: DidDocumentKey[] }
+  ): Promise<void> {
+    try {
+      const { didDocument, keys } =
+        resolved ??
+        (await agentContext.resolve(DidResolverService).resolveCreatedDidDocumentWithKeys(agentContext, did))
+
+      if (await this.holdsKeyAgreementKey(agentContext, didDocument, keys)) {
+        this.announceRecipientDidForV2Routing(agentContext, recordFormDid(didDocument, did))
+        return
+      }
+      agentContext.config.logger.warn(
+        `Not announcing recipient did '${did}' for DIDComm v2 routing, the agent holds no key agreement key of it`
+      )
+    } catch (error) {
+      agentContext.config.logger.warn(`Could not announce recipient did '${did}' for DIDComm v2 routing`, { error })
+    }
+  }
+
   /**
    * Register a newly created v2 connection did:peer with the CM 2.0 mediator keylist so
    * routing/2.0 Forwards carrying that DID as `next` match by string equality.
-   * No-op when routing is not mediated.
+   * Without a v2 mediator it only announces the DID.
    */
   public async registerRecipientDidForV2Routing(
     agentContext: AgentContext,
     routing: DidCommRouting,
     did: string
   ): Promise<void> {
+    this.announceRecipientDidForV2Routing(agentContext, did)
+
     if (!routing.mediatorId) return
 
     const mediationRecord = await this.mediationRecipientService.getById(agentContext, routing.mediatorId)

@@ -10,12 +10,24 @@ export enum DidCommRoutingEventTypes {
   RecipientKeylistUpdated = 'DidCommRecipientKeylistUpdated',
   RecipientKeylistUpdatedV2 = 'DidCommRecipientKeylistUpdatedV2',
   RoutingCreatedEvent = 'DidCommRoutingCreatedEvent',
+  RecipientDidAdded = 'DidCommRecipientDidAdded',
 }
 
 export interface DidCommRoutingCreatedEvent extends BaseEvent {
   type: typeof DidCommRoutingEventTypes.RoutingCreatedEvent
   payload: {
     routing: DidCommRouting
+  }
+}
+
+/**
+ * A DIDComm v2 envelope names its recipient by DID, so a multi-tenant agent maps this DID to the agent context.
+ */
+export interface DidCommRecipientDidAddedEvent extends BaseEvent {
+  type: typeof DidCommRoutingEventTypes.RecipientDidAdded
+  payload: {
+    /** In the form of the stored DID record, so a did:peer:4 is in its long form. */
+    recipientDid: string
   }
 }
 
