@@ -530,9 +530,8 @@ describe('DifPresentationExchangeService', () => {
       domain: 'hello',
       presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
       mdocSessionTranscript: {
-        type: 'openId4VpDraft18',
+        type: 'openId4Vp',
         clientId: 'hello',
-        mdocGeneratedNonce: 'something',
         verifierGeneratedNonce: 'something',
         responseUri: 'https://response.com',
       },
@@ -720,9 +719,8 @@ describe('DifPresentationExchangeService', () => {
       domain: 'hello',
       presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
       mdocSessionTranscript: {
-        type: 'openId4VpDraft18',
+        type: 'openId4Vp',
         clientId: 'hello',
-        mdocGeneratedNonce: 'something',
         verifierGeneratedNonce: 'something',
         responseUri: 'https://response.com',
       },
@@ -862,10 +860,9 @@ describe('DifPresentationExchangeService', () => {
       domain: 'hello',
       presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
       mdocSessionTranscript: {
-        type: 'openId4VpDraft18',
+        type: 'openId4Vp',
         clientId: 'hello',
         verifierGeneratedNonce: 'something',
-        mdocGeneratedNonce: 'something',
         responseUri: 'https://response.com',
       },
     })

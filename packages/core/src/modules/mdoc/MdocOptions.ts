@@ -49,15 +49,6 @@ export type MdocOpenId4VpSessionTranscriptOptions = {
   encryptionJwk?: PublicJwk
 }
 
-export type MdocOpenId4VpDraft18SessionTranscriptOptions = {
-  type: 'openId4VpDraft18'
-  responseUri: string
-  clientId: string
-  verifierGeneratedNonce: string
-  /** Raw bytes (e.g. the JARM `apu` header) are decoded as UTF-8. */
-  mdocGeneratedNonce: string | Uint8Array
-}
-
 export type MdocSessionTranscriptByteOptions = {
   type: 'sessionTranscriptBytes'
   sessionTranscriptBytes: Uint8Array
@@ -70,19 +61,10 @@ export type MdocOpenId4VpDcApiSessionTranscriptOptions = {
   encryptionJwk?: PublicJwk
 }
 
-export type MdocOpenId4VpDcApiDraft24SessionTranscriptOptions = {
-  type: 'openId4VpDcApiDraft24'
-  clientId: string
-  origin: string
-  verifierGeneratedNonce: string
-}
-
 export type MdocSessionTranscriptOptions =
   | MdocOpenId4VpSessionTranscriptOptions
-  | MdocOpenId4VpDraft18SessionTranscriptOptions
   | MdocSessionTranscriptByteOptions
   | MdocOpenId4VpDcApiSessionTranscriptOptions
-  | MdocOpenId4VpDcApiDraft24SessionTranscriptOptions
 
 export type MdocDocumentRequest = {
   docType: string

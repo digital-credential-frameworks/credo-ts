@@ -103,8 +103,7 @@ describe('mdoc service test', () => {
         mdocs: [mdoc],
         documentRequests: [{ docType: mdoc.docType, nameSpaces: { hello: { world: true } } }],
         sessionTranscriptOptions: {
-          type: 'openId4VpDraft18',
-          mdocGeneratedNonce: 'something',
+          type: 'openId4Vp',
           verifierGeneratedNonce: 'something-else',
           clientId: 'something',
           responseUri: 'something',
@@ -148,8 +147,7 @@ describe('mdoc service test', () => {
       mdocs: [mdoc],
       documentRequests: [{ docType: 'org.iso.18013.5.1.mDL', nameSpaces: { hello: { world: false } } }],
       sessionTranscriptOptions: {
-        type: 'openId4VpDraft18',
-        mdocGeneratedNonce: 'something',
+        type: 'openId4Vp',
         verifierGeneratedNonce: 'something-else',
         clientId: 'something',
         responseUri: 'something',
@@ -400,8 +398,7 @@ describe('mdoc service test', () => {
         ],
       },
       sessionTranscriptOptions: {
-        type: 'openId4VpDraft18',
-        mdocGeneratedNonce: 'something',
+        type: 'openId4Vp',
         verifierGeneratedNonce: 'something-else',
         clientId: 'something',
         responseUri: 'something',
@@ -412,8 +409,7 @@ describe('mdoc service test', () => {
     await expect(
       dr.verify(agentContext, {
         sessionTranscriptOptions: {
-          type: 'openId4VpDraft18',
-          mdocGeneratedNonce: 'something',
+          type: 'openId4Vp',
           verifierGeneratedNonce: 'something-else',
           clientId: 'something',
           responseUri: 'something',

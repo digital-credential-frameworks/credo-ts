@@ -2,7 +2,6 @@ import { DeviceResponse } from '@owf/mdoc'
 import type { InputDescriptorV2 } from '@sphereon/pex-models'
 import { getAgentOptions } from '../../../../tests'
 import { Agent } from '../../../agent/Agent'
-import { TypedArrayEncoder } from '../../../utils'
 import type { DifPresentationExchangeDefinition } from '../../dif-presentation-exchange'
 import { assertMdocInputDescriptor, inputDescriptorToDocumentRequest } from '../../dif-presentation-exchange/utils/mdoc'
 import { PublicJwk } from '../../kms'
@@ -121,7 +120,6 @@ describe('mdoc device-response openid4vp test', () => {
   let parsedDeviceResponse: MdocDeviceResponse
 
   const verifierGeneratedNonce = 'abcdefg'
-  const mdocGeneratedNonce = '123456'
   const clientId = 'Cq1anPb8vZU5j5C0d7hcsbuJLBpIawUJIDQRi2Ebwb4'
   const responseUri = 'http://localhost:4000/api/presentation_request/dc8999df-d6ea-4c84-9985-37a8b81a82ec/callback'
 
@@ -207,11 +205,10 @@ describe('mdoc device-response openid4vp test', () => {
               nameSpaces: { ...documentRequest.nameSpaces, 'com.foobar-device': { test: false } },
             })),
           sessionTranscriptOptions: {
-            type: 'openId4VpDraft18',
+            type: 'openId4Vp',
             clientId,
             responseUri,
             verifierGeneratedNonce,
-            mdocGeneratedNonce,
           },
           deviceNameSpaces: {
             'com.foobar-device': { test: 1234 },
@@ -232,29 +229,10 @@ describe('mdoc device-response openid4vp test', () => {
         mdocDeviceResponse.verify(agent.context, {
           trustedCertificates: [ISSUER_CERTIFICATE_P256],
           sessionTranscriptOptions: {
-            type: 'openId4VpDraft18',
+            type: 'openId4Vp',
             clientId,
             responseUri,
             verifierGeneratedNonce,
-            mdocGeneratedNonce,
-          },
-        })
-      ).resolves.toEqual({
-        documents: [{ documentIndex: 0, mdoc: expect.any(Mdoc), trustedIssuanceChain: expect.any(Array) }],
-      })
-    })
-
-    it('should be verifiable with the mdoc-generated nonce provided as raw utf-8 bytes', async () => {
-      const mdocDeviceResponse = MdocDeviceResponse.fromBase64Url(deviceResponse)
-      await expect(
-        mdocDeviceResponse.verify(agent.context, {
-          trustedCertificates: [ISSUER_CERTIFICATE_P256],
-          sessionTranscriptOptions: {
-            type: 'openId4VpDraft18',
-            clientId,
-            responseUri,
-            verifierGeneratedNonce,
-            mdocGeneratedNonce: TypedArrayEncoder.fromUtf8String(mdocGeneratedNonce),
           },
         })
       ).resolves.toEqual({
@@ -263,14 +241,13 @@ describe('mdoc device-response openid4vp test', () => {
     })
 
     describe('should not be verifiable', () => {
-      const testCases = ['clientId', 'responseUri', 'verifierGeneratedNonce', 'mdocGeneratedNonce']
+      const testCases = ['clientId', 'responseUri', 'verifierGeneratedNonce']
 
       for (const name of testCases) {
         const values = {
           clientId,
           responseUri,
           verifierGeneratedNonce,
-          mdocGeneratedNonce,
           [name]: 'wrong',
         }
         it(`with a different ${name}`, async () => {
@@ -279,11 +256,10 @@ describe('mdoc device-response openid4vp test', () => {
             await mdocDeviceResponse.verify(agent.context, {
               trustedCertificates: [ISSUER_CERTIFICATE_P256],
               sessionTranscriptOptions: {
-                type: 'openId4VpDraft18',
+                type: 'openId4Vp',
                 clientId: values.clientId,
                 responseUri: values.responseUri,
                 verifierGeneratedNonce: values.verifierGeneratedNonce,
-                mdocGeneratedNonce: values.mdocGeneratedNonce,
               },
             })
             throw new Error('should not validate with different transcripts')
@@ -400,11 +376,10 @@ describe('mdoc device-response openid4vp test', () => {
             nameSpaces: { ...documentRequest.nameSpaces, 'com.foobar-device': { test: false } },
           })),
         sessionTranscriptOptions: {
-          type: 'openId4VpDraft18',
+          type: 'openId4Vp',
           clientId,
           responseUri,
           verifierGeneratedNonce,
-          mdocGeneratedNonce,
         },
         deviceNameSpaces: {
           'com.foobar-device': { test: 1234 },
@@ -423,11 +398,10 @@ describe('mdoc device-response openid4vp test', () => {
       await MdocDeviceResponse.fromBase64Url(result.encoded).verify(agent.context, {
         trustedCertificates: [issuerCertificate.toString('pem')],
         sessionTranscriptOptions: {
-          type: 'openId4VpDraft18',
+          type: 'openId4Vp',
           clientId,
           responseUri,
           verifierGeneratedNonce,
-          mdocGeneratedNonce,
         },
       })
     })

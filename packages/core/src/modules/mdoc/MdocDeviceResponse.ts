@@ -375,15 +375,6 @@ export class MdocDeviceResponse {
       return options.sessionTranscriptBytes
     }
 
-    if (options.type === 'openId4VpDraft18') {
-      // The draft 18 handover encodes the nonce as a `tstr`, so raw bytes must be valid UTF-8.
-      const mdocGeneratedNonce =
-        typeof options.mdocGeneratedNonce === 'string'
-          ? options.mdocGeneratedNonce
-          : TypedArrayEncoder.toUtf8String(options.mdocGeneratedNonce)
-      return await SessionTranscript.forOid4VpDraft18({ ...options, mdocGeneratedNonce }, mdocContext)
-    }
-
     if (options.type === 'openId4Vp') {
       const { encryptionJwk, verifierGeneratedNonce, ...rest } = options
       return await SessionTranscript.forOid4Vp(
@@ -403,18 +394,6 @@ export class MdocDeviceResponse {
           ...rest,
           nonce: verifierGeneratedNonce,
           jwkThumbprint: encryptionJwk ? encryptionJwk.getJwkThumbprint() : undefined,
-        },
-        mdocContext
-      )
-    }
-
-    if (options.type === 'openId4VpDcApiDraft24') {
-      const { verifierGeneratedNonce, ...rest } = options
-
-      return await SessionTranscript.forOid4VpDcApiDraft24(
-        {
-          ...rest,
-          nonce: verifierGeneratedNonce,
         },
         mdocContext
       )
