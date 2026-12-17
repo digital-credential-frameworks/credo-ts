@@ -140,7 +140,7 @@ const createCredentialRequest = async (
   agentContext: AgentContext,
   options: {
     issuerMetadata: OpenId4VciMetadata
-    credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
+    credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats & { id: string }
     nonce: string
     kid: string
     clientId?: string // use with the authorization code flow,
@@ -164,39 +164,7 @@ const createCredentialRequest = async (
     key: { keyId: publicJwk.keyId },
   })
 
-  if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJson) {
-    return { ...credentialConfiguration, proof: { jwt: jws, proof_type: 'jwt' } }
-  }
-  if (
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd ||
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.LdpVc
-  ) {
-    return {
-      format: credentialConfiguration.format,
-      credential_definition: {
-        '@context': credentialConfiguration.credential_definition['@context'],
-        types: credentialConfiguration.credential_definition.type,
-      },
-
-      proof: { jwt: jws, proof_type: 'jwt' },
-    }
-  }
-  if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc) {
-    if (credentialConfiguration.credential_definition?.type) {
-      return {
-        format: credentialConfiguration.format,
-        credential_definition: {
-          '@context': credentialConfiguration.credential_definition['@context'],
-          type: credentialConfiguration.credential_definition.type,
-        },
-        proof: { jwt: jws, proof_type: 'jwt' },
-      }
-    }
-
-    return { ...credentialConfiguration, proof: { jwt: jws, proof_type: 'jwt' } }
-  }
-
-  throw new Error('Unsupported format')
+  return { credential_configuration_id: credentialConfiguration.id, proofs: { jwt: [jws] } }
 }
 
 const issuer = new Agent({
@@ -577,9 +545,12 @@ describe('OpenId4VcIssuer', () => {
   // would be nice to reuse
   async function handleCredentialResponse(
     agentContext: AgentContext,
-    credentialInResponse: string | Record<string, unknown> | undefined,
+    credentialResponse: { credentials?: unknown[] },
     credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
   ) {
+    const credentialInResponse = (
+      credentialResponse.credentials?.[0] as { credential: string | Record<string, unknown> } | undefined
+    )?.credential
     if (credentialConfiguration.format === 'vc+sd-jwt' && typeof credentialInResponse === 'string') {
       if (credentialConfiguration.credential_definition?.type) {
         const w3cVerifiableCredential = W3cV2SdJwtVerifiableCredential.fromCompact(credentialInResponse)
@@ -719,15 +690,11 @@ describe('OpenId4VcIssuer', () => {
     })
 
     expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'vc+sd-jwt',
-      credentials: undefined,
+      credentials: [{ credential: expect.any(String) }],
       notification_id: expect.any(String),
     })
 
-    await handleCredentialResponse(holder.context, credentialResponse.credential, universityDegreeCredentialSdJwt)
+    await handleCredentialResponse(holder.context, credentialResponse, universityDegreeCredentialSdJwt)
   })
 
   it('does not advertise the notification endpoint or return a notification id when it is disabled', async () => {
@@ -901,165 +868,9 @@ describe('OpenId4VcIssuer', () => {
       })
     } else {
       await expect(credentialResponsePromise).resolves.toMatchObject({
-        credentialResponse: { credential: expect.any(String) },
+        credentialResponse: { credentials: [{ credential: expect.any(String) }] },
       })
     }
-  })
-
-  it('pre authorized code flow (sd-jwt-vc) v13', async () => {
-    const preAuthorizedCode = '1234567890'
-
-    const result = await issuer.openid4vc.issuer.createCredentialOffer({
-      issuerId: openId4VcIssuer.issuerId,
-      credentialConfigurationIds: [universityDegreeCredentialSdJwt.id],
-      preAuthorizedCodeFlowConfig: {
-        preAuthorizedCode,
-        txCode: {
-          description: 'Transaction code',
-          length: 8,
-          input_mode: 'text',
-        },
-      },
-      version: 'v1.draft15',
-    })
-
-    const issuanceSessionRepository = issuer.context.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
-    await issuanceSessionRepository.update(issuer.context, result.issuanceSession)
-
-    expect(result).toMatchObject({
-      credentialOffer: expect.stringMatching(
-        new RegExp(
-          `^openid-credential-offer://\\?credential_offer_uri=https%3A%2F%2Fopenid4vc-issuer.com%2F${openId4VcIssuer.issuerId}%2Foffers%2F.*$`
-        )
-      ),
-      issuanceSession: {
-        credentialOfferPayload: {
-          credential_issuer: `https://openid4vc-issuer.com/${openId4VcIssuer.issuerId}`,
-          credential_configuration_ids: ['universityDegreeCredentialSdJwt'],
-          grants: {
-            'urn:ietf:params:oauth:grant-type:pre-authorized_code': {
-              'pre-authorized_code': '1234567890',
-              tx_code: {
-                description: 'Transaction code',
-                length: 8,
-                input_mode: 'text',
-              },
-            },
-          },
-        },
-      },
-    })
-
-    const issuerMetadata = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
-
-    const issuerService = issuer.context.dependencyManager.resolve(OpenId4VcIssuerService)
-    const { cNonce } = await issuerService.createNonce(issuer.context, openId4VcIssuer)
-    const credentialRequest = await createCredentialRequest(holder.context, {
-      credentialConfiguration: universityDegreeCredentialSdJwt,
-      issuerMetadata,
-      kid: holderKid,
-      nonce: cNonce,
-    })
-
-    // We need to update the state, as it is checked and we're skipping the access token step
-    result.issuanceSession.state = OpenId4VcIssuanceSessionState.AccessTokenCreated
-    await issuanceSessionRepository.update(issuer.context, result.issuanceSession)
-
-    const { credentialResponse } = await issuer.openid4vc.issuer.createCredentialResponse({
-      issuanceSessionId: result.issuanceSession.id,
-      parsedCredentialRequest: await parseCredentialRequestAsWallet(credentialRequest),
-      authorization: {
-        authorizationServer: 'https://authorization.com',
-        accessToken: {
-          payload: {
-            active: true,
-            sub: 'something',
-            'pre-authorized_code': 'some',
-          },
-          value: 'the-access-token',
-        },
-      },
-
-      credentialRequestToCredentialMapper: () => ({
-        type: 'credentials',
-        format: 'dc+sd-jwt',
-        credentials: [
-          {
-            payload: { vct: 'UniversityDegreeCredential', university: 'innsbruck', degree: 'bachelor' },
-            issuer: { method: 'did', didUrl: issuerVerificationMethod.id },
-            holder: { method: 'did', didUrl: holderVerificationMethod.id },
-            disclosureFrame: { _sd: ['university', 'degree'] },
-          },
-        ],
-        credentialConfigurationId: universityDegreeCredentialSdJwt.id,
-      }),
-    })
-
-    expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'vc+sd-jwt', // Should not be present in v13, only for v11 compat
-      credentials: undefined,
-      notification_id: expect.any(String),
-    })
-
-    await handleCredentialResponse(holder.context, credentialResponse.credential, universityDegreeCredentialSdJwt)
-  })
-
-  it('returns a v1 batch response for a session without a version and a credential_configuration_id request', async () => {
-    const preAuthorizedCode = '1234567890'
-    const result = await issuer.openid4vc.issuer.createCredentialOffer({
-      issuerId: openId4VcIssuer.issuerId,
-      credentialConfigurationIds: [universityDegreeCredentialSdJwt.id],
-      preAuthorizedCodeFlowConfig: { preAuthorizedCode },
-    })
-
-    // Sessions stored before the version was persisted have no version
-    const issuanceSessionRepository = issuer.context.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
-    result.issuanceSession.openId4VciVersion = undefined
-    result.issuanceSession.state = OpenId4VcIssuanceSessionState.AccessTokenCreated
-    await issuanceSessionRepository.update(issuer.context, result.issuanceSession)
-
-    const issuerService = issuer.context.dependencyManager.resolve(OpenId4VcIssuerService)
-    const { cNonce } = await issuerService.createNonce(issuer.context, openId4VcIssuer)
-    const issuerMetadata = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
-    const { proof } = (await createCredentialRequest(holder.context, {
-      credentialConfiguration: universityDegreeCredentialSdJwt,
-      issuerMetadata,
-      kid: holderKid,
-      nonce: cNonce,
-    })) as { proof: { jwt: string } }
-
-    const { credentialResponse } = await issuer.openid4vc.issuer.createCredentialResponse({
-      issuanceSessionId: result.issuanceSession.id,
-      parsedCredentialRequest: await parseCredentialRequestAsWallet({
-        credential_configuration_id: universityDegreeCredentialSdJwt.id,
-        proofs: { jwt: [proof.jwt] },
-      }),
-      authorization: {
-        authorizationServer: 'https://authorization.com',
-        accessToken: {
-          payload: { active: true, sub: 'something', 'pre-authorized_code': preAuthorizedCode },
-          value: 'the-access-token',
-        },
-      },
-      credentialRequestToCredentialMapper: () => ({
-        type: 'credentials',
-        format: 'dc+sd-jwt',
-        credentials: [
-          {
-            payload: { vct: 'UniversityDegreeCredential', university: 'innsbruck', degree: 'bachelor' },
-            issuer: { method: 'did', didUrl: issuerVerificationMethod.id },
-            holder: { method: 'did', didUrl: holderVerificationMethod.id },
-            disclosureFrame: { _sd: ['university', 'degree'] },
-          },
-        ],
-        credentialConfigurationId: universityDegreeCredentialSdJwt.id,
-      }),
-    })
-
-    expect(credentialResponse.credentials).toEqual([{ credential: expect.any(String) }])
   })
 
   it('verifies the c_nonce once for a batch of proofs', async () => {
@@ -1077,19 +888,20 @@ describe('OpenId4VcIssuer', () => {
     const issuerService = issuer.context.dependencyManager.resolve(OpenId4VcIssuerService)
     const { cNonce } = await issuerService.createNonce(issuer.context, openId4VcIssuer)
     const issuerMetadata = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
-    const { proof } = (await createCredentialRequest(holder.context, {
+    const { proofs } = await createCredentialRequest(holder.context, {
       credentialConfiguration: universityDegreeCredentialSdJwt,
       issuerMetadata,
       kid: holderKid,
       nonce: cNonce,
-    })) as { proof: { jwt: string } }
+    })
+    const [proofJwt] = proofs?.jwt ?? []
 
     const verifyNonce = vi.spyOn(issuerService as unknown as { verifyNonce: () => Promise<void> }, 'verifyNonce')
     const { credentialResponse } = await issuer.openid4vc.issuer.createCredentialResponse({
       issuanceSessionId: result.issuanceSession.id,
       parsedCredentialRequest: await parseCredentialRequestAsWallet({
         credential_configuration_id: universityDegreeCredentialSdJwt.id,
-        proofs: { jwt: [proof.jwt, proof.jwt, proof.jwt] },
+        proofs: { jwt: [proofJwt, proofJwt, proofJwt] },
       }),
       authorization: {
         authorizationServer: 'https://authorization.com',
@@ -1186,15 +998,11 @@ describe('OpenId4VcIssuer', () => {
     })
 
     expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'jwt_vc_json',
-      credentials: undefined,
+      credentials: [{ credential: expect.any(String) }],
       notification_id: expect.any(String),
     })
 
-    await handleCredentialResponse(holder.context, credentialResponse.credential, openBadgeCredential)
+    await handleCredentialResponse(holder.context, credentialResponse, openBadgeCredential)
   })
 
   describe('credential that does not match the credential request', () => {
@@ -1418,7 +1226,7 @@ describe('OpenId4VcIssuer', () => {
         await expect(credentialResponsePromise).rejects.toThrow(expectedError)
       } else {
         await expect(credentialResponsePromise).resolves.toMatchObject({
-          credentialResponse: { credential: expect.any(String) },
+          credentialResponse: { credentials: [{ credential: expect.any(String) }] },
         })
       }
     })
@@ -1574,11 +1382,7 @@ describe('OpenId4VcIssuer', () => {
 
         const { credentialResponse } = await createLdpVcCredentialResponse(did, kid)
 
-        const credential = await handleCredentialResponse(
-          holder.context,
-          credentialResponse.credential as Record<string, unknown>,
-          verifiableCredentialLdpVc
-        )
+        const credential = await handleCredentialResponse(holder.context, credentialResponse, verifiableCredentialLdpVc)
         expect(credential).toBeInstanceOf(W3cJsonLdVerifiableCredential)
         expect(asArray((credential as W3cJsonLdVerifiableCredential).proof)).toEqual([
           expect.objectContaining({ type: proofType, verificationMethod: kid }),
@@ -1696,15 +1500,11 @@ describe('OpenId4VcIssuer', () => {
     })
 
     expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'vc+sd-jwt',
-      credentials: undefined,
+      credentials: [{ credential: expect.any(String) }],
       notification_id: expect.any(String),
     })
 
-    await handleCredentialResponse(holder.context, credentialResponse.credential, openBadgeCredentialSdJwtVc)
+    await handleCredentialResponse(holder.context, credentialResponse, openBadgeCredentialSdJwtVc)
   })
 
   it('credential id not in credential supported errors', async () => {
@@ -1830,69 +1630,11 @@ describe('OpenId4VcIssuer', () => {
     })
 
     expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'jwt_vc_json-ld',
-      credentials: undefined,
+      credentials: [{ credential: expect.any(String) }],
       notification_id: expect.any(String),
     })
 
-    await handleCredentialResponse(holder.context, credentialResponse.credential, universityDegreeCredentialLd)
-  })
-
-  it('requesting non offered credential errors', async () => {
-    const preAuthorizedCode = '1234567890'
-
-    const result = await issuer.openid4vc.issuer.createCredentialOffer({
-      credentialConfigurationIds: [openBadgeCredential.id],
-      issuerId: openId4VcIssuer.issuerId,
-      preAuthorizedCodeFlowConfig: {
-        preAuthorizedCode,
-      },
-    })
-
-    const issuanceSessionRepository = issuer.context.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
-    // We need to update the state, as it is checked and we're skipping the access token step
-    result.issuanceSession.state = OpenId4VcIssuanceSessionState.AccessTokenCreated
-    await issuanceSessionRepository.update(issuer.context, result.issuanceSession)
-
-    const issuerService = issuer.context.dependencyManager.resolve(OpenId4VcIssuerService)
-    const { cNonce } = await issuerService.createNonce(issuer.context, openId4VcIssuer)
-    const issuerMetadata = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
-    await expect(
-      issuer.openid4vc.issuer.createCredentialResponse({
-        issuanceSessionId: result.issuanceSession.id,
-        authorization: {
-          authorizationServer: 'https://authorization.com',
-          accessToken: {
-            payload: {
-              active: true,
-              sub: 'something',
-              'pre-authorized_code': 'some',
-            },
-            value: 'the-access-token',
-          },
-        },
-        parsedCredentialRequest: await parseCredentialRequestAsWallet(
-          await createCredentialRequest(holder.context, {
-            credentialConfiguration: {
-              id: 'someid',
-              format: openBadgeCredential.format,
-              credential_definition: {
-                type: universityDegreeCredential.credential_definition.type,
-              },
-            },
-            issuerMetadata,
-            kid: holderKid,
-            nonce: cNonce,
-          })
-        ),
-        credentialRequestToCredentialMapper: () => {
-          throw new Error('Not implemented')
-        },
-      })
-    ).rejects.toThrow('Credential request does not match any credential configurations from credential offer')
+    await handleCredentialResponse(holder.context, credentialResponse, universityDegreeCredentialLd)
   })
 
   it('create credential offer and retrieve it from the uri (pre authorized flow)', async () => {
@@ -1984,15 +1726,11 @@ describe('OpenId4VcIssuer', () => {
     })
 
     expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'jwt_vc_json',
-      credentials: undefined,
+      credentials: [{ credential: expect.any(String) }],
       notification_id: expect.any(String),
     })
 
-    await handleCredentialResponse(holder.context, credentialResponse.credential, openBadgeCredential)
+    await handleCredentialResponse(holder.context, credentialResponse, openBadgeCredential)
 
     const { credentialResponse: credentialResponse2 } = await issuer.openid4vc.issuer.createCredentialResponse({
       issuanceSessionId: result.issuanceSession.id,
@@ -2001,7 +1739,7 @@ describe('OpenId4VcIssuer', () => {
           credentialConfiguration: universityDegreeCredential,
           issuerMetadata,
           kid: holderKid,
-          nonce: credentialResponse.c_nonce ?? cNonce,
+          nonce: cNonce,
         })
       ),
       authorization: {
@@ -2019,15 +1757,11 @@ describe('OpenId4VcIssuer', () => {
     })
 
     expect(credentialResponse2).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'jwt_vc_json',
-      credentials: undefined,
+      credentials: [{ credential: expect.any(String) }],
       notification_id: expect.any(String),
     })
 
-    await handleCredentialResponse(holder.context, credentialResponse2.credential, universityDegreeCredential)
+    await handleCredentialResponse(holder.context, credentialResponse2, universityDegreeCredential)
   })
 
   it('issues each credential once for concurrent credential requests', async () => {
@@ -2095,127 +1829,6 @@ describe('OpenId4VcIssuer', () => {
     const issuanceSession = await issuer.openid4vc.issuer.getIssuanceSessionById(result.issuanceSession.id)
     expect(issuanceSession.state).toBe(OpenId4VcIssuanceSessionState.Completed)
     expect(issuanceSession.issuedCredentials.sort()).toEqual([openBadgeCredential.id, universityDegreeCredential.id])
-  })
-
-  it('offer and request multiple credentials (v11 compatibility)', async () => {
-    const preAuthorizedCode = '1234567890'
-
-    const result = await issuer.openid4vc.issuer.createCredentialOffer({
-      credentialConfigurationIds: [openBadgeCredential.id, universityDegreeCredential.id],
-      issuerId: openId4VcIssuer.issuerId,
-      preAuthorizedCodeFlowConfig: {
-        preAuthorizedCode,
-      },
-      version: 'v1.draft11-14',
-    })
-
-    const issuanceSessionRepository = issuer.context.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
-    await issuanceSessionRepository.update(issuer.context, result.issuanceSession)
-
-    const payload = result.issuanceSession.credentialOfferPayload
-    if ('credentials' in payload === false) {
-      throw new Error('Expected credentials in payload. (V11 compatibility)')
-    }
-    expect(payload.credentials).toEqual([openBadgeCredential.id, universityDegreeCredential.id])
-
-    const credentialRequestToCredentialMapper: OpenId4VciCredentialRequestToCredentialMapper = ({
-      credentialConfigurationId,
-    }) => {
-      const credential =
-        credentialConfigurationId === openBadgeCredential.id ? openBadgeCredential : universityDegreeCredential
-      return {
-        type: 'credentials',
-        format: 'jwt_vc',
-        credentials: [
-          {
-            credential: new W3cCredential({
-              type: credential.credential_definition.type,
-              issuer: new W3cIssuer({ id: issuerDid }),
-              credentialSubject: new W3cCredentialSubject({ id: holderDid }),
-              issuanceDate: w3cDate(Date.now()),
-            }),
-            verificationMethod: issuerVerificationMethod.id,
-          },
-        ],
-      }
-    }
-
-    // We need to update the state, as it is checked and we're skipping the access token step
-    result.issuanceSession.state = OpenId4VcIssuanceSessionState.AccessTokenCreated
-    await issuanceSessionRepository.update(issuer.context, result.issuanceSession)
-
-    const issuerService = issuer.context.dependencyManager.resolve(OpenId4VcIssuerService)
-    const { cNonce } = await issuerService.createNonce(issuer.context, openId4VcIssuer)
-    const issuerMetadata = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
-    const { credentialResponse } = await issuer.openid4vc.issuer.createCredentialResponse({
-      issuanceSessionId: result.issuanceSession.id,
-      parsedCredentialRequest: await parseCredentialRequestAsWallet(
-        await createCredentialRequest(holder.context, {
-          credentialConfiguration: openBadgeCredential,
-          issuerMetadata,
-          kid: holderKid,
-          nonce: cNonce,
-        })
-      ),
-      authorization: {
-        authorizationServer: 'https://authorization.com',
-        accessToken: {
-          payload: {
-            active: true,
-            sub: 'something',
-            'pre-authorized_code': 'some',
-          },
-          value: 'the-access-token',
-        },
-      },
-      credentialRequestToCredentialMapper,
-    })
-
-    expect(credentialResponse).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'jwt_vc_json',
-      credentials: undefined,
-      notification_id: expect.any(String),
-    })
-
-    await handleCredentialResponse(holder.context, credentialResponse.credential, openBadgeCredential)
-
-    const { credentialResponse: credentialResponse2 } = await issuer.openid4vc.issuer.createCredentialResponse({
-      issuanceSessionId: result.issuanceSession.id,
-      parsedCredentialRequest: await parseCredentialRequestAsWallet(
-        await createCredentialRequest(holder.context, {
-          credentialConfiguration: universityDegreeCredential,
-          issuerMetadata,
-          kid: holderKid,
-          nonce: credentialResponse.c_nonce ?? cNonce,
-        })
-      ),
-      authorization: {
-        authorizationServer: 'https://authorization.com',
-        accessToken: {
-          payload: {
-            active: true,
-            sub: 'something',
-            'pre-authorized_code': 'some',
-          },
-          value: 'the-access-token',
-        },
-      },
-      credentialRequestToCredentialMapper,
-    })
-
-    expect(credentialResponse2).toEqual({
-      c_nonce: expect.any(String),
-      c_nonce_expires_in: 60,
-      credential: expect.any(String),
-      format: 'jwt_vc_json',
-      credentials: undefined,
-      notification_id: expect.any(String),
-    })
-
-    await handleCredentialResponse(holder.context, credentialResponse2.credential, universityDegreeCredential)
   })
 
   it('custom expiration is correctly applied', async () => {
@@ -2483,7 +2096,7 @@ describe('OpenId4VcIssuer', () => {
 
     expect(credentialResponseJwt).toBeDefined()
     expect(credentialResponseJwt?.split('.').length).toBe(5)
-    expect(credentialResponse.credential).toBeDefined()
+    expect(credentialResponse.credentials).toHaveLength(1)
   })
 
   describe('credential response encryption configuration', () => {

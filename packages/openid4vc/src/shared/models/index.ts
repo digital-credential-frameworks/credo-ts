@@ -7,8 +7,6 @@ import type {
   CredentialOfferObject,
   CredentialOfferPreAuthorizedCodeGrantTxCode,
   CredentialRequest,
-  CredentialRequestFormatSpecific,
-  CredentialRequestWithFormats,
   DeferredCredentialRequest,
   IssuerInfo,
   IssuerMetadataResult,
@@ -42,12 +40,10 @@ export type OpenId4VciCredentialIssuerMetadata = CredentialIssuerMetadata
 export type OpenId4VciIssuerInfo = IssuerInfo
 
 export type OpenId4VciParsedCredentialRequest = ParseCredentialRequestReturn
-export type OpenId4VciCredentialRequestFormatSpecific = CredentialRequestFormatSpecific
 
 export type OpenId4VciCredentialIssuerMetadataDisplay = CredentialIssuerMetadataDisplayEntry
 
 export type OpenId4VciCredentialRequest = CredentialRequest
-export type OpenId4VciCredentialRequestWithFormats = CredentialRequestWithFormats
 
 export type OpenId4VciDeferredCredentialRequest = DeferredCredentialRequest
 export type OpenId4VciParsedDeferredCredentialRequest = Awaited<

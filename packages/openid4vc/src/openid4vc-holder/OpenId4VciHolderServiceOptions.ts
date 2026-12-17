@@ -61,7 +61,6 @@ export interface OpenId4VciDpopRequestOptions {
 export type OpenId4VciRequestTokenResponse = {
   accessToken: string
   refreshToken?: string
-  cNonce?: string
   dpop?: OpenId4VciDpopRequestOptions
   authorizationServer?: string
 
@@ -316,6 +315,11 @@ export interface OpenId4VciRetrieveAuthorizationCodeUsingPresentationOptions {
 export interface OpenId4VciCredentialRequestOptions extends Omit<OpenId4VciAcceptCredentialOfferOptions, 'userPin'> {
   resolvedCredentialOffer: OpenId4VciResolvedCredentialOffer
   accessToken: string
+
+  /**
+   * A nonce from the nonce endpoint of the credential issuer, used for the first credential request. Without it,
+   * a nonce is requested from the nonce endpoint for each credential request.
+   */
   cNonce?: string
   dpop?: OpenId4VciDpopRequestOptions
 
@@ -438,8 +442,7 @@ export interface OpenId4VciCredentialBindingOptions {
   agentContext: AgentContext
 
   /**
-   * The OpenID4VCI metadata, consisting of the draft version used,
-   * the issuer metadata and the authorization server metadata
+   * The OpenID4VCI metadata, consisting of the issuer metadata and the authorization server metadata
    */
   metadata: OpenId4VciMetadata
 

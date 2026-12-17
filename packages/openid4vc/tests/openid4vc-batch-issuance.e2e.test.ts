@@ -37,8 +37,8 @@ describe('OpenId4Vc Batch Issuance', () => {
           app: expressApp,
           issuer: {
             baseUrl: issuerBaseUrl,
-            credentialRequestToCredentialMapper: async ({ credentialRequestFormat, holderBinding }) => {
-              if (credentialRequestFormat?.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+            credentialRequestToCredentialMapper: async ({ credentialConfiguration, holderBinding }) => {
+              if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
                 if (holderBinding.bindingMethod !== 'jwk') {
                   throw new CredoError('Expected jwk binding method')
                 }
@@ -46,11 +46,11 @@ describe('OpenId4Vc Batch Issuance', () => {
                   type: 'credentials',
                   format: OpenId4VciCredentialFormatProfile.MsoMdoc,
                   credentials: holderBinding.keys.map((holderBinding, index) => ({
-                    docType: credentialRequestFormat.doctype,
+                    docType: credentialConfiguration.doctype,
                     holderKey: holderBinding.jwk,
                     issuerCertificate: issuer.certificate,
                     namespaces: {
-                      [credentialRequestFormat.doctype]: {
+                      [credentialConfiguration.doctype]: {
                         index,
                       },
                     },

@@ -17,7 +17,7 @@ import {
   preAuthorizedCodeGrantIdentifier,
   refreshTokenGrantIdentifier,
 } from '@openid4vc/oauth2'
-import { AuthorizationFlow, type CredentialRequest, Openid4vciVersion } from '@openid4vc/openid4vci'
+import { AuthorizationFlow } from '@openid4vc/openid4vci'
 import { calculateJwkThumbprint, type Jwk } from '@owf/jose'
 import { randomUUID } from 'crypto'
 import express, { type Express } from 'express'
@@ -79,8 +79,7 @@ describe('OpenId4Vci (Deferred)', () => {
   const storage: Record<
     string,
     {
-      credentialRequest: CredentialRequest
-      format?: string
+      format: string
     }
   > = {}
 
@@ -96,11 +95,10 @@ describe('OpenId4Vci (Deferred)', () => {
           issuer: {
             baseUrl: issuanceBaseUrl,
             dpopRequired: true,
-            credentialRequestToCredentialMapper: async ({ credentialRequest, credentialConfiguration }) => {
+            credentialRequestToCredentialMapper: async ({ credentialConfiguration }) => {
               const uuid = randomUUID()
 
               storage[uuid] = {
-                credentialRequest,
                 format: credentialConfiguration.format,
               }
 
@@ -119,8 +117,7 @@ describe('OpenId4Vci (Deferred)', () => {
               if (!storage[deferredCredentialRequest.transaction_id]) {
                 throw new Error('No credential request found for transaction id')
               }
-              const { credentialRequest, format } = storage[deferredCredentialRequest.transaction_id]
-              const credentialFormat = credentialRequest.format ?? format
+              const { format: credentialFormat } = storage[deferredCredentialRequest.transaction_id]
 
               if (!transaction.holderBinding) {
                 throw new Error('No holder binding found for transaction')
@@ -141,9 +138,7 @@ describe('OpenId4Vci (Deferred)', () => {
                   format: 'dc+sd-jwt',
                   credentials: transaction.holderBinding.keys.map((holderBinding) => ({
                     payload: {
-                      vct:
-                        (credentialRequest.vct as string | undefined) ??
-                        universityDegreeCredentialConfigurationSupported.vct,
+                      vct: universityDegreeCredentialConfigurationSupported.vct,
                       university: 'innsbruck',
                       degree: 'bachelor',
                     },
@@ -456,8 +451,6 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       issuerId: openIdIssuerTenant.issuerId,
       credentialConfigurationIds: ['universityDegree'],
       preAuthorizedCodeFlowConfig: {},
-      // The other tests use v1
-      version: 'v1.draft15',
       generateRefreshTokens: true,
     })
 
@@ -474,7 +467,6 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
 
-    expect(resolvedCredentialOffer.metadata.credentialIssuer?.dpop_signing_alg_values_supported).toEqual(['ES256'])
     expect(resolvedCredentialOffer.offeredCredentialConfigurations).toEqual({
       universityDegree: {
         doctype: 'UniversityDegreeCredential',
@@ -491,9 +483,6 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     expect(resolvedCredentialOffer.credentialOfferPayload.credential_issuer).toEqual(
       `${issuanceBaseUrl}/${openIdIssuerTenant.issuerId}`
-    )
-    expect(resolvedCredentialOffer.metadata.credentialIssuer?.token_endpoint).toEqual(
-      `${issuanceBaseUrl}/${openIdIssuerTenant.issuerId}/token`
     )
     expect(resolvedCredentialOffer.metadata.credentialIssuer?.credential_endpoint).toEqual(
       `${issuanceBaseUrl}/${openIdIssuerTenant.issuerId}/credential`
@@ -726,64 +715,6 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(deleteKeySpy).toHaveBeenCalledTimes(2)
 
     deleteKeySpy.mockRestore()
-    await holderTenant.endSession()
-  })
-
-  it('holder does not request an encrypted deferred credential response before OpenID4VCI 1.0, and fails when it is required', async () => {
-    const issuerTenant = await issuer.agent.modules.tenants.getTenantAgent({ tenantId: issuer1.tenantId })
-    const holderTenant = await holder.agent.modules.tenants.getTenantAgent({ tenantId: holder1.tenantId })
-
-    const requestEncryptionKey = await issuerTenant.kms.createKey({ type: { kty: 'EC', crv: 'P-256' } })
-    const openIdIssuerTenant = await issuerTenant.openid4vc.issuer.createIssuer({
-      dpopSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
-      credentialConfigurationsSupported: {
-        universityDegree: universityDegreeCredentialConfigurationSupported,
-      },
-      credentialRequestEncryption: { required: false, keys: [Kms.PublicJwk.fromKmsKey(requestEncryptionKey)] },
-      credentialResponseEncryption: { required: false },
-    })
-
-    const { credentialOffer } = await issuerTenant.openid4vc.issuer.createCredentialOffer({
-      issuerId: openIdIssuerTenant.issuerId,
-      credentialConfigurationIds: ['universityDegree'],
-      preAuthorizedCodeFlowConfig: {},
-      version: 'v1',
-    })
-    const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
-    const tokenResponse = await holderTenant.openid4vc.holder.requestToken({ resolvedCredentialOffer })
-    const credentialResponse = await holderTenant.openid4vc.holder.requestCredentials({
-      resolvedCredentialOffer,
-      ...tokenResponse,
-      credentialBindingResolver,
-      credentialResponseEncryption: 'preferred',
-    })
-    const [deferred] = credentialResponse.deferredCredentials
-    expect(deferred.credentialResponseEncryption).toEqual('preferred')
-
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-
-    // The issuer answers with a plain JSON response when no response encryption is requested, like
-    // an issuer on a version before 1.0 always does
-    const createKeySpy = vi.spyOn(holderTenant.context.resolve(Kms.KeyManagementApi), 'createKey')
-    const issuerMetadata = { ...resolvedCredentialOffer.metadata, originalDraftVersion: Openid4vciVersion.Draft15 }
-    await expect(
-      holderTenant.openid4vc.holder.requestDeferredCredentials({
-        ...tokenResponse,
-        ...deferred,
-        issuerMetadata,
-        credentialResponseEncryption: 'required',
-      })
-    ).rejects.toThrow("the deferred credential response can't be encrypted")
-
-    const deferredResponse = await holderTenant.openid4vc.holder.requestDeferredCredentials({
-      ...tokenResponse,
-      ...deferred,
-      issuerMetadata,
-    })
-    expect(deferredResponse.credentials).toHaveLength(1)
-    expect(createKeySpy).not.toHaveBeenCalled()
-
-    createKeySpy.mockRestore()
     await holderTenant.endSession()
   })
 

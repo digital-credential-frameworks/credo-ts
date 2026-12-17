@@ -33,7 +33,7 @@ const issuanceSession = new OpenId4VcIssuanceSessionRecord({
     credential_issuer: 'https://issuer.com',
     credential_configuration_ids: ['configuration-id'],
   },
-  openId4VciVersion: 'v1.draft15',
+  openId4VciVersion: 'v1',
 })
 
 // Signs a jwt with the given typ and returns everything the verify callback needs
@@ -163,7 +163,6 @@ describe('getOid4vcJwtVerifyCallback', () => {
 
     test.each([
       ['oauth-authz-req+jwt', 'oauth2SecuredAuthorizationRequest'],
-      ['keyattestation+jwt', 'openId4VciKeyAttestation'],
       ['key-attestation+jwt', 'openId4VciKeyAttestation'],
       ['openidvci-issuer-metadata+jwt', 'openId4VciCredentialIssuerMetadata'],
       ['oauth-client-attestation+jwt', 'oauth2ClientAttestation'],
@@ -226,7 +225,6 @@ describe('getOid4vcJwtVerifyCallback', () => {
       ['oauth-client-attestation+jwt', 'Wallet attestations', false],
       ['key-attestation+jwt', 'Key attestations', true],
       ['key-attestation+jwt', 'Key attestations', false],
-      ['keyattestation+jwt', 'Key attestations', true],
       ['application/oauth-client-attestation+jwt', 'Wallet attestations', true],
       ['Application/Key-Attestation+JWT', 'Key attestations', false],
       ['openidvci-issuer-metadata+jwt', 'Credential issuer metadata', false],
@@ -241,6 +239,15 @@ describe('getOid4vcJwtVerifyCallback', () => {
   })
 
   describe('x5c signer', () => {
+    test('rejects a key attestation with the draft typ', async () => {
+      const jwt = await createJwt(agent.context, { typ: 'keyattestation+jwt', signer: x5cSigner })
+      agent.context.config.setTrustedIssuersForVerification(async () => ({
+        trustedIssuers: [{ method: 'x509', issuance: [certificatePem] }],
+      }))
+
+      await expect(verify(jwt)).rejects.toThrow("Key attestations with typ 'keyattestation+jwt' are not supported")
+    })
+
     test('is accepted when its certificate is returned as a trusted issuer', async () => {
       const jwt = await createJwt(agent.context, { typ: 'key-attestation+jwt', signer: x5cSigner })
       agent.context.config.setTrustedIssuersForVerification(async () => ({

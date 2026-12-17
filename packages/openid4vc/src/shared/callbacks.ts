@@ -77,7 +77,7 @@ function getOid4vcJwtVerificationContext(options: {
   }
 
   // OID4VCI key attestation
-  if ((typ === 'keyattestation+jwt' || typ === 'key-attestation+jwt') && issuanceSession) {
+  if (typ === 'key-attestation+jwt' && issuanceSession) {
     const keyAttestation = { jwt: compact, payload }
     return {
       verification: {
@@ -146,6 +146,14 @@ export function getOid4vcJwtVerifyCallback(
     let trustedCertificates = options?.trustedCertificates
     const typ = normalizeJwtTyp(header.typ)
 
+    // TODO: remove once @openid4vc/openid4vci only accepts the OpenID4VCI 1.0 key attestation typ. Until then a
+    // key attestation with the draft typ would skip the trust and `jwk` checks below.
+    if (typ === 'keyattestation+jwt') {
+      throw new CredoError(
+        `Key attestations with typ 'keyattestation+jwt' are not supported. Use typ 'key-attestation+jwt' of OpenID4VCI 1.0.`
+      )
+    }
+
     // Wallet attestations, key attestations and signed issuer metadata signed with a bare `jwk` can't be checked
     // against the trusted issuers (there is no `jwk` variant of `VerificationSigner`/`TrustedIssuer`), so anyone
     // could sign their own. This is checked regardless of the issuance session, so it applies to every endpoint.
@@ -156,7 +164,7 @@ export function getOid4vcJwtVerifyCallback(
         )
       }
 
-      if (typ === 'keyattestation+jwt' || typ === 'key-attestation+jwt') {
+      if (typ === 'key-attestation+jwt') {
         throw new CredoError(
           `Key attestations signed with a 'jwk' header are not supported. Use 'x5c' or 'did' to sign the key attestation.`
         )

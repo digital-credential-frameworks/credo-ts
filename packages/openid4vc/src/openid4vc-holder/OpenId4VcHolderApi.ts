@@ -189,7 +189,6 @@ export class OpenId4VcHolderApi {
     return {
       accessToken: accessTokenResponse.access_token,
       refreshToken: accessTokenResponse.refresh_token,
-      cNonce: accessTokenResponse.c_nonce,
       authorizationServer,
       dpop,
       accessTokenResponse,
@@ -210,7 +209,6 @@ export class OpenId4VcHolderApi {
     return {
       accessToken: accessTokenResponse.access_token,
       refreshToken: accessTokenResponse.refresh_token,
-      cNonce: accessTokenResponse.c_nonce,
       dpop,
       accessTokenResponse,
     }

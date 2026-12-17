@@ -1,10 +1,7 @@
 import { joinUriParts, utils } from '@credo-ts/core'
 import type { HttpMethod } from '@openid4vc/oauth2'
 import { Oauth2ErrorCodes, Oauth2ResourceUnauthorizedError, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import {
-  type CredentialConfigurationsSupportedWithFormats,
-  getCredentialConfigurationsMatchingRequestFormat,
-} from '@openid4vc/openid4vci'
+import type { CredentialConfigurationsSupportedWithFormats } from '@openid4vc/openid4vci'
 import type { Response, Router } from 'express'
 import { getCredentialConfigurationsSupportedForScopes, type OpenId4VciParsedCredentialRequest } from '../../shared'
 import {
@@ -20,7 +17,6 @@ import type { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig
 import { getCredentialRequestDecryptionMetadata, OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuanceSessionRepository } from '../repository'
 import { credentialRequestStates } from '../util/issuanceSessionState'
-import { getOpenId4VciVersion } from '../util/openId4VciVersion'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
 export function configureCredentialEndpoint(router: Router, config: OpenId4VcIssuerModuleConfig) {
@@ -93,8 +89,8 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
       )
     }
 
-    // Already handle request without format/credential_configuration_id. Simplifies next code sections
-    if (!parsedCredentialRequest.format && !parsedCredentialRequest.credentialConfiguration) {
+    // Already handle request without credential_configuration_id. Simplifies next code sections
+    if (!parsedCredentialRequest.credentialConfigurationId || !parsedCredentialRequest.credentialConfiguration) {
       return sendOauth2ErrorResponse(
         response,
         next,
@@ -103,12 +99,27 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
           // Credo never grants credential_identifiers in the token response, so any identifier is unknown
           error: parsedCredentialRequest.credentialIdentifier
             ? Oauth2ErrorCodes.UnknownCredentialIdentifier
-            : Oauth2ErrorCodes.UnsupportedCredentialFormat,
+            : parsedCredentialRequest.credentialConfigurationId
+              ? Oauth2ErrorCodes.UnsupportedCredentialFormat
+              : Oauth2ErrorCodes.InvalidCredentialRequest,
           error_description: parsedCredentialRequest.credentialIdentifier
             ? `Credential identifier '${parsedCredentialRequest.credentialIdentifier}' is unknown`
             : parsedCredentialRequest.credentialConfigurationId
               ? `Credential configuration '${parsedCredentialRequest.credentialConfigurationId}' not supported`
-              : `Credential format '${parsedCredentialRequest.credentialRequest.format}' not supported`,
+              : `Credential request is missing 'credential_configuration_id'`,
+        })
+      )
+    }
+
+    // The single `proof` is from OpenID4VCI drafts before 1.0
+    if (parsedCredentialRequest.credentialRequest.proof) {
+      return sendOauth2ErrorResponse(
+        response,
+        next,
+        agentContext.config.logger,
+        new Oauth2ServerErrorResponseError({
+          error: Oauth2ErrorCodes.InvalidCredentialRequest,
+          error_description: `Credential request must use 'proofs' instead of 'proof'`,
         })
       )
     }
@@ -246,20 +257,13 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
 
       // All credential configurations that match the request scope and credential request
       // This is just so we don't create an issuance session that will fail immediately after
-      let configurationsForToken: CredentialConfigurationsSupportedWithFormats = {}
-
-      if (parsedCredentialRequest.credentialConfigurationId && parsedCredentialRequest.credentialConfiguration) {
-        if (configurationsForScope[parsedCredentialRequest.credentialConfigurationId]) {
-          configurationsForToken = {
+      const configurationsForToken: CredentialConfigurationsSupportedWithFormats = configurationsForScope[
+        parsedCredentialRequest.credentialConfigurationId
+      ]
+        ? {
             [parsedCredentialRequest.credentialConfigurationId]: parsedCredentialRequest.credentialConfiguration,
           }
-        }
-      } else if (parsedCredentialRequest.format) {
-        configurationsForToken = getCredentialConfigurationsMatchingRequestFormat({
-          issuerMetadata,
-          requestFormat: parsedCredentialRequest.format,
-        })
-      }
+        : {}
 
       if (Object.keys(configurationsForToken).length === 0) {
         return sendUnauthorizedError(
@@ -348,14 +352,10 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
     } catch (error) {
       // A request that the session state doesn't allow, such as one for a credential that was already issued,
       // doesn't end the session. A wallet recovers from invalid_nonce with a fresh nonce from the nonce endpoint.
-      // Before draft 15 there is no nonce endpoint or invalid_nonce, and an invalid_proof carries the c_nonce to retry with.
       const errorCode = error instanceof Oauth2ServerErrorResponseError ? error.errorResponse.error : undefined
       const canRetry =
         isExistingSession &&
-        (error instanceof OpenId4VcIssuanceSessionStateError ||
-          errorCode === Oauth2ErrorCodes.InvalidNonce ||
-          (errorCode === Oauth2ErrorCodes.InvalidProof &&
-            getOpenId4VciVersion(issuanceSession, parsedCredentialRequest) === 'v1.draft11-14'))
+        (error instanceof OpenId4VcIssuanceSessionStateError || errorCode === Oauth2ErrorCodes.InvalidNonce)
 
       if (issuanceSession && !canRetry) {
         await openId4VcIssuerService.updateStateToError(
