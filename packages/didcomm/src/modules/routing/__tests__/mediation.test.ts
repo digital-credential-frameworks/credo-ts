@@ -206,7 +206,10 @@ describe('mediator establishment', () => {
     )
 
     const message = 'hello, world'
-    const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage(senderRecipientConnection.id, message)
+    const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage({
+      connectionId: senderRecipientConnection.id,
+      content: message,
+    })
 
     const basicMessage = await waitForBasicMessageSubject(recipientReplay, {
       threadId,
@@ -335,7 +338,10 @@ describe('mediator establishment', () => {
     expect(senderRecipientConnection.isReady).toBe(true)
 
     const message = 'hello, world'
-    const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage(senderRecipientConnection.id, message)
+    const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage({
+      connectionId: senderRecipientConnection.id,
+      content: message,
+    })
 
     const basicMessage = await waitForBasicMessageSubject(recipientReplay, {
       threadId,

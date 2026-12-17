@@ -42,7 +42,7 @@ describe('OpenId4VcVerifier', () => {
         })
 
       expect(
-        authorizationRequest.startsWith(
+        (authorizationRequest as string).startsWith(
           `openid4vp://?client_id=${encodeURIComponent(verifier.did)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
             openIdVerifier.verifierId
           }%2Fauthorization-requests%2F`
@@ -99,7 +99,7 @@ describe('OpenId4VcVerifier', () => {
       })
 
       expect(
-        authorizationRequest.startsWith(
+        (authorizationRequest as string).startsWith(
           `haip-vp://?client_id=${encodeURIComponent(`decentralized_identifier:${verifier.did}`)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
             openIdVerifier.verifierId
           }%2Fauthorization-requests%2F`

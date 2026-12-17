@@ -219,22 +219,6 @@ describe('Did | DidDocument', () => {
     expect(didDocumentJson).toMatchObject(didExample123Fixture)
   })
 
-  describe('getServicesByType', () => {
-    it('returns all services with specified type', async () => {
-      expect(didDocumentInstance.getServicesByType('IndyAgent')).toEqual(
-        didDocumentInstance.service?.filter((service) => service.type === 'IndyAgent')
-      )
-    })
-  })
-
-  describe('getServicesByClassType', () => {
-    it('returns all services with specified class', async () => {
-      expect(didDocumentInstance.getServicesByClassType(IndyAgentService)).toEqual(
-        didDocumentInstance.service?.filter((service) => service instanceof IndyAgentService)
-      )
-    })
-  })
-
   describe('didCommServices', () => {
     it('returns all IndyAgentService and DidCommService instances', async () => {
       const services = didDocumentInstance.service ?? []
@@ -370,100 +354,30 @@ describe('Did | DidDocument', () => {
     })
   })
 
-  describe('findVerificationMethodsByTypeAndPurpose', () => {
-    it('matches an inline method by type and relationship', () => {
-      const inlineMethod = new VerificationMethod({
-        id: 'did:example:123#inline-1',
-        type: 'RsaVerificationKey2018',
-        controller: 'did:example:123',
-        publicKeyPem: '-----BEGIN PUBLIC INLINE...',
-      })
-      const didDocument = new DidDocument({
-        id: 'did:example:123',
-        verificationMethod: [inlineMethod],
-        assertionMethod: [inlineMethod],
-      })
-      const method = didDocument.findVerificationMethodsByTypeAndPurpose('RsaVerificationKey2018', ['assertionMethod'])
-
-      expect(method[0]?.id).toBe('did:example:123#inline-1')
-    })
-
-    it('resolves referenced methods and preserves relationship entry order', () => {
-      const method = didDocumentInstance.findVerificationMethodsByTypeAndPurpose('RsaVerificationKey2018', [
-        'authentication',
-      ])
-
-      expect(method[0]?.id).toBe('did:example:123#key-1')
-    })
-
-    it('matches any accepted type without using input type order as preference', () => {
-      const method = didDocumentInstance.findVerificationMethodsByTypeAndPurpose(
-        ['RsaVerificationKey2018', 'Ed25519VerificationKey2018'],
-        ['verificationMethod']
-      )
-
-      expect(method[0]?.id).toBe('did:example:123#key-1')
-    })
-
-    it('selects matching types from a mixed assertionMethod relationship', () => {
-      const ed25519Method = new VerificationMethod({
-        id: 'did:example:123#ed25519-2018',
-        type: 'Ed25519VerificationKey2018',
-        controller: 'did:example:123',
-        publicKeyBase58: 'ed25519-public-key',
-      })
-      const multikeyMethod = new VerificationMethod({
-        id: 'did:example:123#multikey',
-        type: 'Multikey',
-        controller: 'did:example:123',
-        publicKeyMultibase: 'z6Mk-multikey-public-key',
-      })
-      const authenticationMethod = new VerificationMethod({
-        id: 'did:example:123#multikey-authentication',
-        type: 'Multikey',
-        controller: 'did:example:123',
-        publicKeyMultibase: 'z6Mk-authentication-public-key',
-      })
-      const didDocument = new DidDocument({
-        id: 'did:example:123',
-        verificationMethod: [ed25519Method, multikeyMethod, authenticationMethod],
-        assertionMethod: [ed25519Method.id, multikeyMethod.id],
-        authentication: [authenticationMethod.id],
-      })
-
-      expect(
-        didDocument
-          .findVerificationMethodsByTypeAndPurpose('Ed25519VerificationKey2018', ['assertionMethod'])
-          .map((method) => method.id)
-      ).toEqual([ed25519Method.id])
-      expect(
-        didDocument.findVerificationMethodsByTypeAndPurpose('Multikey', ['authentication']).map((method) => method.id)
-      ).toEqual([authenticationMethod.id])
-      expect(
-        didDocument.findVerificationMethodsByTypeAndPurpose('Multikey', ['assertionMethod']).map((method) => method.id)
-      ).toEqual([multikeyMethod.id])
-      expect(
-        didDocument
-          .findVerificationMethodsByTypeAndPurpose(['Multikey', 'Ed25519VerificationKey2018'], ['assertionMethod'])
-          .map((method) => method.id)
-      ).toEqual([ed25519Method.id, multikeyMethod.id])
-      expect(didDocument.findVerificationMethodsByTypeAndPurpose('JsonWebKey2020', ['assertionMethod'])).toEqual([])
-    })
-
-    it('matches every type when no type filter is provided', () => {
-      const methods = didDocumentInstance.findVerificationMethodsByPurpose(['verificationMethod'])
-
-      expect(methods.map((method) => method.id)).toEqual([
+  describe('findVerificationMethodsByPurpose', () => {
+    it('returns the methods of the relationships in order', () => {
+      expect(didDocumentInstance.findVerificationMethodsByPurpose(['verificationMethod']).map(({ id }) => id)).toEqual([
         'did:example:123#key-1',
         'did:example:123#key-2',
         'did:example:123#key-3',
       ])
     })
 
-    it('returns an empty array when no method matches the type and relationship', () => {
-      expect(
-        didDocumentInstance.findVerificationMethodsByTypeAndPurpose('Ed25519VerificationKey2018', ['authentication'])
-      ).toEqual([])
+    it('returns a method listed under several relationships once', () => {
+      const method = new VerificationMethod({
+        id: '#shared',
+        type: 'Multikey',
+        controller: 'did:example:123',
+        publicKeyMultibase: 'z6Mk-shared',
+      })
+      const didDocument = new DidDocument({
+        id: 'did:example:123',
+        verificationMethod: [method],
+        authentication: ['#shared'],
+        assertionMethod: ['did:example:123#shared'],
+      })
+
+      expect(didDocument.findVerificationMethodsByPurpose(['authentication', 'assertionMethod'])).toEqual([method])
     })
   })
 
@@ -653,6 +567,104 @@ describe('Did | DidDocument', () => {
 
       expect(repeated.getVerificationMethod('#key')).toBe(repeated.verificationMethod?.[0])
       expect(repeated.getVerificationMethod('#key', ['authentication'])).toBe(repeated.authentication?.[0])
+    })
+  })
+
+  describe('findPublicKeysByPurpose', () => {
+    const did = 'did:example:123'
+    const ed25519 = PublicJwk.fromFingerprint('z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK')
+    const x25519 = PublicJwk.fromFingerprint('z6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc')
+    const signing = getEd25519VerificationKey2018({
+      id: '#sign',
+      publicJwk: ed25519 as PublicJwk<Ed25519PublicJwk>,
+      controller: did,
+    })
+    const agreement = getX25519KeyAgreementKey2019({
+      id: '#agree',
+      publicJwk: x25519 as PublicJwk<X25519PublicJwk>,
+      controller: did,
+    })
+    const unreadable = new VerificationMethod({
+      id: '#rsa',
+      type: 'RsaVerificationKey2018',
+      controller: did,
+      publicKeyPem: '-----BEGIN PUBLIC X...',
+    })
+    const ids = (keys: ReturnType<DidDocument['findPublicKeysByPurpose']>) =>
+      keys.map(({ verificationMethodId, publicJwk }) => [verificationMethodId, publicJwk.fingerprint])
+
+    it('returns each method of the purposes once, with its absolute id and public key', () => {
+      const document = new DidDocument({
+        id: did,
+        verificationMethod: [signing],
+        authentication: ['#sign'],
+        assertionMethod: [`${did}#sign`],
+        keyAgreement: [agreement],
+      })
+
+      expect(ids(document.findPublicKeysByPurpose(['authentication', 'assertionMethod', 'keyAgreement']))).toEqual([
+        [`${did}#sign`, ed25519.fingerprint],
+        [`${did}#agree`, x25519.fingerprint],
+      ])
+    })
+
+    it('finds the method of a public key under the purposes, or returns undefined', () => {
+      const document = new DidDocument({ id: did, authentication: [unreadable, signing], keyAgreement: [agreement] })
+
+      expect(document.findVerificationMethodByPublicKey(x25519)).toBe(agreement)
+      expect(document.findVerificationMethodByPublicKey(x25519, ['authentication'])).toBeUndefined()
+    })
+
+    it('leaves out a key it cannot read', () => {
+      const document = new DidDocument({ id: did, authentication: [unreadable, signing] })
+
+      expect(ids(document.findPublicKeysByPurpose(['authentication']))).toEqual([[`${did}#sign`, ed25519.fingerprint]])
+    })
+
+    it('leaves out a reference to a method of another DID that the document does not hold', () => {
+      const foreign = getX25519KeyAgreementKey2019({
+        id: 'did:example:999#held',
+        publicJwk: x25519 as PublicJwk<X25519PublicJwk>,
+        controller: 'did:example:999',
+      })
+      const document = new DidDocument({
+        id: did,
+        verificationMethod: [signing, foreign],
+        keyAgreement: ['did:example:agency#key-agreement-1', 'did:example:999#held'],
+      })
+
+      expect(ids(document.findPublicKeysByPurpose(['keyAgreement']))).toEqual([
+        ['did:example:999#held', x25519.fingerprint],
+      ])
+      // Listing the methods themselves still needs the method of the other DID
+      expect(() => document.findVerificationMethodsByPurpose(['keyAgreement'])).toThrow(
+        "Unable to locate verification method with id 'did:example:agency#key-agreement-1'"
+      )
+    })
+
+    it('throws on a conflicting definition or a missing reference', () => {
+      const conflicting = new DidDocument({
+        id: did,
+        verificationMethod: [signing],
+        keyAgreement: [
+          getX25519KeyAgreementKey2019({
+            id: '#sign',
+            publicJwk: x25519 as PublicJwk<X25519PublicJwk>,
+            controller: did,
+          }),
+          agreement,
+        ],
+      })
+      const missing = new DidDocument({ id: did, keyAgreement: ['#missing', agreement] })
+
+      for (const getKeys of [
+        (document: DidDocument) => document.findPublicKeysByPurpose(['keyAgreement']),
+        // Lookups built on it get the same checks
+        (document: DidDocument) => document.findVerificationMethodByPublicKey(x25519, ['keyAgreement']),
+      ]) {
+        expect(() => getKeys(conflicting)).toThrow("Conflicting definitions of '#sign'")
+        expect(() => getKeys(missing)).toThrow("Unable to locate verification method with id '#missing'")
+      }
     })
   })
 })

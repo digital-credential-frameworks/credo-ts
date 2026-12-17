@@ -17,6 +17,7 @@ import {
   isLongFormDidPeer4,
   isShortFormDidPeer4,
 } from '../methods/peer/peerDidNumAlgo4'
+import { WebDidResolver } from '../methods/web/WebDidResolver'
 import { DidRepository } from '../repository'
 import didPeer1zQmY from './__fixtures__/didPeer1zQmY.json'
 
@@ -192,6 +193,32 @@ describe('DidsApi', () => {
     // Should not have stored the updated record
     const createdDidsOverwrite = await agent.dids.getCreatedDids({ did })
     expect(createdDidsOverwrite[0].didDocument?.service).toHaveLength(1)
+  })
+
+  test('import clears a cached document of the did, so it resolves to the imported document', async () => {
+    const did = 'did:web:import-cache.example.com'
+    const withService = (id: string) =>
+      new DidDocument({
+        id: did,
+        service: [new DidDocumentService({ id: `${did}#${id}`, type: 'test', serviceEndpoint: 'test' })],
+      })
+    const resolveFromNetwork = vi
+      .spyOn(WebDidResolver.prototype, 'resolve')
+      .mockResolvedValue({ didDocument: withService('network'), didDocumentMetadata: {}, didResolutionMetadata: {} })
+
+    try {
+      // Cached from the network before the did is imported
+      expect((await agent.dids.resolveDidDocument(did)).service?.[0].id).toBe(`${did}#network`)
+      await agent.dids.import({ did, didDocument: withService('imported') })
+      expect((await agent.dids.resolveDidDocument(did)).service?.[0].id).toBe(`${did}#imported`)
+
+      // Cached from the network again, skipping the record, before the did is overwritten
+      await agent.dids.resolve(did, { useLocalCreatedDidRecord: false })
+      await agent.dids.import({ did, didDocument: withService('overwritten'), overwrite: true })
+      expect((await agent.dids.resolveDidDocument(did)).service?.[0].id).toBe(`${did}#overwritten`)
+    } finally {
+      resolveFromNetwork.mockRestore()
+    }
   })
 
   test('findAllByQuery can filter by custom tags', async () => {

@@ -13,7 +13,10 @@ export interface DecryptedDidCommEnvelope {
   plaintextMessage: DidCommPlaintextMessage
   senderKey?: DidCommEnvelopeKey
   recipientKey: DidCommEnvelopeKey
-  /** DIDComm v2 sender DID proven by the authcrypt envelope. Never set for anoncrypt or for v1. */
+  /**
+   * DIDComm v2 sender DID proven by the authcrypt envelope, in the form of its stored record (the long form of a
+   * did:peer:4), as connections name it. Never set for anoncrypt or for v1.
+   */
   authenticatedSenderDid?: string
   /** DIDComm v2: our DID the envelope was addressed to. */
   recipientDid?: string

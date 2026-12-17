@@ -82,6 +82,7 @@ export type {
 export { decodeCursor, encodeCursor, recordToCursor } from './storage/StorageService'
 export type {
   CanBePromise,
+  DistributiveOmit,
   InitConfig,
   JsonArray,
   JsonObject,

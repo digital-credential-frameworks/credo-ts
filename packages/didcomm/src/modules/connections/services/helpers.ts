@@ -25,9 +25,10 @@ import {
   NewDidCommV2Service,
   NewDidCommV2ServiceEndpoint,
   PeerDidNumAlgo,
+  parseDid,
   type ResolvedDidCommService,
   TypedArrayEncoder,
-  toAbsoluteDidUrl,
+  tryParseDid,
 } from '@credo-ts/core'
 import { convertPublicKeyToX25519 } from '@stablelib/ed25519'
 import { DidCommModuleConfig } from '../../../DidCommModuleConfig'
@@ -64,12 +65,25 @@ export function toKeyAgreement(jwk: Kms.PublicJwk): DidCommV2KeyAgreementJwk {
 }
 
 /**
- * DID URL of a keyAgreement key, for use as a DIDComm v2 `kid` or `skid`. For Ed25519 the did:key
- * fragment is the derived X25519 fingerprint, because that is the keyAgreement verification method.
+ * DID URL of a key of a peer, for use as a DIDComm v2 `kid`: the DID URL it was resolved from, else its did:key URL.
+ * Our own keys carry their KMS key id, so they are named with {@link toKeyAgreementDidKeyUrl}.
  */
 export function toKeyAgreementDidUrl(jwk: Kms.PublicJwk): string {
-  if (jwk.hasKeyId && jwk.keyId.startsWith('did:') && jwk.keyId.includes('#')) return jwk.keyId
-  return `${new DidKey(jwk).did}#${toKeyAgreement(jwk).fingerprint}`
+  const parsedKeyId = jwk.hasKeyId ? tryParseDid(jwk.keyId) : null
+  if (parsedKeyId && parsedKeyId.did !== jwk.keyId) return jwk.keyId
+  return toKeyAgreementDidKeyUrl(jwk)
+}
+
+/**
+ * did:key URL of the keyAgreement method of a key, built from the key alone, so a KMS key id never goes on the wire.
+ * For Ed25519 the fragment is the derived X25519 fingerprint, because that is the keyAgreement verification method.
+ */
+export function toKeyAgreementDidKeyUrl(jwk: Kms.PublicJwk): string {
+  const keyAgreement = new DidKey(jwk).didDocument
+    .findPublicKeysByPurpose(['keyAgreement'])
+    .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))
+  if (!keyAgreement) throw new CredoError(`Unsupported keyAgreement curve: ${jwk.jwkTypeHumanDescription}`)
+  return keyAgreement.verificationMethodId
 }
 
 /**
@@ -97,9 +111,9 @@ export function getServiceEndpointEntries(
  * did:peer:4 document may carry the other form of the DID the peer knows us by, and `from` follows the skid.
  */
 export function toDidUrlOfDid(didUrl: string, did: string): string {
-  const [urlDid, fragment] = didUrl.split('#')
-  if (urlDid === did || fragment === undefined || !areEquivalentDidPeer4Forms(urlDid, did)) return didUrl
-  return `${did}#${fragment}`
+  const urlDid = parseDid(didUrl).did
+  if (urlDid === did || urlDid === didUrl || !areEquivalentDidPeer4Forms(urlDid, did)) return didUrl
+  return `${did}${didUrl.slice(urlDid.length)}`
 }
 
 /**
@@ -111,19 +125,19 @@ export function findOwnKeyAgreementKey(
   keys: DidDocumentKey[] | undefined,
   sameCurveAs?: Kms.PublicJwk
 ): { publicJwk: DidCommV2KeyAgreementJwk; didUrl: string } | undefined {
-  for (const kaRef of didDocument.keyAgreement ?? []) {
-    const vm = typeof kaRef === 'string' ? didDocument.getVerificationMethod(kaRef) : kaRef
-    try {
-      const jwk = getPublicJwkFromVerificationMethod(vm)
-      if (!jwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) continue
-      if (sameCurveAs && jwk.JwkClass !== sameCurveAs.JwkClass) continue
-      const key = getDidDocumentKeyForVerificationMethod(didDocument, vm, keys)
-      if (!key) continue
+  const keyAgreements = didDocument
+    .findPublicKeysByPurpose(['keyAgreement'])
+    .filter((key): key is typeof key & { publicJwk: DidCommV2KeyAgreementJwk } =>
+      key.publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)
+    )
+  for (const { verificationMethod, verificationMethodId, publicJwk } of keyAgreements) {
+    if (sameCurveAs && publicJwk.JwkClass !== sameCurveAs.JwkClass) continue
+    const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
+    if (!key) continue
 
-      jwk.keyId = key.kmsKeyId
-      jwk.kmsBackend = key.kmsBackend
-      return { publicJwk: jwk, didUrl: toAbsoluteDidUrl(didDocument.id, vm.id) }
-    } catch {}
+    publicJwk.keyId = key.kmsKeyId
+    publicJwk.kmsBackend = key.kmsBackend
+    return { publicJwk, didUrl: verificationMethodId }
   }
   return undefined
 }

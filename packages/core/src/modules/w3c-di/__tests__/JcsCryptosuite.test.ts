@@ -1,4 +1,4 @@
-import { getAgentConfig, getAgentContext } from '../../../../tests/helpers'
+import { getAgentConfig, getAgentContext, mockDereferenceVerificationMethod } from '../../../../tests/helpers'
 import { Hasher } from '../../../crypto'
 import { MultiBaseEncoder, TypedArrayEncoder } from '../../../utils'
 import { DidKey, DidsApi, parseDid } from '../../dids'
@@ -69,8 +69,10 @@ describe('JcsCryptosuite', () => {
     keyManagementApi.sign.mockReset().mockResolvedValue({ signature: new Uint8Array(64).fill(1), backend: 'node' })
     keyManagementApi.verify.mockReset().mockResolvedValue({ verified: true })
 
+    const resolveDidDocument = vi.fn(async (didUrl: string) => DidKey.fromDid(parseDid(didUrl).did).didDocument)
     const didsApi = {
-      resolveDidDocument: vi.fn(async (didUrl: string) => DidKey.fromDid(parseDid(didUrl).did).didDocument),
+      resolveDidDocument,
+      dereferenceVerificationMethod: mockDereferenceVerificationMethod(resolveDidDocument),
       getCreatedDids: vi.fn(async () => [
         { keys: [{ didDocumentRelativeKeyId: `#${p256Fingerprint}`, kmsKeyId, kmsBackend }] },
       ]),

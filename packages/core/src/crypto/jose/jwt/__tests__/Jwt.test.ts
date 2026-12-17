@@ -1,4 +1,4 @@
-import { TypedArrayEncoder } from '../../../../utils'
+import { JsonEncoder, TypedArrayEncoder } from '../../../../utils'
 import { Jwt } from '../Jwt'
 import { JwtPayload } from '../JwtPayload'
 
@@ -67,5 +67,16 @@ describe('Jwt', () => {
         )
       )
     ).toBe(true)
+  })
+
+  test.each([
+    { part: 'header', jwt: `${TypedArrayEncoder.toBase64Url(TypedArrayEncoder.fromUtf8String('leaked'))}.e30.c2ln` },
+    {
+      part: 'payload',
+      jwt: `${JsonEncoder.toBase64Url({ alg: 'ES256' })}.${TypedArrayEncoder.toBase64Url(TypedArrayEncoder.fromUtf8String('leaked'))}.c2ln`,
+    },
+  ])('throws an error without the JWT if the $part is not JSON', ({ jwt }) => {
+    expect(() => Jwt.fromSerializedJwt(jwt)).toThrow('Invalid JWT. The header or payload is not valid.')
+    expect(() => Jwt.fromSerializedJwt(jwt)).not.toThrow(/leaked/)
   })
 })

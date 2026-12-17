@@ -6,8 +6,6 @@ import {
   type DidDocument,
   DidKey,
   DidResolverService,
-  didToNumAlgo2DidDocument,
-  didToNumAlgo4DidDocument,
   findMatchingEd25519Key,
   getPublicJwkFromVerificationMethod,
   IndyAgentService,
@@ -130,27 +128,30 @@ export class DidCommDocumentService {
   }
 
   /**
+   * @internal
    * When a v2 service endpoint is a nested `did:` (common for did:peer mediation), expand to the transport URI and
-   * mediator keys. Returns undefined when the DID can not be parsed.
+   * mediator keys. The DID is resolved, so a mediator of any method or a stored short form did:peer:4 works:
+   * https://identity.foundation/didcomm-messaging/spec/v2.1/#using-a-did-as-an-endpoint. Returns undefined when the
+   * DID does not resolve, has no key that a forward can be encrypted to, or has no DIDComm service with a transport URI.
    *
    * For mediator routing DIDs (did:peer:2 E<X25519>.V<Ed25519>), only the keyAgreement keys take part
    * in the forward. The Ed25519 authentication key serves DIDComm v1 and MUST NOT become a second hop,
    * otherwise the sender would wrap the Forward twice and the innermost wrap (addressed to the mediator)
    * would be delivered to the recipient, who cannot decrypt it.
    */
-  public expandV2EndpointIfRoutingDid(
+  public async expandV2EndpointIfRoutingDid(
     agentContext: AgentContext,
     endpoint: string,
     routingKeysFromRefs: Kms.PublicJwk<Kms.Ed25519PublicJwk>[],
     singleHop = false
-  ): { endpoint: string; routingKeys: Kms.PublicJwk<Kms.Ed25519PublicJwk>[] } | undefined {
+  ): Promise<{ endpoint: string; routingKeys: Kms.PublicJwk<Kms.Ed25519PublicJwk>[] } | undefined> {
     if (!endpoint.startsWith('did:')) {
       return { endpoint, routingKeys: routingKeysFromRefs }
     }
+    // The DID comes from a DID document of the peer, and resolving it can go over the network
+    agentContext.config.logger.debug(`Resolving the DID ${endpoint} used as a DIDComm service endpoint`)
     try {
-      const routingDoc = endpoint.startsWith('did:peer:4')
-        ? didToNumAlgo4DidDocument(endpoint)
-        : didToNumAlgo2DidDocument(endpoint)
+      const routingDoc = await this.didResolverService.resolveDidDocument(agentContext, endpoint)
 
       // Forwards encrypt to the keyAgreement keys of the routing DID. The authentication keys are only a
       // fallback for a mediator that publishes no keyAgreement key, since the KMS does not derive an X25519
@@ -171,27 +172,43 @@ export class DidCommDocumentService {
 
       // A DID endpoint adds one hop: https://identity.foundation/didcomm-messaging/spec/v2.1/#using-a-did-as-an-endpoint
       const nestedRoutingKeys = Array.from(routingKeysByFingerprint.values()).slice(0, singleHop ? 1 : undefined)
+      // Without a forward addressed to it, the mediator cannot read the message
+      if (nestedRoutingKeys.length === 0) {
+        agentContext.config.logger.warn(
+          `The DID ${endpoint} used as a DIDComm service endpoint has no key that a forward can be encrypted to`
+        )
+        return undefined
+      }
       if (singleHop && nestedRoutingKeys[0]?.is(Kms.Ed25519PublicJwk)) {
         agentContext.config.logger.warn(
           `Mediator DID ${endpoint} has no keyAgreement key. The DIDComm v2 forward is addressed to its Ed25519 key as a did:key, which a mediator outside Credo may not resolve.`
         )
       }
 
-      let resolvedEndpoint = endpoint
-      const firstSvc = routingDoc.service?.[0]
-      if (firstSvc) {
-        const resolved =
-          typeof firstSvc.serviceEndpoint === 'string'
-            ? firstSvc.serviceEndpoint
-            : ((firstSvc.serviceEndpoint as { uri?: string; s?: string })?.uri ??
-              (firstSvc.serviceEndpoint as { uri?: string; s?: string })?.s)
-        if (resolved) resolvedEndpoint = resolved
+      // The forward goes to a DIDCommMessaging service of the mediator, whose serviceEndpoint can be an object or a list
+      // of them. A DIDComm v1 forward may also use a v1 service. A uri that is a DID again is not followed.
+      const serviceTypes = [
+        NewDidCommV2Service.type,
+        DidCommV2Service.type,
+        ...(singleHop ? [] : [DidCommV1Service.type]),
+      ]
+      const resolvedEndpoint = serviceTypes
+        .flatMap((type) => (routingDoc.service ?? []).filter((service) => service.type === type))
+        .flatMap((service) => getServiceEndpointEntries(service))
+        .map(({ uri }) => uri)
+        .find((uri) => uri !== undefined && !uri.startsWith('did:'))
+      if (!resolvedEndpoint) {
+        agentContext.config.logger.warn(`The DID ${endpoint} used as a DIDComm service endpoint has no DIDComm service`)
+        return undefined
       }
       return {
         endpoint: resolvedEndpoint,
         routingKeys: [...nestedRoutingKeys, ...routingKeysFromRefs],
       }
-    } catch {
+    } catch (error) {
+      agentContext.config.logger.warn(`Unable to resolve the DID ${endpoint} used as a DIDComm service endpoint`, {
+        error,
+      })
       return undefined
     }
   }
@@ -262,10 +279,9 @@ export class DidCommDocumentService {
         let serviceEndpoint = v1Service.serviceEndpoint
         let expandedRoutingKeys = routingKeys
         if (typeof serviceEndpoint === 'string' && serviceEndpoint.startsWith('did:')) {
-          const expanded = this.expandV2EndpointIfRoutingDid(agentContext, serviceEndpoint, routingKeys) ?? {
-            endpoint: serviceEndpoint,
-            routingKeys,
-          }
+          const expanded = await this.expandV2EndpointIfRoutingDid(agentContext, serviceEndpoint, routingKeys)
+          // No transport takes a DID, so a service whose DID endpoint does not expand is skipped
+          if (!expanded) continue
           serviceEndpoint = expanded.endpoint
           // For v1 Forward, only use Ed25519 routing keys. The v1 envelope packing
           // sets kid = base58(raw_public_key) and the mediator looks up keys assuming
@@ -310,10 +326,10 @@ export class DidCommDocumentService {
           if (!uri) continue
           try {
             const routingKeys = await this.resolveRoutingKeyReferences(agentContext, routingKeyRefs ?? [])
-            const expanded = this.expandV2EndpointIfRoutingDid(agentContext, uri, routingKeys, true) ?? {
-              endpoint: uri,
-              routingKeys,
-            }
+            const expanded = await this.expandV2EndpointIfRoutingDid(agentContext, uri, routingKeys, true)
+            // No transport takes a DID, so an entry whose DID endpoint does not expand is skipped like one whose
+            // routing keys do not resolve
+            if (!expanded) throw new CredoError(`The DID ${uri} used as a DIDComm service endpoint does not expand`)
             resolvedServices.push({
               id: didCommService.id,
               recipientKeys: recipientKeys as Kms.PublicJwk<Kms.Ed25519PublicJwk>[],
@@ -324,7 +340,7 @@ export class DidCommDocumentService {
           } catch (error) {
             lastError = error
             agentContext.config.logger.warn(
-              `Skipping serviceEndpoint entry ${index + 1} of ${entries.length} of service '${didCommService.id}': its routing keys could not be resolved`,
+              `Skipping serviceEndpoint entry ${index + 1} of ${entries.length} of service '${didCommService.id}': its routing keys or the DID of its endpoint could not be resolved`,
               { uri, error }
             )
           }

@@ -1,10 +1,11 @@
 import type { AgentContext } from '../../../agent/context'
 import { Hasher, type HashName } from '../../../crypto'
 import { areObjectsEqual, asArray, type BaseName, MultiBaseEncoder, TypedArrayEncoder } from '../../../utils'
+import { DidsApi, getPublicJwkFromVerificationMethod } from '../../dids'
 import { KeyManagementApi, type KnownJwaSignatureAlgorithm, type PublicJwk } from '../../kms'
 import { isXsdDateTimeStamp } from '../proof-processing/iso8601Datetime'
 import { canonicalizeJcsStrict } from '../proof-processing/jcs'
-import { kmsPublicJwkFromVerificationMethodId, publicJwkFromVerificationMethodId } from '../proof-processing/keyUtils'
+import { kmsPublicJwkFromVerificationMethodId } from '../proof-processing/keyUtils'
 import { W3cDataIntegrityProcessingError, W3cDataIntegrityProcessingErrorCode } from '../W3cDataIntegrityError'
 import type {
   W3cDataIntegrityCryptosuiteProof,
@@ -128,7 +129,11 @@ export abstract class JcsCryptosuite implements W3cDataIntegrityCryptosuite {
     const transformedDocument = this.transformation(unsecuredDocument, proofOptions) // 5
     const proofConfig = this.proofConfiguration(proofOptions) // 6
 
-    const publicJwk = await publicJwkFromVerificationMethodId(this.agentContext, proofOptions.verificationMethod)
+    // Only DID verification methods are supported; others, such as HTTP key registries, would need a document loader
+    const { verificationMethod } = await this.agentContext.dependencyManager
+      .resolve(DidsApi)
+      .dereferenceVerificationMethod(proofOptions.verificationMethod)
+    const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
     // Checked before hashing, which would otherwise reject the key with PROOF_GENERATION_ERROR.
     this.getSupportedKeyParameters(publicJwk, W3cDataIntegrityProcessingErrorCode.ProofVerificationError)
     const hashData = this.hashing(transformedDocument, proofConfig, publicJwk) // 7

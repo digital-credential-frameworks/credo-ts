@@ -8,10 +8,8 @@ import { AskarModule } from '../../askar/src/AskarModule'
 import type { AskarModuleConfigStoreOptions } from '../../askar/src/AskarModuleConfig'
 import { transformPrivateKeyToPrivateJwk } from '../../askar/src/utils'
 import type {
-  DidCommBasicMessage,
+  DidCommBasicMessageRecord,
   DidCommBasicMessageStateChangedEvent,
-  DidCommBasicMessageV2,
-  DidCommBasicMessageV2StateChangedEvent,
   DidCommConnectionDidRotatedEvent,
   DidCommConnectionRecordProps,
   DidCommConnectionStateChangedEvent,
@@ -575,11 +573,8 @@ export function waitForConnectionRecordSubject(
   )
 }
 
-const isBasicMessageStateChangedEvent = (
-  e: BaseEvent
-): e is DidCommBasicMessageStateChangedEvent | DidCommBasicMessageV2StateChangedEvent =>
-  e.type === DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged ||
-  e.type === DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged
+const isBasicMessageStateChangedEvent = (e: BaseEvent): e is DidCommBasicMessageStateChangedEvent =>
+  e.type === DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged
 
 export function waitForBasicMessageSubject(
   subject: ReplaySubject<BaseEvent> | Observable<BaseEvent>,
@@ -594,14 +589,14 @@ export function waitForBasicMessageSubject(
     connectionId?: string
     timeoutMs?: number
   }
-): Promise<DidCommBasicMessage | DidCommBasicMessageV2> {
+): Promise<DidCommBasicMessageRecord> {
   const observable = subject instanceof ReplaySubject ? subject.asObservable() : subject
 
   return firstValueWithStackTrace(
     observable.pipe(
       filter(isBasicMessageStateChangedEvent),
-      filter((e) => threadId === undefined || e.payload.message.threadId === threadId),
-      filter((e) => content === undefined || e.payload.message.content === content),
+      filter((e) => threadId === undefined || e.payload.basicMessageRecord.threadId === threadId),
+      filter((e) => content === undefined || e.payload.basicMessageRecord.content === content),
       filter((e) => connectionId === undefined || e.payload.basicMessageRecord.connectionId === connectionId),
       timeout(timeoutMs),
       catchError(() => {
@@ -611,7 +606,7 @@ export function waitForBasicMessageSubject(
   connectionId: ${connectionId}
 }`)
       }),
-      map((e) => e.payload.message)
+      map((e) => e.payload.basicMessageRecord)
     )
   )
 }

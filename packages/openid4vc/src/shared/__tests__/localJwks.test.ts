@@ -1,6 +1,6 @@
 import type { AgentContext } from '@credo-ts/core'
 import { Agent, Kms } from '@credo-ts/core'
-import type { Jwk } from '@openid4vc/oauth2'
+import type { Jwk } from '@owf/jose'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { agentDependencies } from '../../../../node/src'
 import { OpenId4VcModule } from '../../OpenId4VcModule'

@@ -4,23 +4,21 @@ import {
   CredoError,
   DidsApi,
   JsonEncoder,
-  JwsService,
   Jwt,
-  JwtPayload,
   Kms,
+  TypedArrayEncoder,
   X509Certificate,
   X509Module,
 } from '@credo-ts/core'
-import type { AuthorizationServerMetadata, Jwk } from '@openid4vc/oauth2'
+import type { AuthorizationServerMetadata } from '@openid4vc/oauth2'
 import {
   authorizationCodeGrantIdentifier,
-  calculateJwkThumbprint,
-  HashAlgorithm,
   Oauth2AuthorizationServer,
   preAuthorizedCodeGrantIdentifier,
   refreshTokenGrantIdentifier,
 } from '@openid4vc/oauth2'
 import { AuthorizationFlow, type CredentialRequest, Openid4vciVersion } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, type Jwk } from '@owf/jose'
 import { randomUUID } from 'crypto'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
@@ -257,21 +255,16 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       callbacks: {
         ...getOid4vcCallbacks(issuer.agent.context),
 
-        signJwt: async (_signer, { header, payload }) => {
-          const jwsService = issuer.agent.dependencyManager.resolve(JwsService)
-          const compact = await jwsService.createJwsCompact(issuer.agent.context, {
-            key: { keyId: authorizationServerKey.keyId },
-            payload: JwtPayload.fromJson(payload),
-            protectedHeaderOptions: {
-              ...header,
-              jwk: undefined,
-              alg: 'ES256',
-              kid: 'first',
-            },
+        signJws: async (_signer, { signingInputBytes }) => {
+          const { signature } = await issuer.agent.kms.sign({
+            keyId: authorizationServerKey.keyId,
+            algorithm: 'ES256',
+            data: signingInputBytes,
+            expectedPublicJwk: authorizationServerKey.publicJwk,
           })
 
           return {
-            jwt: compact,
+            signature: TypedArrayEncoder.toBase64Url(signature),
             signerJwk: authorizationServerKey.publicJwk as Jwk,
           }
         },
@@ -311,11 +304,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
           additionalAccessTokenPayload: {
             issuer_state: 'dbf99eea-0131-48b0-9022-17f7ebe25ea7',
           },
-          signer: {
-            method: 'jwk',
-            publicJwk: authorizationServerJwk.toJson() as Jwk,
-            alg: 'ES256',
-          },
+          signer: { method: 'custom', alg: 'ES256', kid: 'first' },
         })
       )
     )
@@ -526,7 +515,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(accessTokenPayload.toJson()).toEqual({
       cnf: {
         jkt: await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(holderTenant.context).hash,
           jwk: tokenResponseTenant.dpop?.jwk.toJson() as Jwk,
         }),
@@ -550,7 +539,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(refreshTokenPayload.toJson()).toEqual({
       cnf: {
         jkt: await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(holderTenant.context).hash,
           jwk: tokenResponseTenant.dpop?.jwk.toJson() as Jwk,
         }),

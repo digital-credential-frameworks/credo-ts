@@ -731,6 +731,21 @@ describe('DCQL proof format over a DIDComm connection', () => {
           .build(),
     ],
     [
+      'a DidCommV1Service, next to a keyAgreement reference to a method of another DID',
+      (did: string, publicJwk: Kms.PublicJwk<Kms.Ed25519PublicJwk>) =>
+        new DidDocumentBuilder(did)
+          .addVerificationMethod(getEd25519VerificationKey2018({ id: `${did}#key-1`, controller: did, publicJwk }))
+          .addKeyAgreement('did:example:agency#key-agreement-1')
+          .addService(
+            new DidCommV1Service({
+              id: `${did}#did-communication`,
+              serviceEndpoint: 'rxjs:dcql-verifier',
+              recipientKeys: [`${did}#key-1`],
+            })
+          )
+          .build(),
+    ],
+    [
       'an IndyAgentService',
       (did: string, publicJwk: Kms.PublicJwk<Kms.Ed25519PublicJwk>) =>
         new DidDocumentBuilder(did)
