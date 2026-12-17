@@ -157,14 +157,17 @@ describe('DidCommMessageProcessingFailed', () => {
       receiverAgent.events
         .observable<DidCommBasicMessageStateChangedEvent>(DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged)
         .pipe(
-          filter((event) => event.payload.message.content === 'Still processing'),
+          filter((event) => event.payload.basicMessageRecord.content === 'Still processing'),
           timeout(10000)
         )
     )
 
-    await senderAgent.didcomm.basicMessages.sendMessage(senderConnectionId, 'Still processing')
+    await senderAgent.didcomm.basicMessages.sendMessage({
+      connectionId: senderConnectionId,
+      content: 'Still processing',
+    })
 
     const [processedEvent, handledEvent] = await Promise.all([messageProcessed, basicMessageHandled])
-    expect(processedEvent.payload.message.type).toBe(handledEvent.payload.message.type)
+    expect(processedEvent.payload.message.threadId).toBe(handledEvent.payload.basicMessageRecord.threadId)
   })
 })

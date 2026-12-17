@@ -15,6 +15,7 @@ import {
   routingToServices,
   toDidUrlOfDid,
   toKeyAgreement,
+  toKeyAgreementDidKeyUrl,
   toKeyAgreementDidUrl,
 } from '../services/helpers'
 
@@ -448,5 +449,16 @@ describe('toKeyAgreementDidUrl', () => {
     jwk.keyId = '9f7c1d3e-2b4a-4c6d-8e0f-1a2b3c4d5e6f'
 
     expect(toKeyAgreementDidUrl(jwk)).toBe(`did:key:${p256.fingerprint}#${p256.fingerprint}`)
+  })
+})
+
+describe('toKeyAgreementDidKeyUrl', () => {
+  it('names our key by its did:key also when its KMS key id is a DID URL', () => {
+    const jwk = Kms.PublicJwk.fromFingerprint('z6MkmjY8GnV5i9YTDtPETC2uUAW6ejw3nk5mXF5yci5ab7th')
+    jwk.keyId = 'did:peer:4zQm:abc#key-2'
+
+    expect(toKeyAgreementDidKeyUrl(jwk)).toBe(
+      `did:key:${jwk.fingerprint}#${jwk.convertTo(Kms.X25519PublicJwk).fingerprint}`
+    )
   })
 })

@@ -5,11 +5,12 @@ import { DidCommMessageHandlerRegistry } from '../../../../DidCommMessageHandler
 import type { DidCommInboundMessageContext } from '../../../../models'
 import { DidCommProtocol } from '../../../../models'
 import type { DidCommConnectionRecord } from '../../../connections'
-import type { DidCommBasicMessageV2StateChangedEvent } from '../../DidCommBasicMessageEvents'
-import { DidCommBasicMessageEventTypes } from '../../DidCommBasicMessageEvents'
 import { DidCommBasicMessageRole } from '../../DidCommBasicMessageRole'
 import { DidCommBasicMessageRecord, DidCommBasicMessageRepository } from '../../repository'
-import { DidCommBaseBasicMessageService } from '../../services/DidCommBaseBasicMessageService'
+import {
+  type CreateBasicMessageOptions,
+  DidCommBaseBasicMessageService,
+} from '../../services/DidCommBaseBasicMessageService'
 import { DidCommBasicMessageV2Handler } from './handlers'
 import { DidCommBasicMessageV2 } from './messages'
 
@@ -33,11 +34,9 @@ export class DidCommBasicMessageV2Service extends DidCommBaseBasicMessageService
 
   public async createMessage(
     agentContext: AgentContext,
-    content: string,
-    connectionRecord: DidCommConnectionRecord,
-    parentThreadId?: string
+    { content, connectionRecord, parentThreadId, lang }: CreateBasicMessageOptions
   ) {
-    const basicMessage = new DidCommBasicMessageV2({ content, parentThreadId })
+    const basicMessage = new DidCommBasicMessageV2({ content, parentThreadId, lang })
 
     const sentTimeIso = (basicMessage.timing?.outTime ?? new Date()).toISOString()
 
@@ -49,10 +48,11 @@ export class DidCommBasicMessageV2Service extends DidCommBaseBasicMessageService
       threadId: basicMessage.threadId,
       parentThreadId,
       protocolVersion: 'v2',
+      lang,
     })
 
     await this.basicMessageRepository.save(agentContext, basicMessageRecord)
-    this.emitStateChangedEvent(agentContext, basicMessageRecord, basicMessage)
+    this.emitStateChangedEvent(agentContext, basicMessageRecord)
 
     return { message: basicMessage, record: basicMessageRecord }
   }
@@ -71,20 +71,10 @@ export class DidCommBasicMessageV2Service extends DidCommBaseBasicMessageService
       threadId: message.threadId,
       parentThreadId: message.thread?.parentThreadId,
       protocolVersion: 'v2',
+      lang: message.lang,
     })
 
     await this.basicMessageRepository.save(agentContext, basicMessageRecord)
-    this.emitStateChangedEvent(agentContext, basicMessageRecord, message)
-  }
-
-  private emitStateChangedEvent(
-    agentContext: AgentContext,
-    basicMessageRecord: DidCommBasicMessageRecord,
-    basicMessage: DidCommBasicMessageV2
-  ) {
-    this.eventEmitter.emit<DidCommBasicMessageV2StateChangedEvent>(agentContext, {
-      type: DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-      payload: { message: basicMessage, basicMessageRecord: basicMessageRecord.clone() },
-    })
+    this.emitStateChangedEvent(agentContext, basicMessageRecord)
   }
 }

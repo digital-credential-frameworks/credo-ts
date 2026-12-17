@@ -1,4 +1,4 @@
-import { JsonEncoder, Jwt, Kms, RecordNotFoundError, utils } from '@credo-ts/core'
+import { type DcqlQuery, JsonEncoder, Jwt, Kms, RecordNotFoundError, utils } from '@credo-ts/core'
 import type { TransactionDataEntry } from '@openid4vc/openid4vp'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { type AgentType, createAgentFromModules } from '../../../tests/utils'
@@ -42,7 +42,7 @@ describe('OpenId4VcVerifier', () => {
         })
 
       expect(
-        authorizationRequest.startsWith(
+        (authorizationRequest as string).startsWith(
           `openid4vp://?client_id=${encodeURIComponent(verifier.did)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
             openIdVerifier.verifierId
           }%2Fauthorization-requests%2F`
@@ -99,7 +99,7 @@ describe('OpenId4VcVerifier', () => {
       })
 
       expect(
-        authorizationRequest.startsWith(
+        (authorizationRequest as string).startsWith(
           `haip-vp://?client_id=${encodeURIComponent(`decentralized_identifier:${verifier.did}`)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
             openIdVerifier.verifierId
           }%2Fauthorization-requests%2F`
@@ -264,6 +264,73 @@ describe('OpenId4VcVerifier', () => {
       expect(jwt.payload.additionalClaims.transaction_data).toEqual(
         transactionData.map((entry) => JsonEncoder.toBase64Url(entry))
       )
+    })
+
+    it.each<[string, DcqlQuery]>([
+      [
+        'duplicate credential query ids',
+        { credentials: [...openBadgeDcqlQuery.credentials, ...openBadgeDcqlQuery.credentials] },
+      ],
+      [
+        'a credential set that references an unknown credential query id',
+        { credentials: openBadgeDcqlQuery.credentials, credential_sets: [{ options: [['UnknownCredential']] }] },
+      ],
+      [
+        'a claim set that references an unknown claim id',
+        {
+          credentials: [
+            {
+              id: 'OptionalCredential',
+              format: 'dc+sd-jwt',
+              meta: { vct_values: ['OptionalCredential'] },
+              claims: [{ id: 'name', path: ['name'] }],
+              claim_sets: [['name', 'degree']],
+            },
+          ],
+        },
+      ],
+    ])('throws when the dcql query has %s', async (_, query) => {
+      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+      await expect(
+        verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+          requestSigner: { method: 'did', didUrl: verifier.kid },
+          verifierId: openIdVerifier.verifierId,
+          dcql: { query },
+        })
+      ).rejects.toThrow('Invalid DCQL query')
+    })
+
+    it('includes a dcql query with claim sets and credential sets as provided', async () => {
+      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+      const query = {
+        credentials: [
+          ...openBadgeDcqlQuery.credentials,
+          {
+            id: 'OptionalCredential',
+            format: 'dc+sd-jwt',
+            meta: { vct_values: ['OptionalCredential'] },
+            claims: [
+              { id: 'name', path: ['name'] },
+              { id: 'degree', path: ['degree'] },
+            ],
+            claim_sets: [['name', 'degree'], ['name']],
+          },
+        ],
+        credential_sets: [
+          { options: [['OpenBadgeCredentialDescriptor']] },
+          { options: [['OptionalCredential']], required: false },
+        ],
+      } satisfies DcqlQuery
+
+      const { verificationSession } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+        requestSigner: { method: 'did', didUrl: verifier.kid },
+        verifierId: openIdVerifier.verifierId,
+        dcql: { query },
+      })
+
+      const jwt = Jwt.fromSerializedJwt(verificationSession.authorizationRequestJwt as string)
+      expect(jwt.payload.additionalClaims.dcql_query).toEqual(query)
     })
 
     it('stores the verification session metadata with the session', async () => {

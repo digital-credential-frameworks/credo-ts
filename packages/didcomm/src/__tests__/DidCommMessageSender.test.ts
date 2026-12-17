@@ -5,6 +5,7 @@ import {
   AgentConfig,
   DidDocumentBuilder,
   didDocumentToNumAlgo2Did,
+  didToNumAlgo2DidDocument,
   getEd25519VerificationKey2018,
   getX25519KeyAgreementKey2019,
   Kms,
@@ -12,7 +13,7 @@ import {
   NewDidCommV2ServiceEndpoint,
   TypedArrayEncoder,
 } from '../../../core/src/index'
-import type { DidDocumentService, IndyAgentService } from '../../../core/src/modules/dids'
+import type { DidDocumentService, DidResolverService, IndyAgentService } from '../../../core/src/modules/dids'
 import { DidDocument, VerificationMethod } from '../../../core/src/modules/dids'
 import { DidsApi } from '../../../core/src/modules/dids/DidsApi'
 import { DidCommV1Service } from '../../../core/src/modules/dids/domain/service/DidCommV1Service'
@@ -1181,8 +1182,12 @@ describe('DidCommMessageSender', () => {
       const actual = await vi.importActual<typeof import('../services/DidCommDocumentService')>(
         '../services/DidCommDocumentService'
       )
-      mockFunction(didCommDocumentService.expandV2EndpointIfRoutingDid).mockImplementation(
-        actual.DidCommDocumentService.prototype.expandV2EndpointIfRoutingDid
+      // The mediator DID of the endpoint is resolved, here by decoding it as the did:peer resolver does
+      const endpointDocumentService = new actual.DidCommDocumentService({
+        resolveDidDocument: async (_: unknown, did: string) => didToNumAlgo2DidDocument(did),
+      } as unknown as DidResolverService)
+      mockFunction(didCommDocumentService.expandV2EndpointIfRoutingDid).mockImplementation((...args) =>
+        endpointDocumentService.expandV2EndpointIfRoutingDid(...args)
       )
       const didCommModuleConfig = new DidCommModuleConfig({
         queueTransportRepository: new InMemoryQueueTransportRepository(),

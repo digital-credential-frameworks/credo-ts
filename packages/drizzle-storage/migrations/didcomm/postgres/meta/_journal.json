@@ -43,6 +43,13 @@
       "when": 1795093587680,
       "tag": "0005_add_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797259097792,
+      "tag": "0006_clever_darkstar",
+      "breakpoints": true
     }
   ]
 }

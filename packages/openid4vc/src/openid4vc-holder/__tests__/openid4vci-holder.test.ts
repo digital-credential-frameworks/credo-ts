@@ -355,7 +355,8 @@ describe('OpenId4VcHolder', () => {
         .reply(404)
         .get('/.well-known/openid-configuration')
         .reply(200, fixture.getMetadataResponse)
-        .post('/par')
+        // The PAR request carries the holder's state
+        .post('/par', (body) => body.state === 'test-state')
         .reply(200, fixture.par)
         // setup access token response
         .post('/token')
@@ -375,6 +376,7 @@ describe('OpenId4VcHolder', () => {
           clientId: 'test-client',
           redirectUri: 'http://example.com',
           scope: ['openid', 'UniversityDegree'],
+          state: 'test-state',
         }
       )
 

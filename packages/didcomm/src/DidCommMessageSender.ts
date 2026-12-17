@@ -447,26 +447,19 @@ export class DidCommMessageSender {
     const effectiveSenderKeySkid: string = toDidUrlOfDid(
       (() => {
         if (senderKeyAgreement) return senderKeyAgreement.didUrl
-        // Legacy fallback: find first keyAgreement VM (X25519 or P-256)
-        const kaVm = (didDocument.keyAgreement ?? [])
-          .map((ref) => (typeof ref === 'string' ? didDocument.getVerificationMethod(ref) : ref))
-          .find((vm) => {
-            try {
-              return getPublicJwkFromVerificationMethod(vm).is(
-                Kms.X25519PublicJwk,
-                Kms.P256PublicJwk,
-                Kms.P384PublicJwk
-              )
-            } catch {
-              return false
-            }
-          })
-        if (!kaVm && useV2ForServiceOrder) {
+        // Legacy fallback: find first keyAgreement VM (X25519, P-256 or P-384)
+        const keyAgreement = didDocument
+          .findPublicKeysByPurpose(['keyAgreement'])
+          .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))
+        if (!keyAgreement && useV2ForServiceOrder) {
           throw internalError(
             `Unable to determine DIDComm v2 sender key for did ${connection.did}, no keyAgreement key`
           )
         }
-        return toAbsoluteDidUrl(didDocument.id, kaVm?.id ?? senderVerificationMethod.verificationMethod.id)
+        return (
+          keyAgreement?.verificationMethodId ??
+          toAbsoluteDidUrl(didDocument.id, senderVerificationMethod.verificationMethod.id)
+        )
       })(),
       connectionDid
     )
@@ -829,7 +822,7 @@ export class DidCommMessageSender {
               const isV2Connection = (connection.didcommVersion ?? 'v1') === 'v2'
               // When endpoint is a DID (e.g. routing DID), resolve to get transport URL and mediator's keys for Forward.
               if (endpoint?.startsWith('did:')) {
-                const expanded = this.didCommDocumentService.expandV2EndpointIfRoutingDid(
+                const expanded = await this.didCommDocumentService.expandV2EndpointIfRoutingDid(
                   agentContext,
                   endpoint,
                   [],

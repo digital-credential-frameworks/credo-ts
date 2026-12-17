@@ -1,13 +1,8 @@
 import type { DcqlQuery, DifPresentationExchangeDefinitionV2, SdJwtVc, SdJwtVcIssuer } from '@credo-ts/core'
 import { ClaimFormat, SdJwtVcRecord } from '@credo-ts/core'
-import {
-  calculateJwkThumbprint,
-  createDpopHeadersForRequest,
-  decodeJwt,
-  HashAlgorithm,
-  type Jwk,
-} from '@openid4vc/oauth2'
+import { createDpopHeadersForRequest } from '@openid4vc/oauth2'
 import { AuthorizationFlow } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, decodeJwt, type Jwk } from '@owf/jose'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
 import { setupNockToExpress } from '../../../tests/nockToExpress'
@@ -713,7 +708,7 @@ describe('OpenId4Vc Presentation During Issuance', () => {
     expect(tokenResponseBody.token_type).toBe('DPoP')
     expect(decodeJwt({ jwt: tokenResponseBody.access_token }).payload.cnf).toEqual({
       jkt: await calculateJwkThumbprint({
-        hashAlgorithm: HashAlgorithm.Sha256,
+        hashAlgorithm: 'sha-256',
         hashCallback: getOid4vcCallbacks(holder.agent.context).hash,
         jwk: dpop.jwk.toJson() as Jwk,
       }),
