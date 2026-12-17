@@ -1,4 +1,4 @@
-import { AskarError } from '@openwallet-foundation/askar-shared'
+import { AskarError } from '@askar-ts/core'
 
 export enum AskarErrorCode {
   Success = 0,

@@ -1,14 +1,14 @@
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { KdfMethod, Store, StoreKeyMethod } from '@askar-ts/core'
+import { NativeAskar } from '@askar-ts/nodejs'
 import { InjectionSymbols, utils } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
-import { Store } from '@openwallet-foundation/askar-shared'
 import { getAgentConfig, getAgentContext } from '../../../core/tests'
 import { NodeFileSystem } from '../../../node/src/NodeFileSystem'
 import { AskarModuleConfig, type AskarModuleConfigStoreOptions } from '../AskarModuleConfig'
 import { AskarStoreManager } from '../AskarStoreManager'
-import { AskarStoreAlreadyRegisteredError } from '../error'
+import { AskarStoreAlreadyRegisteredError, AskarStoreError } from '../error'
 
 function getStoreManagerAndContext(store: AskarModuleConfigStoreOptions) {
   const config = new AskarModuleConfig({ askar: NativeAskar, store })
@@ -20,7 +20,7 @@ function getStoreManagerAndContext(store: AskarModuleConfigStoreOptions) {
     ],
   })
 
-  return { agentContext, storeManager: new AskarStoreManager(new NodeFileSystem(), config) }
+  return { agentContext, config, storeManager: new AskarStoreManager(new NodeFileSystem(), config) }
 }
 
 describe('AskarStoreManager', () => {
@@ -192,5 +192,53 @@ describe('AskarStoreManager', () => {
     expect(storeManager.isStoreOpen(agentContext)).toBe(true)
 
     await storeManager.closeStore(agentContext)
+  })
+
+  it('sets the database password on the config and the open store', async () => {
+    const { agentContext, config, storeManager } = getStoreManagerAndContext({
+      id: 'database-password',
+      key: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
+      keyDerivationMethod: 'raw',
+      database: {
+        type: 'postgres',
+        config: { host: 'localhost:5432' },
+        credentials: { account: 'postgres', password: 'old-password' },
+      },
+    })
+
+    // An in-memory store stands in for the postgres store, so the test doesn't need a database
+    const store = await Store.provision({
+      uri: 'sqlite://:memory:',
+      keyMethod: new StoreKeyMethod(KdfMethod.Raw),
+      passKey: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
+      recreate: true,
+    })
+    vi.spyOn(Store, 'open').mockResolvedValueOnce(store)
+    const setDatabasePasswordSpy = vi.spyOn(store, 'setDatabasePassword').mockResolvedValue()
+
+    await storeManager.openStore(agentContext)
+    await storeManager.setDatabasePassword(agentContext, 'new-password')
+
+    expect(setDatabasePasswordSpy).toHaveBeenCalledExactlyOnceWith('new-password')
+    expect(config.store.database).toMatchObject({ credentials: { password: 'new-password' } })
+
+    await storeManager.closeStore(agentContext)
+    await storeManager.setDatabasePassword(agentContext, 'newer-password')
+
+    expect(setDatabasePasswordSpy).toHaveBeenCalledOnce()
+    expect(config.store.database).toMatchObject({ credentials: { password: 'newer-password' } })
+  })
+
+  it('throws when setting the database password of a sqlite store', async () => {
+    const { agentContext, storeManager } = getStoreManagerAndContext({
+      id: 'database-password-sqlite',
+      key: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
+      keyDerivationMethod: 'raw',
+      database: { type: 'sqlite', config: { inMemory: true } },
+    })
+
+    await expect(storeManager.setDatabasePassword(agentContext, 'new-password')).rejects.toThrow(
+      new AskarStoreError('Setting the database password is only supported for postgres')
+    )
   })
 })

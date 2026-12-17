@@ -4,6 +4,7 @@ import type { SubjectMessage } from '../../../tests/transport/SubjectInboundTran
 
 import { SubjectInboundTransport } from '../../../tests/transport/SubjectInboundTransport'
 import { SubjectOutboundTransport } from '../../../tests/transport/SubjectOutboundTransport'
+import { AskarStoreError } from '../src/error'
 import { askarPostgresStorageConfig, e2eTest, getAskarPostgresAgentOptions } from './helpers'
 
 const alicePostgresAgentOptions = getAskarPostgresAgentOptions(
@@ -43,5 +44,20 @@ describe('Askar Postgres agents', () => {
     await bobAgent.initialize()
 
     await e2eTest(aliceAgent, bobAgent)
+  })
+
+  test('sets the database password for the open store and the stores opened later', async () => {
+    const agent = new Agent(getAskarPostgresAgentOptions('DatabasePassword', {}, askarPostgresStorageConfig))
+    await agent.initialize()
+
+    await agent.modules.askar.setDatabasePassword('wrong-password')
+    await agent.modules.askar.closeStore()
+    await expect(agent.modules.askar.openStore()).rejects.toThrow(AskarStoreError)
+
+    await agent.modules.askar.setDatabasePassword(askarPostgresStorageConfig.credentials.password)
+    await agent.modules.askar.openStore()
+
+    await agent.shutdown()
+    await agent.modules.askar.deleteStore()
   })
 })

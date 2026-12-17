@@ -1,3 +1,4 @@
+import { KdfMethod, Session, Store, StoreKeyMethod } from '@askar-ts/core'
 import {
   AgentContext,
   CredoError,
@@ -9,7 +10,6 @@ import {
   JsonTransformer,
   StorageVersionRecord,
 } from '@credo-ts/core'
-import { KdfMethod, Session, Store, StoreKeyMethod } from '@openwallet-foundation/askar-shared'
 
 import type { AskarStoreExportOptions, AskarStoreImportOptions, AskarStoreRotateKeyOptions } from './AskarApiOptions'
 import {
@@ -41,6 +41,9 @@ import {
 export class AskarStoreManager {
   // Store initializations in progress, keyed by the dependency manager the store is registered on
   private storeInitializations = new WeakMap<DependencyManager, Promise<Store>>()
+
+  // Open stores of all contexts, so a new database password reaches the stores of tenants too
+  private openStores = new Set<Store>()
 
   public constructor(
     @inject(InjectionSymbols.FileSystem) private fileSystem: FileSystem,
@@ -439,8 +442,30 @@ export class AskarStoreManager {
       await store.close()
       // Unregister the store from the context
       agentContext.dependencyManager.registerInstance(Store, undefined)
+      this.openStores.delete(store)
     } catch (error) {
       const errorMessage = `Error closing store '${storeConfig.id}': ${error.message}`
+      agentContext.config.logger.debug(errorMessage, {
+        error,
+        errorMessage: error.message,
+      })
+      throw new AskarStoreError(errorMessage, { cause: error })
+    }
+  }
+
+  /**
+   * Sets the postgres password, e.g. a refreshed IAM token, for the open stores of all contexts and the stores
+   * opened later. Open connections keep working.
+   *
+   * @throws {AskarStoreError} if the store doesn't use postgres or setting the password fails
+   */
+  public async setDatabasePassword(agentContext: AgentContext, password: string) {
+    this.config.setDatabasePassword(password)
+
+    try {
+      await Promise.all(Array.from(this.openStores, (store) => store.setDatabasePassword(password)))
+    } catch (error) {
+      const errorMessage = `Error setting the database password: ${error.message}`
       agentContext.config.logger.debug(errorMessage, {
         error,
         errorMessage: error.message,
@@ -511,6 +536,7 @@ export class AskarStoreManager {
     }
 
     agentContext.dependencyManager.registerInstance(Store, store)
+    this.openStores.add(store)
   }
 
   private getStore(agentContext: AgentContext, { recursive = false }: { recursive?: boolean } = {}) {
