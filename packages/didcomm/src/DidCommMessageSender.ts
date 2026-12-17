@@ -7,11 +7,13 @@ import {
   didToNumAlgo2DidDocument,
   didToNumAlgo4DidDocument,
   EventEmitter,
+  getDidDocumentKeyForVerificationMethod,
   getPublicJwkFromVerificationMethod,
   injectable,
   Kms,
   MessageValidator,
   type ResolvedDidCommService,
+  toAbsoluteDidUrl,
   utils,
   verkeyToDidKey,
 } from '@credo-ts/core'
@@ -45,7 +47,6 @@ import { DidCommConnectionMetadataKeys } from './modules/connections/repository/
 import {
   findOwnKeyAgreementKey,
   getServiceEndpointEntries,
-  toAbsoluteDidUrl,
   toDidUrlOfDid,
   toKeyAgreement,
 } from './modules/connections/services/helpers'
@@ -197,6 +198,7 @@ export class DidCommMessageSender {
       options,
     }: {
       connection: DidCommConnectionRecord
+      /** A verkey or a DID */
       recipientKey: string
       encryptedMessage: DidCommEncryptedMessage
       options?: { transportPriority?: TransportPriorityOptions }
@@ -283,7 +285,8 @@ export class DidCommMessageSender {
       )
       await this.queueMessage(agentContext, {
         connectionId: connection.id,
-        recipientDids: [verkeyToDidKey(recipientKey)],
+        // A mediator passes the `next` DID of a DIDComm v2 forward (a did:peer, say), or the key of a v1 one
+        recipientDids: [recipientKey.startsWith('did:') ? recipientKey : verkeyToDidKey(recipientKey)],
         payload: encryptedMessage,
       })
       return
@@ -397,7 +400,7 @@ export class DidCommMessageSender {
       .findVerificationMethodsByPurpose(['authentication'])
       .map((verificationMethod) => {
         const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
-        const key = keys?.find((key) => verificationMethod.id.endsWith(key.didDocumentRelativeKeyId))
+        const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
         const kmsKeyId = key?.kmsKeyId
 
         // Set stored key id, or fallback to legacy key id
@@ -444,26 +447,19 @@ export class DidCommMessageSender {
     const effectiveSenderKeySkid: string = toDidUrlOfDid(
       (() => {
         if (senderKeyAgreement) return senderKeyAgreement.didUrl
-        // Legacy fallback: find first keyAgreement VM (X25519 or P-256)
-        const kaVm = (didDocument.keyAgreement ?? [])
-          .map((ref) => (typeof ref === 'string' ? didDocument.dereferenceVerificationMethod(ref) : ref))
-          .find((vm) => {
-            try {
-              return getPublicJwkFromVerificationMethod(vm).is(
-                Kms.X25519PublicJwk,
-                Kms.P256PublicJwk,
-                Kms.P384PublicJwk
-              )
-            } catch {
-              return false
-            }
-          })
-        if (!kaVm && useV2ForServiceOrder) {
+        // Legacy fallback: find first keyAgreement VM (X25519, P-256 or P-384)
+        const keyAgreement = didDocument
+          .findPublicKeysByPurpose(['keyAgreement'])
+          .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))
+        if (!keyAgreement && useV2ForServiceOrder) {
           throw internalError(
             `Unable to determine DIDComm v2 sender key for did ${connection.did}, no keyAgreement key`
           )
         }
-        return toAbsoluteDidUrl(didDocument.id, kaVm?.id ?? senderVerificationMethod.verificationMethod.id)
+        return (
+          keyAgreement?.verificationMethodId ??
+          toAbsoluteDidUrl(didDocument.id, senderVerificationMethod.verificationMethod.id)
+        )
       })(),
       connectionDid
     )
@@ -826,7 +822,7 @@ export class DidCommMessageSender {
               const isV2Connection = (connection.didcommVersion ?? 'v1') === 'v2'
               // When endpoint is a DID (e.g. routing DID), resolve to get transport URL and mediator's keys for Forward.
               if (endpoint?.startsWith('did:')) {
-                const expanded = this.didCommDocumentService.expandV2EndpointIfRoutingDid(
+                const expanded = await this.didCommDocumentService.expandV2EndpointIfRoutingDid(
                   agentContext,
                   endpoint,
                   [],
@@ -846,7 +842,7 @@ export class DidCommMessageSender {
                 const seen = new Set<string>()
                 for (const keyRef of keyRefs) {
                   const verificationMethod =
-                    typeof keyRef === 'string' ? didDocument.dereferenceVerificationMethod(keyRef) : keyRef
+                    typeof keyRef === 'string' ? didDocument.getVerificationMethod(keyRef) : keyRef
                   if (seen.has(verificationMethod.id)) continue
                   const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
                   if (

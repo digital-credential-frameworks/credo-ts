@@ -2,7 +2,6 @@ import type { AgentContext } from '../../agent'
 import { CredoError } from '../../error'
 import { isDid } from '../../utils'
 import { type DidPurpose, DidsApi, type VerificationMethod } from '../dids'
-import { getSupportedVerificationMethodTypesForPublicJwk } from '../dids/domain/key-type/keyDidMapping'
 import { type KnownJwaSignatureAlgorithm, PublicJwk } from '../kms'
 import type { SingleValidationResult } from './models/W3cVerifyResult'
 
@@ -25,9 +24,9 @@ export async function resolveSigner(
   verificationMethodId: string,
   purpose?: DidPurpose[]
 ): Promise<ResolvedSigner> {
-  const didDocument = await agentContext.dependencyManager.resolve(DidsApi).resolveDidDocument(verificationMethodId)
-
-  const verificationMethod = didDocument.dereferenceKey(verificationMethodId, purpose)
+  const { verificationMethod, didDocument } = await agentContext.dependencyManager
+    .resolve(DidsApi)
+    .dereferenceVerificationMethod(verificationMethodId, { allowedPurposes: purpose })
   assertControlledByDid(verificationMethod, didDocument.id)
 
   return { verificationMethod, signer: didDocument.id }
@@ -58,10 +57,10 @@ export async function resolveJwtSigner(
 
     const jwkClass = PublicJwk.supportedPublicJwkClassForSignatureAlgorithm(alg)
     const didDocument = await agentContext.dependencyManager.resolve(DidsApi).resolveDidDocument(iss)
-    const verificationMethods = didDocument.findVerificationMethodsByTypeAndPurpose(
-      getSupportedVerificationMethodTypesForPublicJwk(jwkClass),
-      purpose
-    )
+    const verificationMethods = didDocument
+      .findPublicKeysByPurpose(purpose)
+      .filter(({ publicJwk }) => publicJwk.JwkClass === jwkClass)
+      .map(({ verificationMethod }) => verificationMethod)
 
     if (verificationMethods.length !== 1) {
       throw new CredoError(

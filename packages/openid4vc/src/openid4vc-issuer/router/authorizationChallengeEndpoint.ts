@@ -1,7 +1,8 @@
 import type { AgentContext } from '@credo-ts/core'
-import { joinUriParts, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
+import { CredoError, joinUriParts, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
 import type { HttpMethod, ParseAuthorizationChallengeRequestResult, RequestLike } from '@openid4vc/oauth2'
-import { decodeJwt, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { decodeJwt } from '@owf/jose'
 import type { NextFunction, Response, Router } from 'express'
 import {
   OpenId4VcVerificationSessionRepository,
@@ -334,6 +335,12 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
     requestedCredentialConfigurations,
     scopes: requestedScopes,
   })
+
+  if (typeof authorizationRequest !== 'string') {
+    throw new CredoError(
+      'Presentation during issuance requires an authorization request URI, not a DC API or IAE request.'
+    )
+  }
 
   const kms = agentContext.resolve(Kms.KeyManagementApi)
   // Store presentation during issuance session on the record

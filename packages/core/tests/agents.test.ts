@@ -69,7 +69,10 @@ describe('agents', () => {
 
   test('send a message to connection', async () => {
     const message = 'hello, world'
-    const { threadId } = await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, message)
+    const { threadId } = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: message,
+    })
 
     const basicMessage = await waitForBasicMessageSubject(bobReplay, {
       threadId,

@@ -1,11 +1,9 @@
 import type { AgentContext } from '@credo-ts/core'
 import {
   type AgentContextProvider,
-  areEquivalentDidPeer4Forms,
   CredoError,
   DidRepository,
   DidsApi,
-  getDidPeer4ShortFormForEquivalence,
   InjectionSymbols,
   inject,
   injectable,
@@ -51,15 +49,14 @@ import type { DidCommEncryptedMessage, DidCommPlaintextMessage } from './types'
 import { isDidCommV2SignedMessage } from './util/didcommVersion'
 import { isValidJweStructure } from './util/JWE'
 import { parseMessageType } from './util/messageType'
+import { toRecordFormRecipients } from './util/recordForm'
 import type { DidCommV2KeyAgreementJwk, DidCommV2SignedMessageWire } from './v2'
 
 const FIRST_MESSAGE_CONNECTION_ID_NAMESPACE = '6b238103-2e51-4a24-9fd0-8d4223f63b08'
 
+// Both DIDs have the form of their stored record, so the forms of a did:peer:4 give one id
 const firstMessageConnectionId = (ourDid: string, theirDid: string): string =>
-  utils.uuidFromName(
-    [ourDid, theirDid].map((did) => getDidPeer4ShortFormForEquivalence(did) ?? did).join(' '),
-    FIRST_MESSAGE_CONNECTION_ID_NAMESPACE
-  )
+  utils.uuidFromName(`${ourDid} ${theirDid}`, FIRST_MESSAGE_CONNECTION_ID_NAMESPACE)
 
 // The `to` header comes from the sender, so the entries that are not a string are dropped
 const getRecipientDids = (plaintextMessage: DidCommPlaintextMessage): string[] =>
@@ -178,14 +175,37 @@ export class DidCommMessageReceiver {
     // Trust comes from the signature, not from the transport that delivered the message:
     // https://identity.foundation/didcomm-messaging/spec/v2.1/#transports
     if (connection) {
-      if (!connection.theirDid || !areEquivalentDidPeer4Forms(connection.theirDid, signerDid)) {
+      if (connection.theirDid !== signerDid) {
         throw new CredoError(
           `DIDComm v2 signed message signer '${signerDid}' is not the peer of connection '${connection.id}'`
         )
       }
     } else {
+      // One query finds the connections with the signer however long `to` is, and `to` decides between them
+      const candidates = await this.connectionService.findAllByQuery(agentContext, {
+        $or: [{ theirDid: signerDid }, { previousTheirDids: [signerDid] }],
+      })
       const to = getRecipientDids(plaintextMessage)
-      const found = await this.findConnectionByDids(agentContext, signerDid, to)
+      const currentPeerOf = candidates.filter((candidate) => candidate.theirDid === signerDid)
+      // A pair of DIDs needs one current DID, so a message between DIDs that both parties rotated away from has none
+      const signedFor = candidates
+        .map((candidate) => {
+          const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
+            (did): did is string => did !== undefined
+          )
+          const toIndex = toRecordFormRecipients(to, ourDids).findIndex((did) => ourDids.includes(did))
+          return { candidate, toIndex }
+        })
+        .filter(({ toIndex }) => toIndex !== -1)
+        // Storage returns connections in no set order, so `to` and then age chooses between them, as findByDids does
+        .sort(
+          (a, b) =>
+            Number(a.candidate.theirDid !== signerDid) - Number(b.candidate.theirDid !== signerDid) ||
+            a.toIndex - b.toIndex ||
+            a.candidate.createdAt.getTime() - b.candidate.createdAt.getTime()
+        )
+        .map(({ candidate }) => candidate)
+      const found = signedFor[0] ?? (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
 
       // DIDComm v2.1 DID Rotation: messages sent before a rotation that arrive after it MUST be ignored
       if (found && this.isSupersededTheirDid(found, signerDid)) {
@@ -198,10 +218,8 @@ export class DidCommMessageReceiver {
 
       // Nothing but `to` ties a signature to a recipient, so a message signed for someone else gets no connection:
       // https://identity.foundation/didcomm-messaging/spec/v2.1/#didcomm-signed-messages
-      const isSignedForUs = [found?.did, ...(found?.previousDids ?? [])].some(
-        (ourDid) => ourDid !== undefined && to.some((did) => areEquivalentDidPeer4Forms(did, ourDid))
-      )
-      const signerIsPeer = found?.theirDid !== undefined && areEquivalentDidPeer4Forms(found.theirDid, signerDid)
+      const isSignedForUs = found !== null && signedFor.includes(found)
+      const signerIsPeer = found?.theirDid !== undefined && found.theirDid === signerDid
       // As for encrypted messages, only a ready connection reaches the handlers
       connection = found?.isReady && signerIsPeer && isSignedForUs ? found : undefined
       if (found && !connection) {
@@ -214,7 +232,17 @@ export class DidCommMessageReceiver {
       }
     }
 
-    const message = await this.transformAndValidate(agentContext, plaintextMessage, connection)
+    // As for an encrypted message, handlers get our DID in `to` in the form of its stored record
+    const ourDids = [connection?.did, ...(connection?.previousDids ?? [])].filter(
+      (did): did is string => did !== undefined
+    )
+    const message = await this.transformAndValidate(
+      agentContext,
+      ourDids.length > 0 && plaintextMessage.to !== undefined
+        ? { ...plaintextMessage, to: toRecordFormRecipients(plaintextMessage.to, ourDids) }
+        : plaintextMessage,
+      connection
+    )
     const messageContext = new DidCommInboundMessageContext(message, {
       connection,
       senderDid: signerDid,
@@ -296,9 +324,7 @@ export class DidCommMessageReceiver {
     const senderIsPeer =
       envelope.version === 'v1' ||
       (authenticatedSenderDid !== undefined &&
-        [connection?.theirDid, theirDidBeforeFromPrior].some(
-          (did) => did !== undefined && areEquivalentDidPeer4Forms(did, authenticatedSenderDid)
-        ))
+        [connection?.theirDid, theirDidBeforeFromPrior].includes(authenticatedSenderDid))
     const peerConnection = senderIsPeer ? connection : null
     if (connection && !senderIsPeer) {
       this.logger.debug('Processing v2 message without its connection, the sender is not the peer', {
@@ -427,8 +453,7 @@ export class DidCommMessageReceiver {
   }
 
   private isSupersededTheirDid(connection: DidCommConnectionRecord, senderDid: string): boolean {
-    if (connection.theirDid && areEquivalentDidPeer4Forms(connection.theirDid, senderDid)) return false
-    return connection.previousTheirDids.some((did) => areEquivalentDidPeer4Forms(did, senderDid))
+    return connection.theirDid !== senderDid && connection.previousTheirDids.includes(senderDid)
   }
 
   private async findConnection(
@@ -562,7 +587,7 @@ export class DidCommMessageReceiver {
         agentContext,
         firstMessageConnectionId(recipient, from)
       )
-      if (racedConnection?.theirDid && areEquivalentDidPeer4Forms(racedConnection.theirDid, from)) {
+      if (racedConnection?.theirDid === from) {
         return { connection: racedConnection }
       }
     }
@@ -652,7 +677,7 @@ export class DidCommMessageReceiver {
       }
 
       const existing = await this.connectionService.getById(agentContext, connection.id)
-      if (existing.theirDid && areEquivalentDidPeer4Forms(existing.theirDid, props.theirDid)) {
+      if (existing.theirDid === props.theirDid) {
         if (routing && connection.did) await this.discardUnusedDid(agentContext, connection.did, routing)
         return { connection: existing, created: false }
       }

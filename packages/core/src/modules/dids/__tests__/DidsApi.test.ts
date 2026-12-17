@@ -2,6 +2,7 @@ import {
   createPeerDidDocumentFromServices,
   DidDocument,
   DidDocumentService,
+  JsonTransformer,
   type PeerDidCreateOptions,
   PeerDidNumAlgo,
   TypedArrayEncoder,
@@ -10,8 +11,15 @@ import { transformPrivateKeyToPrivateJwk } from '../../../../../askar/src'
 import { getAgentOptions } from '../../../../tests/helpers'
 import { Agent } from '../../../agent/Agent'
 import { DidDocumentRole } from '../domain/DidDocumentRole'
-import { isLongFormDidPeer4, isShortFormDidPeer4 } from '../methods/peer/peerDidNumAlgo4'
+import {
+  didDocumentToNumAlgo4Did,
+  didToNumAlgo4DidDocument,
+  isLongFormDidPeer4,
+  isShortFormDidPeer4,
+} from '../methods/peer/peerDidNumAlgo4'
+import { WebDidResolver } from '../methods/web/WebDidResolver'
 import { DidRepository } from '../repository'
+import didPeer1zQmY from './__fixtures__/didPeer1zQmY.json'
 
 const agentOptions = getAgentOptions('DidsApi', undefined, undefined, undefined, { requireDidcomm: true })
 
@@ -187,6 +195,32 @@ describe('DidsApi', () => {
     expect(createdDidsOverwrite[0].didDocument?.service).toHaveLength(1)
   })
 
+  test('import clears a cached document of the did, so it resolves to the imported document', async () => {
+    const did = 'did:web:import-cache.example.com'
+    const withService = (id: string) =>
+      new DidDocument({
+        id: did,
+        service: [new DidDocumentService({ id: `${did}#${id}`, type: 'test', serviceEndpoint: 'test' })],
+      })
+    const resolveFromNetwork = vi
+      .spyOn(WebDidResolver.prototype, 'resolve')
+      .mockResolvedValue({ didDocument: withService('network'), didDocumentMetadata: {}, didResolutionMetadata: {} })
+
+    try {
+      // Cached from the network before the did is imported
+      expect((await agent.dids.resolveDidDocument(did)).service?.[0].id).toBe(`${did}#network`)
+      await agent.dids.import({ did, didDocument: withService('imported') })
+      expect((await agent.dids.resolveDidDocument(did)).service?.[0].id).toBe(`${did}#imported`)
+
+      // Cached from the network again, skipping the record, before the did is overwritten
+      await agent.dids.resolve(did, { useLocalCreatedDidRecord: false })
+      await agent.dids.import({ did, didDocument: withService('overwritten'), overwrite: true })
+      expect((await agent.dids.resolveDidDocument(did)).service?.[0].id).toBe(`${did}#overwritten`)
+    } finally {
+      resolveFromNetwork.mockRestore()
+    }
+  })
+
   test('findAllByQuery can filter by custom tags', async () => {
     const did = 'did:example:tag-filter'
     const didRepository = agent.context.dependencyManager.resolve(DidRepository)
@@ -218,9 +252,9 @@ describe('DidsApi', () => {
     expect(nonMatching.some((record) => record.did === did)).toBe(false)
   })
 
-  test('create and resolve did:peer:4 in short and long form', async () => {
+  const createPeerDid4Document = async () => {
     const routing = await agent.didcomm.mediationRecipient.getRouting({})
-    const { didDocument, keys } = createPeerDidDocumentFromServices(
+    return createPeerDidDocumentFromServices(
       [
         {
           id: 'didcomm',
@@ -231,6 +265,10 @@ describe('DidsApi', () => {
       ],
       true
     )
+  }
+
+  test('create and resolve did:peer:4 in short and long form', async () => {
+    const { didDocument, keys } = await createPeerDid4Document()
 
     const result = await agent.dids.create<PeerDidCreateOptions>({
       method: 'peer',
@@ -255,6 +293,110 @@ describe('DidsApi', () => {
     const didDocumentFromLongFormDid = await agent.dids.resolveDidDocument(longFormDid)
     const didDocumentFromShortFormDid = await agent.dids.resolveDidDocument(shortFormDid)
 
-    expect(didDocumentFromLongFormDid).toEqual(didDocumentFromShortFormDid)
+    expect(didDocumentFromLongFormDid.id).toBe(longFormDid)
+    expect(didDocumentFromLongFormDid.alsoKnownAs).toEqual([shortFormDid])
+    expect(didDocumentFromShortFormDid.id).toBe(shortFormDid)
+    expect(didDocumentFromShortFormDid.alsoKnownAs).toEqual([longFormDid])
+    const verificationMethodIds = (document: DidDocument) =>
+      [...(document.authentication ?? []), ...(document.keyAgreement ?? [])].map((method) =>
+        typeof method === 'string' ? method : method.id
+      )
+    expect(verificationMethodIds(didDocumentFromLongFormDid).length).toBeGreaterThan(0)
+    expect(verificationMethodIds(didDocumentFromShortFormDid)).toEqual(
+      verificationMethodIds(didDocumentFromLongFormDid)
+    )
+
+    const createdFromShortFormDid = await agent.dids.resolveCreatedDidDocumentWithKeys(shortFormDid)
+    expect(createdFromShortFormDid.didDocument.id).toBe(shortFormDid)
+
+    const [verificationMethodId] = verificationMethodIds(didDocumentFromLongFormDid)
+    const fragment = verificationMethodId.slice(verificationMethodId.indexOf('#'))
+    const kmsKeyId = keys.find(({ didDocumentRelativeKeyId }) => didDocumentRelativeKeyId === fragment)?.kmsKeyId
+    expect(kmsKeyId).toBeDefined()
+    for (const did of [shortFormDid, longFormDid]) {
+      const {
+        verificationMethod,
+        verificationMethodId: absoluteId,
+        publicJwk,
+      } = await agent.dids.resolveVerificationMethodFromCreatedDidRecord(`${did}${fragment}`)
+      expect(verificationMethod.id).toBe(verificationMethodId)
+      // The document writes the id relative, in either form
+      expect(absoluteId).toBe(`${did}${fragment}`)
+      // The short form binds the key stored on the record of the long form
+      expect(publicJwk.keyId).toBe(kmsKeyId)
+    }
+
+    // A created did url only names a resource, so a query neither selects a version nor finds the fragment alone
+    await expect(
+      agent.dids.resolveVerificationMethodFromCreatedDidRecord(`${shortFormDid}?versionId=1${fragment}`)
+    ).rejects.toThrow('featureNotSupported')
+    await expect(
+      agent.dids.resolveVerificationMethodFromCreatedDidRecord(`${shortFormDid}?foo=bar${fragment}`)
+    ).rejects.toThrow('Unable to locate verification method')
+  })
+
+  test('import of a did:peer:4 requires the long form, and its document is resolved from it', async () => {
+    const { didDocument } = await createPeerDid4Document()
+    const { longFormDid, shortFormDid } = didDocumentToNumAlgo4Did(didDocument)
+    const decodedDidDocument = didToNumAlgo4DidDocument(longFormDid)
+
+    await expect(agent.dids.import({ did: shortFormDid })).rejects.toThrow(/Import the long form instead/)
+    await expect(
+      agent.dids.import({ did: shortFormDid, didDocument: new DidDocument({ id: shortFormDid }) })
+    ).rejects.toThrow(/Import the long form instead/)
+
+    // The did:peer resolver does not allow a stored document, so the one encoded in the did replaces a supplied one
+    await agent.dids.import({ did: longFormDid, didDocument: new DidDocument({ id: longFormDid }) })
+
+    const [didRecord] = await agent.dids.getCreatedDids({ did: longFormDid })
+    expect(didRecord.did).toBe(longFormDid)
+    expect(didRecord.didDocument?.toJSON()).toEqual(decodedDidDocument.toJSON())
+    expect(didRecord.getTags()).toMatchObject({
+      alternativeDids: [shortFormDid],
+      recipientKeyFingerprints: decodedDidDocument.allDidCommRecipientKeys.map((key) => key.fingerprint),
+    })
+    expect(didRecord.getTags().recipientKeyFingerprints).not.toHaveLength(0)
+
+    const { didDocument: createdFromLongFormDid } = await agent.dids.resolveCreatedDidDocumentWithKeys(longFormDid)
+    expect(createdFromLongFormDid.toJSON()).toEqual(decodedDidDocument.toJSON())
+    const { didDocument: createdFromShortFormDid } = await agent.dids.resolveCreatedDidDocumentWithKeys(shortFormDid)
+    expect(createdFromShortFormDid.id).toBe(shortFormDid)
+
+    // A short form must not reach the stored long form through its tag
+    for (const options of [
+      { overwrite: true },
+      { overwrite: true, didDocument: new DidDocument({ id: shortFormDid }) },
+    ]) {
+      await expect(agent.dids.import({ did: shortFormDid, ...options })).rejects.toThrow(/Import the long form instead/)
+    }
+    const [unchangedDidRecord] = await agent.dids.getCreatedDids({ did: shortFormDid })
+    expect(unchangedDidRecord.id).toBe(didRecord.id)
+    expect(unchangedDidRecord.getTags().alternativeDids).toEqual([shortFormDid])
+  })
+
+  test('import of a did:peer numalgo 1 stores the supplied document, which it resolves from', async () => {
+    const didDocument = JsonTransformer.fromJSON(didPeer1zQmY, DidDocument)
+
+    await agent.dids.import({ did: didDocument.id, didDocument })
+
+    const { didDocument: createdDidDocument } = await agent.dids.resolveCreatedDidDocumentWithKeys(didDocument.id)
+    expect(createdDidDocument.toJSON()).toEqual(didDocument.toJSON())
+  })
+
+  test('import of an alternative form of a created did is refused', async () => {
+    const did = 'did:example:record-form'
+    const alternativeDid = 'did:example:alternative-form'
+    await agent.context.resolve(DidRepository).storeCreatedDid(agent.context, {
+      did,
+      didDocument: new DidDocument({ id: did }),
+      tags: { alternativeDids: [alternativeDid] },
+    })
+
+    await expect(
+      agent.dids.import({ did: alternativeDid, didDocument: new DidDocument({ id: alternativeDid }), overwrite: true })
+    ).rejects.toThrow(`Did ${alternativeDid} is another form of the created did ${did}. Import ${did} instead.`)
+
+    const [didRecord] = await agent.dids.getCreatedDids({ did })
+    expect(didRecord.getTags().alternativeDids).toEqual([alternativeDid])
   })
 })

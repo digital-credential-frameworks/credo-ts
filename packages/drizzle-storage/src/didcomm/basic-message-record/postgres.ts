@@ -22,6 +22,7 @@ export const didcommBasicMessage = pgTable(
     threadId: text('thread_id'),
     parentThreadId: text('parent_thread_id'),
     protocolVersion: text('protocol_version'),
+    lang: text(),
   },
   (table) => [
     ...postgresBaseRecordIndexes(table, 'didcommBasicMessage'),

@@ -731,6 +731,21 @@ describe('DCQL proof format over a DIDComm connection', () => {
           .build(),
     ],
     [
+      'a DidCommV1Service, next to a keyAgreement reference to a method of another DID',
+      (did: string, publicJwk: Kms.PublicJwk<Kms.Ed25519PublicJwk>) =>
+        new DidDocumentBuilder(did)
+          .addVerificationMethod(getEd25519VerificationKey2018({ id: `${did}#key-1`, controller: did, publicJwk }))
+          .addKeyAgreement('did:example:agency#key-agreement-1')
+          .addService(
+            new DidCommV1Service({
+              id: `${did}#did-communication`,
+              serviceEndpoint: 'rxjs:dcql-verifier',
+              recipientKeys: [`${did}#key-1`],
+            })
+          )
+          .build(),
+    ],
+    [
       'an IndyAgentService',
       (did: string, publicJwk: Kms.PublicJwk<Kms.Ed25519PublicJwk>) =>
         new DidDocumentBuilder(did)
@@ -1104,13 +1119,12 @@ describe('DCQL proof format over a DIDComm connection', () => {
     expect(holderDidDocument.assertionMethod ?? []).toHaveLength(0)
 
     // SD-JWT VC issuance resolves the holder key under assertionMethod, so it is allowed under any relationship here
-    const originalDereferenceKey = DidDocument.prototype.dereferenceKey
-    const dereferenceKeySpy = vi.spyOn(DidDocument.prototype, 'dereferenceKey').mockImplementation(function (
-      this: DidDocument,
-      keyId
-    ) {
-      return originalDereferenceKey.call(this, keyId)
-    })
+    const originalGetVerificationMethod = DidDocument.prototype.getVerificationMethod
+    const getVerificationMethodSpy = vi
+      .spyOn(DidDocument.prototype, 'getVerificationMethod')
+      .mockImplementation(function (this: DidDocument, keyId) {
+        return originalGetVerificationMethod.call(this, keyId)
+      })
     const { compact } = await verifierAgent.sdJwtVc
       .sign({
         issuer: { method: 'did', didUrl: issuerKdv.kid },
@@ -1118,7 +1132,7 @@ describe('DCQL proof format over a DIDComm connection', () => {
         payload: { vct, given_name: 'Erika' },
         disclosureFrame: { _sd: ['given_name'] },
       })
-      .finally(() => dereferenceKeySpy.mockRestore())
+      .finally(() => getVerificationMethodSpy.mockRestore())
     await storeSdJwtVc(compact)
 
     const { request, vpToken } = await requestAndPresent(pidQuery(vct))
