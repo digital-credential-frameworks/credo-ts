@@ -401,6 +401,14 @@ describe('JwsService', () => {
         jws: `${TypedArrayEncoder.toBase64Url(TypedArrayEncoder.fromUtf8String('leaked header'))}.e30.c2ln`,
       },
       { failure: 'a protected header without alg', jws: `${JsonEncoder.toBase64Url({ typ: 'leaked' })}.e30.c2ln` },
+      {
+        failure: 'an x5c header that is not an array',
+        jws: `${JsonEncoder.toBase64Url({ alg: 'ES256', x5c: 'leaked' })}.e30.c2ln`,
+      },
+      {
+        failure: 'a jwk header that is not an object',
+        jws: `${JsonEncoder.toBase64Url({ alg: 'ES256', jwk: 'leaked' })}.e30.c2ln`,
+      },
     ])('throws a JwsMalformedError without the JWS for $failure', async ({ jws }) => {
       const error = await jwsService.verifyJws(agentContext, { jws }).catch((error) => error)
 

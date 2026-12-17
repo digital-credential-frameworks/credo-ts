@@ -1,7 +1,6 @@
 import type { AgentContext } from '../agent'
 import { CredoError } from '../error'
 import {
-  getJwkHumanDescription,
   KeyManagementApi,
   KeyManagementError,
   type KmsKeyReference,
@@ -195,7 +194,7 @@ export class JwsService {
 
       if (!jwsSigner.jwk.supportedSignatureAlgorithms.includes(protectedJson.alg as KnownJwaSignatureAlgorithm)) {
         throw new CredoError(
-          `alg '${protectedJson.alg}' is not a valid JWA signature algorithm for this jwk ${getJwkHumanDescription(jwsSigner.jwk.toJson())}. Supported algorithms are ${jwsSigner.jwk.supportedSignatureAlgorithms.join(', ')}`
+          'Unable to verify JWS, protected header alg is not supported by the key of the JWS signer.'
         )
       }
 
@@ -303,7 +302,7 @@ export class JwsService {
 
     const alg = protectedHeader.alg
     if (!isKnownJwaSignatureAlgorithm(alg)) {
-      throw new CredoError(`Unsupported JWA signature algorithm '${protectedHeader.alg}'`)
+      throw new CredoError('Unable to verify JWS, protected header alg is not a supported JWA signature algorithm.')
     }
 
     if (protectedHeader.x5c && allowedJwsSignerMethods.includes('x5c')) {
@@ -311,7 +310,7 @@ export class JwsService {
         !Array.isArray(protectedHeader.x5c) ||
         protectedHeader.x5c.some((certificate) => typeof certificate !== 'string')
       ) {
-        throw new CredoError('x5c header is not a valid JSON array of strings.')
+        throw new JwsMalformedError('x5c header is not a valid JSON array of strings.')
       }
 
       const certificate = X509Service.getLeafCertificate(agentContext, {
@@ -326,7 +325,7 @@ export class JwsService {
 
     // Jwk
     if (protectedHeader.jwk && allowedJwsSignerMethods.includes('jwk')) {
-      if (!isJsonObject(protectedHeader.jwk)) throw new CredoError('JWK is not a valid JSON object.')
+      if (!isJsonObject(protectedHeader.jwk)) throw new JwsMalformedError('JWK is not a valid JSON object.')
 
       const protectedJwk = PublicJwk.fromUnknown(protectedHeader.jwk)
 

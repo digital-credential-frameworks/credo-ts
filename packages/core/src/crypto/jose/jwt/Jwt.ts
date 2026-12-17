@@ -1,5 +1,4 @@
 import { CredoError } from '../../../error'
-import { replaceError } from '../../../logger/replaceError'
 import type { Jwk } from '../../../modules/kms'
 import { JsonEncoder, TypedArrayEncoder } from '../../../utils'
 import { JwtPayload } from './JwtPayload'
@@ -55,10 +54,9 @@ export class Jwt {
         signature: TypedArrayEncoder.fromBase64Url(signature),
         serializedJwt,
       })
-    } catch (error) {
-      throw new CredoError(
-        `Invalid JWT. ${error instanceof Error ? error.message : JSON.stringify(error, replaceError)}`
-      )
+    } catch {
+      // Not kept as the cause, as the JSON parse error quotes the start of the header or payload.
+      throw new CredoError('Invalid JWT. The header or payload is not valid.')
     }
   }
 }
