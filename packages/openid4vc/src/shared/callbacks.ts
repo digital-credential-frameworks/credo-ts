@@ -294,7 +294,7 @@ export function getOid4vcEncryptJweCallback(agentContext: AgentContext): Encrypt
 
     const jweService = agentContext.dependencyManager.resolve(JweService)
     const compactJwe = await jweService.encryptJweCompact(agentContext, {
-      keyAgreement: { algorithm: 'ECDH-ES', recipient: { publicJwk: jwk } },
+      keyAgreement: { algorithm: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES, recipient: { publicJwk: jwk } },
       enc,
       apu: jweEncryptor.apu ? TypedArrayEncoder.fromBase64Url(jweEncryptor.apu) : undefined,
       apv: jweEncryptor.apv ? TypedArrayEncoder.fromBase64Url(jweEncryptor.apv) : undefined,

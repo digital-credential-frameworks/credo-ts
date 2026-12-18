@@ -1732,7 +1732,7 @@ export class OpenId4VciHolderService {
     encryption: CredentialResponseEncryptionKey
   ): CredentialResponseEncryption {
     return {
-      jwk: { ...getPublishedJwk(encryption.publicJwk), alg: 'ECDH-ES', use: 'enc' },
+      jwk: { ...getPublishedJwk(encryption.publicJwk), alg: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES, use: 'enc' },
       enc: encryption.enc,
     }
   }

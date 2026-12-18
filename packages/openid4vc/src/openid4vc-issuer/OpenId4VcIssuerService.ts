@@ -2779,7 +2779,7 @@ export function toCredentialRequestEncryptionRecord(
 }
 
 function toCredentialRequestEncryptionJwk({ publicJwk }: OpenId4VcIssuerRecordKey) {
-  return { ...getPublishedJwk(publicJwk), use: 'enc', alg: 'ECDH-ES' }
+  return { ...getPublishedJwk(publicJwk), use: 'enc', alg: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES }
 }
 
 /**
@@ -2916,7 +2916,8 @@ export function assertCredentialEncryptionConfiguration(
   }
 
   const unsupportedKey = requestEncryptionKeys.find(
-    ({ publicJwk }) => !Kms.allowedKeyDerivationAlgsForKey(publicJwk).includes('ECDH-ES')
+    ({ publicJwk }) =>
+      !Kms.allowedKeyDerivationAlgsForKey(publicJwk).includes(Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES)
   )
   if (unsupportedKey) {
     throw new CredoError(

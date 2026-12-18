@@ -61,7 +61,7 @@ export function getSupportedEncryptionJwks(agentContext: AgentContext, jwks: Jwk
             operation: 'encrypt',
             encryption: { algorithm },
             keyAgreement: {
-              algorithm: 'ECDH-ES',
+              algorithm: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES,
               externalPublicJwk,
             },
           }).length > 0

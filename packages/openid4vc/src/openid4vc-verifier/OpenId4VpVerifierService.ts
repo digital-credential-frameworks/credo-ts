@@ -787,13 +787,21 @@ export class OpenId4VpVerifierService {
     ]
     const supportedProofTypes = signatureSuiteRegistry.supportedProofTypes
 
-    type JarmEncryptionJwk = Kms.Jwk & { kid: string; use: 'enc'; alg: 'ECDH-ES' }
+    type JarmEncryptionJwk = Kms.Jwk & {
+      kid: string
+      use: 'enc'
+      alg: typeof Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES
+    }
     let jarmEncryptionJwk: JarmEncryptionJwk | undefined
     let responseEncryptionKey: Kms.KmsKeyReference | undefined
 
     if (isJarmResponseMode(responseMode)) {
       const key = await kms.createKey({ type: { crv: 'P-256', kty: 'EC' } })
-      jarmEncryptionJwk = { ...getPublishedJwk(key.publicJwk), use: 'enc', alg: 'ECDH-ES' }
+      jarmEncryptionJwk = {
+        ...getPublishedJwk(key.publicJwk),
+        use: 'enc',
+        alg: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES,
+      }
       responseEncryptionKey = { keyId: key.keyId, kmsBackend: key.backend }
     }
 
