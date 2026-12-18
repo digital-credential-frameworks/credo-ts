@@ -16,19 +16,16 @@ import {
   asArray,
   CredoError,
   DcqlService,
-  DEFAULT_CONTEXTS,
   DidKey,
   DidsApi,
   decodeW3cV2VerifiablePresentation,
   deepEquality,
-  defaultDocumentLoader,
   getPublicJwkFromVerificationMethod,
   IndyAgentService,
   isJsonObject,
   isNonEmptyArray,
   isW3cV2JsonDocument,
   JsonEncoder,
-  JsonLdModuleConfig,
   JsonTransformer,
   JwsService,
   JwtPayload,
@@ -897,7 +894,6 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       throw new CredoError("ldp_vc presentation proof 'verificationMethod' must be a DID URL of the holder DID")
     }
     await this.resolveDidUrlKey(agentContext, proof.verificationMethod, ['authentication'])
-    this.assertLocalContexts(agentContext, verifiablePresentation.toJson())
     assertNoLdpVcStatus(credential)
     assertLdpVcProofsNotExpired(asArray(presentation.verifiableCredential)[0], agentContext.config.validitySkewSeconds)
 
@@ -992,7 +988,6 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       throw new CredoError("ldp_vc presentation proof 'verificationMethod' must be a DID URL of the holder DID")
     }
     await this.resolveDidUrlKey(agentContext, verificationMethod, ['authentication'])
-    this.assertLocalContexts(agentContext, presentation)
     assertNoLdpVcStatus(credential)
 
     const result = await agentContext.resolve(W3cV2CredentialService).verifyPresentation(agentContext, {
@@ -1032,19 +1027,6 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     }
 
     return verifiablePresentation
-  }
-
-  // RFC 0882 does not let the verifier retrieve a context it has no local copy of. A custom documentLoader decides
-  // itself what it retrieves
-  private assertLocalContexts(agentContext: AgentContext, document: Record<string, unknown>): void {
-    if (agentContext.resolve(JsonLdModuleConfig).documentLoader !== defaultDocumentLoader) return
-
-    const remoteContext = getContextUrls(document).find((url) => !(url.split('#')[0] in DEFAULT_CONTEXTS))
-    if (remoteContext) {
-      throw new CredoError(
-        `ldp_vc context '${remoteContext}' is not bundled with Credo. Configure a JsonLdModule documentLoader that has a local copy of it and refuses other remote contexts`
-      )
-    }
   }
 
   private async verifySdJwtDc(
@@ -1357,18 +1339,6 @@ function assertLdpVcProofsNotExpired(credential: unknown, skewSeconds: number): 
       throw new CredoError(`ldp_vc credential proof 'expires' ${proof.expires} is in the past`)
     }
   }
-}
-
-function getContextUrls(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap(getContextUrls)
-  if (!isJsonObject(value)) return []
-
-  return Object.entries(value).flatMap(([key, entry]) => [
-    ...(key === '@context' || key === '@import'
-      ? asArray(entry).filter((context): context is string => typeof context === 'string')
-      : []),
-    ...getContextUrls(entry),
-  ])
 }
 
 // An RFC 3339 date-time as the seconds since the epoch, or undefined when it is not one
