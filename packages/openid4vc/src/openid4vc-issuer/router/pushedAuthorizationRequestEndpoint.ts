@@ -1,5 +1,10 @@
 import { AgentContext, joinUriParts, Kms, utils } from '@credo-ts/core'
-import type { HttpMethod, ParsePushedAuthorizationRequestResult, RequestLike } from '@openid4vc/oauth2'
+import type {
+  AuthorizationChallengeRequest,
+  HttpMethod,
+  ParsePushedAuthorizationRequestResult,
+  RequestLike,
+} from '@openid4vc/oauth2'
 import {
   Oauth2ErrorCodes,
   Oauth2ServerErrorResponseError,
@@ -29,7 +34,7 @@ import { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig'
 import { OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuerRecord } from '../repository'
 import { getPkceFromAuthorizationRequest } from '../util/pkce'
-import { getClientAttestationToVerify } from '../util/walletAttestation'
+import { getClientAttestationToVerify, getVerifiedClientAttestation } from '../util/walletAttestation'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
 export async function handlePushedAuthorizationRequest(
@@ -39,6 +44,8 @@ export async function handlePushedAuthorizationRequest(
     issuanceSession: OpenId4VcIssuanceSessionRecord
     parsedAuthorizationRequest: ParsePushedAuthorizationRequestResult
     request: RequestLike
+    // Set when the authorization challenge endpoint received the request
+    authorizationChallengeRequest?: AuthorizationChallengeRequest
   }
 ) {
   const openId4VcIssuerService = agentContext.dependencyManager.resolve(OpenId4VcIssuerService)
@@ -125,6 +132,26 @@ export async function handlePushedAuthorizationRequest(
     required: config.clientAttestationPopChallengeRequired,
   })
 
+  const verifiedClientAttestation = getVerifiedClientAttestation(
+    parsedAuthorizationRequest.clientAttestation,
+    clientAttestation
+  )
+  const verifiedRequest = options.authorizationChallengeRequest
+    ? {
+        type: 'authorizationChallengeRequest' as const,
+        authorizationChallengeRequest: options.authorizationChallengeRequest,
+      }
+    : {
+        type: 'pushedAuthorizationRequest' as const,
+        authorizationRequest: parsedAuthorizationRequest.authorizationRequest,
+      }
+  await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+    ...verifiedRequest,
+    issuanceSession,
+    clientAttestation: verifiedClientAttestation,
+    dpop,
+  })
+
   if (dpop) {
     // Bind dpop jwk thumbprint to session
     issuanceSession.dpop = {
@@ -139,6 +166,7 @@ export async function handlePushedAuthorizationRequest(
       // If client attestation is provided at the start, it's required from now on.
       required: true,
       confirmationJwkThumbprint: clientAttestation.clientAttestation.confirmationJwkThumbprint,
+      clientAttestationJwt: verifiedClientAttestation?.jwt,
     }
   }
 

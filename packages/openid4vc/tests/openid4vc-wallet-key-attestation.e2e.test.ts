@@ -28,8 +28,11 @@ import {
   OpenId4VciCredentialFormatProfile,
   OpenId4VciHolderService,
   OpenId4VciKeyAttestationLevel,
+  type OpenId4VciVerifiedRequestHandlerOptions,
+  type OpenId4VciVerifiedRequestHandlerResult,
   OpenId4VcModule,
   type OpenId4VcVerifierModuleConfigOptions,
+  type VerifiedOpenId4VcCredentialHolderBinding,
 } from '../src'
 import { getOid4vcCallbacks } from '../src/shared/callbacks'
 import type { AgentType } from './utils'
@@ -117,9 +120,28 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
   let walletAttestationJwt: string
   let walletInstanceKey: Kms.PublicJwk
   let walletProviderCertificate: X509Certificate
+  let mappedHolderBinding: VerifiedOpenId4VcCredentialHolderBinding | undefined
+
+  // A wallet attestation that differs from `walletAttestationJwt`, for the same wallet instance key and client id
+  const createNewerWalletAttestationJwt = async () => {
+    const { header, payload } = decodeJwt({ jwt: walletAttestationJwt })
+    const { jwt } = await signJwt({
+      signer: {
+        method: 'x5c',
+        alg: 'ES256',
+        x5c: [walletProviderCertificate.toString('base64')],
+        kid: walletProviderCertificate.publicJwk.keyId,
+      },
+      signJwsCallback: getOid4vcCallbacks(holder.agent.context).signJws,
+      header,
+      payload: { ...payload, iat: Number(payload.iat) + 1 },
+    })
+    return jwt
+  }
 
   beforeEach(async () => {
     expressApp = express()
+    mappedHolderBinding = undefined
 
     issuer = await createAgentFromModules(
       {
@@ -170,12 +192,14 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
               throw new Error('Unsupported scope values')
             },
             credentialRequestToCredentialMapper: async ({ holderBinding, credentialConfiguration }) => {
+              mappedHolderBinding = holderBinding
               if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
                 if (holderBinding.bindingMethod !== 'jwk') {
                   throw new CredoError('Expected jwk binding method')
                 }
                 expect(holderBinding.keyAttestation?.payload.attested_keys).toHaveLength(10)
                 expect(holderBinding.keyAttestation).toEqual({
+                  jwt: expect.any(String),
                   payload: {
                     iat: expect.any(Number),
                     exp: expect.any(Number),
@@ -422,14 +446,15 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       clientId: 'wallet',
     })
 
-    // Request credentials
+    // Request credentials. Without a nonce in the key attestation, the holder sends it in a jwt proof
+    const keyAttestationJwt = await generateKeyAttestation()
     const credentialResponse = await holder.agent.openid4vc.holder.requestCredentials({
       resolvedCredentialOffer,
       ...tokenResponse,
       clientId: 'wallet',
       credentialBindingResolver: async () => ({
         method: 'attestation',
-        keyAttestationJwt: await generateKeyAttestation(),
+        keyAttestationJwt,
         keys: attestedKeys,
       }),
     })
@@ -439,6 +464,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       issuanceSessionId: issuanceSession.id,
     })
 
+    expect(mappedHolderBinding).toMatchObject({ proofType: 'jwt', keyAttestation: { jwt: keyAttestationJwt } })
     expect(credentialResponse.credentials).toHaveLength(1)
     expect(credentialResponse.credentials[0].record.credentialInstances).toHaveLength(10)
     const credentialRecord = credentialResponse.credentials[0].record
@@ -677,21 +703,23 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       clientId: 'wallet',
     })
 
-    // Request credentials
+    // Request credentials. With a nonce in the key attestation, the holder sends it as an attestation proof
+    let keyAttestationJwt: string | undefined
     const credentialResponse = await holder.agent.openid4vc.holder.requestCredentials({
       resolvedCredentialOffer,
       ...tokenResponse,
-      credentialBindingResolver: async ({ cNonce }) => ({
-        method: 'attestation',
-        keyAttestationJwt: await generateKeyAttestation(cNonce),
-        keys: attestedKeys,
-      }),
+      credentialBindingResolver: async ({ cNonce }) => {
+        keyAttestationJwt = await generateKeyAttestation(cNonce)
+        return { method: 'attestation', keyAttestationJwt, keys: attestedKeys }
+      },
     })
 
     await waitForCredentialIssuanceSessionRecordSubject(issuer.replaySubject, {
       state: OpenId4VcIssuanceSessionState.Completed,
       issuanceSessionId: issuanceSession.id,
     })
+
+    expect(mappedHolderBinding).toMatchObject({ proofType: 'attestation', keyAttestation: { jwt: keyAttestationJwt } })
 
     expect(credentialResponse.credentials).toHaveLength(1)
     expect(credentialResponse.credentials[0].record.credentialInstances).toHaveLength(10)
@@ -1443,6 +1471,7 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
         hashAlgorithm: 'sha-256',
         hashCallback: getOid4vcCallbacks(holder.agent.context).hash,
       }),
+      clientAttestationJwt: walletAttestationJwt,
     })
 
     // The proof includes the client id as `iss`
@@ -1457,6 +1486,12 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       }),
     })
     expect(credentials.deferredCredentials).toHaveLength(1)
+
+    // A request without a wallet attestation keeps the stored one
+    const getStoredWalletAttestationJwt = async () =>
+      (await issuer.agent.openid4vc.issuer.getIssuanceSessionById(issuanceSession.id)).walletAttestation
+        ?.clientAttestationJwt
+    expect(await getStoredWalletAttestationJwt()).toEqual(walletAttestationJwt)
 
     const refreshOptions = {
       issuerMetadata: resolvedCredentialOffer.metadata,
@@ -1495,9 +1530,14 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
       ).rejects.toThrow(variant.error)
     }
 
+    expect(await getStoredWalletAttestationJwt()).toEqual(walletAttestationJwt)
+
+    // The latest verified wallet attestation replaces the stored one
+    const newerWalletAttestationJwt = await createNewerWalletAttestationJwt()
     await expect(
-      holder.agent.openid4vc.holder.refreshToken({ ...refreshOptions, walletAttestationJwt })
+      holder.agent.openid4vc.holder.refreshToken({ ...refreshOptions, walletAttestationJwt: newerWalletAttestationJwt })
     ).resolves.toMatchObject({ accessToken: expect.any(String) })
+    expect(await getStoredWalletAttestationJwt()).toEqual(newerWalletAttestationJwt)
   })
 
   it('rejects a credential request proof with another client id as iss in the pre-authorized code flow', async () => {
@@ -1620,5 +1660,303 @@ describe('OpenId4Vc Wallet and Key Attestations', () => {
     expect(overridden.issuanceSession.dpop).toEqual({ required: false })
     expect(overridden.issuanceSession.walletAttestation).toEqual({ required: false })
     await expect(overridden.tokenResponse).resolves.toMatchObject({ accessToken: expect.any(String) })
+  })
+
+  it('calls the verified request handler before the session is updated, and stores the latest wallet attestation', async () => {
+    const seenSessions: Array<{ state: OpenId4VcIssuanceSessionState; clientAttestationJwt?: string }> = []
+    const handler = vi.fn(({ issuanceSession }: OpenId4VciVerifiedRequestHandlerOptions) => {
+      seenSessions.push({
+        state: issuanceSession.state,
+        clientAttestationJwt: issuanceSession.walletAttestation?.clientAttestationJwt,
+      })
+      return { success: true as const }
+    })
+    const issuerConfig = issuer.agent.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
+    vi.spyOn(issuerConfig, 'verifiedRequestHandler', 'get').mockReturnValue(handler)
+
+    const { issuanceSession, credentialOffer } = await issuer.agent.openid4vc.issuer.createCredentialOffer({
+      issuerId: issuerRecord.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      authorizationCodeFlowConfig: { requirePresentationDuringIssuance: true },
+      authorization: { requireDpop: true, requireWalletAttestation: true },
+    })
+    const getStoredWalletAttestationJwt = async () =>
+      (await issuer.agent.openid4vc.issuer.getIssuanceSessionById(issuanceSession.id)).walletAttestation
+        ?.clientAttestationJwt
+
+    const resolvedCredentialOffer = await holder.agent.openid4vc.holder.resolveCredentialOffer(credentialOffer)
+    const resolvedAuthorizationRequest = await holder.agent.openid4vc.holder.resolveOpenId4VciAuthorizationRequest(
+      resolvedCredentialOffer,
+      { clientId: 'wallet', redirectUri: 'http://localhost/callback', walletAttestationJwt }
+    )
+    if (resolvedAuthorizationRequest.authorizationFlow !== AuthorizationFlow.PresentationDuringIssuance) {
+      throw new Error('expected presentation during issuance')
+    }
+    expect(await getStoredWalletAttestationJwt()).toEqual(walletAttestationJwt)
+
+    const resolvedPresentationRequest = await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
+      resolvedAuthorizationRequest.openid4vpRequestUrl
+    )
+    if (!resolvedPresentationRequest.dcql) throw new Error('Missing dcql')
+    const openId4VpResult = await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
+      authorizationRequestPayload: resolvedPresentationRequest.authorizationRequestPayload,
+      dcql: {
+        credentials: holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
+          resolvedPresentationRequest.dcql.queryResult
+        ),
+      },
+    })
+    if (!openId4VpResult.ok) throw new Error('not ok')
+
+    const newerWalletAttestationJwt = await createNewerWalletAttestationJwt()
+    const { authorizationCode, dpop } = await holder.agent.openid4vc.holder.retrieveAuthorizationCodeUsingPresentation({
+      authSession: resolvedAuthorizationRequest.authSession,
+      resolvedCredentialOffer,
+      presentationDuringIssuanceSession: openId4VpResult.presentationDuringIssuanceSession,
+      dpop: resolvedAuthorizationRequest.dpop,
+      walletAttestationJwt: newerWalletAttestationJwt,
+    })
+    expect(await getStoredWalletAttestationJwt()).toEqual(newerWalletAttestationJwt)
+
+    const tokenResponse = await holder.agent.openid4vc.holder.requestToken({
+      resolvedCredentialOffer,
+      code: authorizationCode,
+      codeVerifier: resolvedAuthorizationRequest.codeVerifier,
+      dpop,
+      walletAttestationJwt,
+      clientId: 'wallet',
+    })
+    expect(await getStoredWalletAttestationJwt()).toEqual(walletAttestationJwt)
+
+    await holder.agent.openid4vc.holder.requestCredentials({
+      resolvedCredentialOffer,
+      clientId: 'wallet',
+      ...tokenResponse,
+      credentialBindingResolver: async () => ({
+        method: 'attestation',
+        keyAttestationJwt: await generateKeyAttestation(),
+        keys: attestedKeys,
+      }),
+    })
+
+    const clientAttestation = (jwt: string) => ({
+      jwt,
+      header: { typ: 'oauth-client-attestation+jwt' },
+      payload: { sub: 'wallet', cnf: { jwk: walletInstanceKey.toJson() } },
+    })
+    expect(handler.mock.calls.map(([options]) => options)).toMatchObject([
+      {
+        type: 'authorizationChallengeRequest',
+        authorizationChallengeRequest: { issuer_state: expect.any(String) },
+        clientAttestation: clientAttestation(walletAttestationJwt),
+        dpop: { jwkThumbprint: expect.any(String) },
+      },
+      {
+        type: 'authorizationChallengeRequest',
+        authorizationChallengeRequest: { auth_session: resolvedAuthorizationRequest.authSession },
+        clientAttestation: clientAttestation(newerWalletAttestationJwt),
+        dpop: { jwkThumbprint: expect.any(String) },
+      },
+      {
+        type: 'accessTokenRequest',
+        grantType: 'authorization_code',
+        accessTokenRequest: { code: authorizationCode },
+        clientAttestation: clientAttestation(walletAttestationJwt),
+        dpop: { jwkThumbprint: expect.any(String) },
+      },
+      {
+        type: 'credentialRequest',
+        credentialConfigurationId: 'universityDegree',
+        credentialRequest: { credential_configuration_id: 'universityDegree' },
+        holderBinding: mappedHolderBinding,
+      },
+    ])
+    // The session as it was before each request
+    expect(seenSessions).toEqual([
+      { state: OpenId4VcIssuanceSessionState.OfferUriRetrieved },
+      { state: OpenId4VcIssuanceSessionState.AuthorizationInitiated, clientAttestationJwt: walletAttestationJwt },
+      { state: OpenId4VcIssuanceSessionState.AuthorizationGranted, clientAttestationJwt: newerWalletAttestationJwt },
+      { state: OpenId4VcIssuanceSessionState.AccessTokenCreated, clientAttestationJwt: walletAttestationJwt },
+    ])
+  })
+
+  it('calls the verified request handler for a pushed authorization request, and stores its wallet attestation', async () => {
+    const idpApp = express()
+    idpApp.get('/.well-known/oauth-authorization-server', (_req, res) =>
+      res.json({
+        issuer: externalAuthorizationServerUrl,
+        token_endpoint: `${externalAuthorizationServerUrl}/token`,
+        authorization_endpoint: `${externalAuthorizationServerUrl}/authorize`,
+      } satisfies AuthorizationServerMetadata)
+    )
+    const clearIdpNock = setupNockToExpress(externalAuthorizationServerUrl, idpApp)
+    const handler = vi.fn((_options: OpenId4VciVerifiedRequestHandlerOptions) => ({ success: true as const }))
+    const issuerConfig = issuer.agent.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
+    vi.spyOn(issuerConfig, 'verifiedRequestHandler', 'get').mockReturnValue(handler)
+
+    try {
+      const chainedIssuerRecord = await issuer.agent.openid4vc.issuer.createIssuer({
+        issuerId: utils.uuid(),
+        clientAttestationSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
+        clientAttestationPopSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
+        credentialConfigurationsSupported: {
+          universityDegree: universityDegreeCredentialConfigurationSupportedMdoc,
+        },
+        authorizationServerConfigs: [
+          {
+            type: 'chained',
+            issuer: externalAuthorizationServerUrl,
+            clientAuthentication: {
+              type: 'clientSecret',
+              clientId: 'issuer-client-id',
+              clientSecret: 'issuer-client-secret',
+            },
+            scopesMapping: {
+              [universityDegreeCredentialConfigurationSupportedMdoc.scope]: ['MappedUniversityDegreeCredential'],
+            },
+          },
+        ],
+      })
+      const issuerState = utils.uuid()
+      const { issuanceSession } = await issuer.agent.openid4vc.issuer.createCredentialOffer({
+        issuerId: chainedIssuerRecord.issuerId,
+        credentialConfigurationIds: ['universityDegree'],
+        authorizationCodeFlowConfig: { authorizationServerUrl: externalAuthorizationServerUrl, issuerState },
+        authorization: { requireDpop: false, requireWalletAttestation: true },
+      })
+
+      const authorizationServer = `${issuerBaseUrl}/${chainedIssuerRecord.issuerId}`
+      const { challenge } = await issuer.agent.dependencyManager
+        .resolve(OpenId4VcIssuerService)
+        .createClientAttestationChallenge(issuer.agent.context, chainedIssuerRecord)
+      const { jwt: clientAttestationPopJwt } = await signJwt({
+        signer: {
+          method: 'jwk',
+          alg: Kms.KnownJwaSignatureAlgorithms.ES256,
+          publicJwk: walletInstanceKey.toJson() as Jwk,
+          kid: walletInstanceKey.keyId,
+        },
+        signJwsCallback: getOid4vcCallbacks(holder.agent.context).signJws,
+        header: { typ: 'oauth-client-attestation-pop+jwt', alg: Kms.KnownJwaSignatureAlgorithms.ES256 },
+        payload: { aud: authorizationServer, iat: utils.dateToSeconds(new Date()), jti: utils.uuid(), challenge },
+      })
+
+      const response = await fetch(`${authorizationServer}/par`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'OAuth-Client-Attestation': walletAttestationJwt,
+          'OAuth-Client-Attestation-PoP': clientAttestationPopJwt,
+        },
+        body: new URLSearchParams({
+          response_type: 'code',
+          client_id: 'wallet',
+          redirect_uri: 'http://localhost/callback',
+          scope: universityDegreeCredentialConfigurationSupportedMdoc.scope,
+          issuer_state: issuerState,
+          code_challenge: 'E9Melhoa2OwvFrEMTJguCgdoV4bZ6NGKS4W0nQGXUs8',
+          code_challenge_method: 'S256',
+        }).toString(),
+      })
+      expect(response.status).toEqual(201)
+
+      expect(handler).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          type: 'pushedAuthorizationRequest',
+          authorizationRequest: expect.objectContaining({ client_id: 'wallet', issuer_state: issuerState }),
+          clientAttestation: expect.objectContaining({ jwt: walletAttestationJwt }),
+        })
+      )
+      const storedSession = await issuer.agent.openid4vc.issuer.getIssuanceSessionById(issuanceSession.id)
+      expect(storedSession.walletAttestation?.clientAttestationJwt).toEqual(walletAttestationJwt)
+    } finally {
+      clearIdpNock()
+    }
+  })
+
+  it('sends the error response of the verified request handler, and only ends the session when it asks to', async () => {
+    const handler = vi.fn(
+      (_options: OpenId4VciVerifiedRequestHandlerOptions): OpenId4VciVerifiedRequestHandlerResult => ({ success: true })
+    )
+    const issuerConfig = issuer.agent.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
+    vi.spyOn(issuerConfig, 'verifiedRequestHandler', 'get').mockReturnValue(handler)
+    const rejection = {
+      success: false,
+      endSession: false,
+      errorResponse: {
+        error: 'invalid_client',
+        error_description: 'The wallet attestation status could not be checked.',
+      },
+    } as const
+
+    const startIssuance = async () => {
+      const { issuanceSession, credentialOffer } = await issuer.agent.openid4vc.issuer.createCredentialOffer({
+        issuerId: issuerRecord.issuerId,
+        credentialConfigurationIds: ['universityDegree'],
+        preAuthorizedCodeFlowConfig: {},
+        authorization: { requireDpop: true, requireWalletAttestation: true },
+      })
+      const resolvedCredentialOffer = await holder.agent.openid4vc.holder.resolveCredentialOffer(credentialOffer)
+      const getStoredSession = () => issuer.agent.openid4vc.issuer.getIssuanceSessionById(issuanceSession.id)
+      const requestToken = () =>
+        holder.agent.openid4vc.holder.requestToken({
+          resolvedCredentialOffer,
+          walletAttestationJwt,
+          clientId: 'wallet',
+        })
+
+      return { resolvedCredentialOffer, getStoredSession, requestToken }
+    }
+
+    // Rejected requests keep the session, so the wallet can retry
+    const { resolvedCredentialOffer, getStoredSession, requestToken } = await startIssuance()
+    handler.mockReturnValueOnce(rejection)
+    await expect(requestToken()).rejects.toThrow('The wallet attestation status could not be checked.')
+    expect(await getStoredSession()).toMatchObject({ state: OpenId4VcIssuanceSessionState.OfferUriRetrieved })
+    const tokenResponse = await requestToken()
+
+    const requestCredentials = () =>
+      holder.agent.openid4vc.holder.requestCredentials({
+        resolvedCredentialOffer,
+        ...tokenResponse,
+        clientId: 'wallet',
+        credentialBindingResolver: async () => ({
+          method: 'attestation',
+          keyAttestationJwt: await generateKeyAttestation(),
+          keys: attestedKeys,
+        }),
+      })
+    handler.mockReturnValueOnce(rejection)
+    await expect(requestCredentials()).rejects.toThrow('The wallet attestation status could not be checked.')
+    // Credo moves the session to CredentialRequestReceived before it verifies the proofs
+    expect(await getStoredSession()).toMatchObject({ state: OpenId4VcIssuanceSessionState.CredentialRequestReceived })
+    await requestCredentials()
+    expect(await getStoredSession()).toMatchObject({ state: OpenId4VcIssuanceSessionState.Completed })
+
+    // A rejected request that ends the session
+    const endedIssuance = await startIssuance()
+    handler.mockReturnValueOnce({
+      ...rejection,
+      endSession: true,
+      errorResponse: { error: 'invalid_client', error_description: 'The wallet attestation is revoked.' },
+    })
+    await expect(endedIssuance.requestToken()).rejects.toThrow('The wallet attestation is revoked.')
+    expect(await endedIssuance.getStoredSession()).toMatchObject({
+      state: OpenId4VcIssuanceSessionState.Error,
+      errorMessage: 'The wallet attestation is revoked.',
+    })
+
+    // A handler without a result, for example in plain JavaScript, fails the request
+    const issuanceWithoutResult = await startIssuance()
+    const loggerWarn = vi.spyOn(issuer.agent.config.logger, 'warn')
+    handler.mockReturnValueOnce(undefined as unknown as OpenId4VciVerifiedRequestHandlerResult)
+    await expect(issuanceWithoutResult.requestToken()).rejects.toThrow('server_error')
+    expect(loggerWarn).toHaveBeenCalledWith(
+      expect.stringContaining('verifiedRequestHandler returned no result'),
+      expect.anything()
+    )
+    expect(await issuanceWithoutResult.getStoredSession()).toMatchObject({
+      state: OpenId4VcIssuanceSessionState.OfferUriRetrieved,
+    })
   })
 })
