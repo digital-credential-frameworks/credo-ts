@@ -1,14 +1,40 @@
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { KdfMethod, Store, StoreKeyMethod } from '@askar-ts/core'
+import { AskarError, AskarErrorCode, KdfMethod, OpenSession, Store, StoreKeyMethod } from '@askar-ts/core'
 import { NativeAskar } from '@askar-ts/nodejs'
 import { InjectionSymbols, utils } from '@credo-ts/core'
 import { getAgentConfig, getAgentContext } from '../../../core/tests'
 import { NodeFileSystem } from '../../../node/src/NodeFileSystem'
 import { AskarModuleConfig, type AskarModuleConfigStoreOptions } from '../AskarModuleConfig'
+import type { AskarPostgresCredentials, AskarPostgresStorageConfig } from '../AskarStorageConfig'
 import { AskarStoreManager } from '../AskarStoreManager'
 import { AskarStoreAlreadyRegisteredError, AskarStoreError } from '../error'
+
+function getPostgresStoreConfig(
+  id: string,
+  credentials: AskarPostgresStorageConfig['credentials']
+): AskarModuleConfigStoreOptions {
+  return {
+    id,
+    key: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
+    keyDerivationMethod: 'raw',
+    database: { type: 'postgres', config: { host: 'localhost:5432' }, credentials },
+  }
+}
+
+// An in-memory store stands in for the postgres store, so the tests don't need a database
+async function getPostgresStandInStore() {
+  const store = await Store.provision({
+    uri: 'sqlite://:memory:',
+    keyMethod: new StoreKeyMethod(KdfMethod.Raw),
+    passKey: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
+    recreate: true,
+  })
+  const setDatabaseCredentialsSpy = vi.spyOn(store, 'setDatabaseCredentials').mockResolvedValue()
+
+  return { store, setDatabaseCredentialsSpy }
+}
 
 function getStoreManagerAndContext(store: AskarModuleConfigStoreOptions) {
   const config = new AskarModuleConfig({ askar: NativeAskar, store })
@@ -194,51 +220,164 @@ describe('AskarStoreManager', () => {
     await storeManager.closeStore(agentContext)
   })
 
-  it('sets the database password on the config and the open store', async () => {
-    const { agentContext, config, storeManager } = getStoreManagerAndContext({
-      id: 'database-password',
-      key: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
-      keyDerivationMethod: 'raw',
-      database: {
-        type: 'postgres',
-        config: { host: 'localhost:5432' },
-        credentials: { account: 'postgres', password: 'old-password' },
-      },
-    })
-
-    // An in-memory store stands in for the postgres store, so the test doesn't need a database
-    const store = await Store.provision({
-      uri: 'sqlite://:memory:',
-      keyMethod: new StoreKeyMethod(KdfMethod.Raw),
-      passKey: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
-      recreate: true,
-    })
+  it('sets the database credentials on the config and the open store', async () => {
+    const { agentContext, config, storeManager } = getStoreManagerAndContext(
+      getPostgresStoreConfig('database-credentials', { account: 'postgres', password: 'old-password' })
+    )
+    const { store, setDatabaseCredentialsSpy } = await getPostgresStandInStore()
     vi.spyOn(Store, 'open').mockResolvedValueOnce(store)
-    const setDatabasePasswordSpy = vi.spyOn(store, 'setDatabasePassword').mockResolvedValue()
 
     await storeManager.openStore(agentContext)
-    await storeManager.setDatabasePassword(agentContext, 'new-password')
+    await storeManager.setDatabaseCredentials(agentContext, { account: 'other-user', password: 'new-password' })
 
-    expect(setDatabasePasswordSpy).toHaveBeenCalledExactlyOnceWith('new-password')
-    expect(config.store.database).toMatchObject({ credentials: { password: 'new-password' } })
+    expect(setDatabaseCredentialsSpy).toHaveBeenCalledExactlyOnceWith({
+      username: 'other-user',
+      password: 'new-password',
+    })
+    expect(config.store.database).toMatchObject({ credentials: { account: 'other-user', password: 'new-password' } })
 
     await storeManager.closeStore(agentContext)
-    await storeManager.setDatabasePassword(agentContext, 'newer-password')
+    await storeManager.setDatabaseCredentials(agentContext, { account: 'postgres', password: 'newer-password' })
 
-    expect(setDatabasePasswordSpy).toHaveBeenCalledOnce()
-    expect(config.store.database).toMatchObject({ credentials: { password: 'newer-password' } })
+    expect(setDatabaseCredentialsSpy).toHaveBeenCalledOnce()
+    expect(config.store.database).toMatchObject({ credentials: { account: 'postgres', password: 'newer-password' } })
   })
 
-  it('throws when setting the database password of a sqlite store', async () => {
+  it('throws when setting the database credentials of a sqlite store', async () => {
     const { agentContext, storeManager } = getStoreManagerAndContext({
-      id: 'database-password-sqlite',
+      id: 'database-credentials-sqlite',
       key: 'CwNJroKHTSSj3XvE7ZAnuKiTn2C4QkFvxEqfm5rzhNrb',
       keyDerivationMethod: 'raw',
       database: { type: 'sqlite', config: { inMemory: true } },
     })
 
-    await expect(storeManager.setDatabasePassword(agentContext, 'new-password')).rejects.toThrow(
-      new AskarStoreError('Setting the database password is only supported for postgres')
+    await expect(
+      storeManager.setDatabaseCredentials(agentContext, { account: 'postgres', password: 'new-password' })
+    ).rejects.toThrow(new AskarStoreError('Setting the database credentials is only supported for postgres'))
+  })
+
+  describe('credentials callback', () => {
+    const unauthorizedError = new AskarError({ code: AskarErrorCode.Unauthorized, message: 'Unauthorized' })
+
+    it('calls the callback on the first open and refreshes the credentials when postgres rejects them', async () => {
+      const credentialsCallback = vi
+        .fn<() => Promise<AskarPostgresCredentials>>()
+        .mockResolvedValueOnce({ account: 'postgres', password: 'first-password' })
+        .mockResolvedValueOnce({ account: 'postgres', password: 'second-password' })
+      const { agentContext, config, storeManager } = getStoreManagerAndContext(
+        getPostgresStoreConfig('credentials-callback', credentialsCallback)
+      )
+      const { store, setDatabaseCredentialsSpy } = await getPostgresStandInStore()
+      const openSpy = vi.spyOn(Store, 'open').mockRejectedValueOnce(unauthorizedError).mockResolvedValueOnce(store)
+
+      await storeManager.openStore(agentContext)
+
+      expect(credentialsCallback).toHaveBeenCalledTimes(2)
+      expect(openSpy.mock.calls[0][0].uri).toContain('postgres:first-password@')
+      expect(openSpy.mock.calls[1][0].uri).toContain('postgres:second-password@')
+
+      // A push replaces the credentials until the next refresh
+      await storeManager.setDatabaseCredentials(agentContext, { account: 'postgres', password: 'pushed-password' })
+      expect(config.store.database).toMatchObject({ credentials: { password: 'pushed-password' } })
+      expect(credentialsCallback).toHaveBeenCalledTimes(2)
+
+      credentialsCallback.mockResolvedValueOnce({ account: 'other-user', password: 'third-password' })
+      vi.spyOn(OpenSession.prototype, 'open').mockRejectedValueOnce(unauthorizedError)
+
+      await expect(storeManager.withSession(agentContext, () => 'session result')).resolves.toBe('session result')
+      expect(credentialsCallback).toHaveBeenCalledTimes(3)
+      expect(setDatabaseCredentialsSpy).toHaveBeenLastCalledWith({ username: 'other-user', password: 'third-password' })
+      expect(config.store.database).toMatchObject({
+        credentials: { account: 'other-user', password: 'third-password' },
+      })
+
+      await storeManager.closeStore(agentContext)
+    })
+
+    it('uses credentials pushed before the first open without calling the callback', async () => {
+      const credentialsCallback = vi.fn(async () => ({ account: 'postgres', password: 'password' }))
+      const { agentContext, storeManager } = getStoreManagerAndContext(
+        getPostgresStoreConfig('credentials-callback-pushed', credentialsCallback)
+      )
+      const { store } = await getPostgresStandInStore()
+      const openSpy = vi.spyOn(Store, 'open').mockResolvedValueOnce(store)
+
+      await storeManager.setDatabaseCredentials(agentContext, { account: 'postgres', password: 'pushed-password' })
+      await storeManager.openStore(agentContext)
+
+      expect(credentialsCallback).not.toHaveBeenCalled()
+      expect(openSpy.mock.calls[0][0].uri).toContain('postgres:pushed-password@')
+
+      await storeManager.closeStore(agentContext)
+    })
+
+    it('calls the callback once for concurrent failures', async () => {
+      const credentialsCallback = vi.fn(async () => ({ account: 'postgres', password: 'password' }))
+      const { agentContext, storeManager } = getStoreManagerAndContext(
+        getPostgresStoreConfig('credentials-callback-concurrent', credentialsCallback)
+      )
+      const { store } = await getPostgresStandInStore()
+      vi.spyOn(Store, 'open').mockResolvedValueOnce(store)
+      await storeManager.openStore(agentContext)
+
+      const openSessionSpy = vi
+        .spyOn(OpenSession.prototype, 'open')
+        .mockRejectedValueOnce(unauthorizedError)
+        .mockRejectedValueOnce(unauthorizedError)
+        .mockRejectedValueOnce(unauthorizedError)
+
+      await Promise.all([
+        storeManager.withSession(agentContext, () => undefined),
+        storeManager.withSession(agentContext, () => undefined),
+        storeManager.withTransaction(agentContext, () => undefined),
+      ])
+
+      expect(openSessionSpy).toHaveBeenCalledTimes(6)
+      expect(credentialsCallback).toHaveBeenCalledTimes(2)
+
+      await storeManager.closeStore(agentContext)
+    })
+
+    it('throws when the refreshed credentials are rejected too', async () => {
+      const credentialsCallback = vi.fn(async () => ({ account: 'postgres', password: 'password' }))
+      const { agentContext, storeManager } = getStoreManagerAndContext(
+        getPostgresStoreConfig('credentials-callback-rejected', credentialsCallback)
+      )
+      const { store } = await getPostgresStandInStore()
+      vi.spyOn(Store, 'open').mockResolvedValueOnce(store)
+      await storeManager.openStore(agentContext)
+
+      const callback = vi.fn()
+      vi.spyOn(OpenSession.prototype, 'open')
+        .mockRejectedValueOnce(unauthorizedError)
+        .mockRejectedValueOnce(unauthorizedError)
+
+      await expect(storeManager.withSession(agentContext, callback)).rejects.toBe(unauthorizedError)
+      expect(credentialsCallback).toHaveBeenCalledTimes(2)
+      expect(callback).not.toHaveBeenCalled()
+
+      await storeManager.closeStore(agentContext)
+    })
+  })
+
+  it('throws an unauthorized error without a credentials callback', async () => {
+    const { agentContext, storeManager } = getStoreManagerAndContext(
+      getPostgresStoreConfig('credentials-object-rejected', { account: 'postgres', password: 'password' })
     )
+    const { store, setDatabaseCredentialsSpy } = await getPostgresStandInStore()
+    vi.spyOn(Store, 'open').mockResolvedValueOnce(store)
+    await storeManager.openStore(agentContext)
+
+    const openSessionSpy = vi
+      .spyOn(OpenSession.prototype, 'open')
+      .mockRejectedValueOnce(new AskarError({ code: AskarErrorCode.Unauthorized, message: 'Unauthorized' }))
+
+    await expect(storeManager.withSession(agentContext, () => undefined)).rejects.toMatchObject({
+      code: AskarErrorCode.Unauthorized,
+    })
+    expect(openSessionSpy).toHaveBeenCalledOnce()
+    expect(setDatabaseCredentialsSpy).not.toHaveBeenCalled()
+
+    await storeManager.closeStore(agentContext)
   })
 })

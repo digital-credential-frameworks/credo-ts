@@ -1,10 +1,10 @@
 import type { JwkProps, KeyEntryObject, Session } from '@askar-ts/core'
-import { CryptoBox, Jwk, Key, KeyAlgorithm, KeyEntryList, SignatureAlgorithm } from '@askar-ts/core'
+import { AskarErrorCode, CryptoBox, Jwk, Key, KeyAlgorithm, KeyEntryList, SignatureAlgorithm } from '@askar-ts/core'
 import { type AgentContext, JsonEncoder, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
 import { p521 } from '@noble/curves/nist.js'
 import { AskarModuleConfig } from '../AskarModuleConfig'
 import { AskarStoreManager } from '../AskarStoreManager'
-import { AskarErrorCode, isAskarError, jwkCrvToAskarAlg, jwkEncToAskarAlg } from '../utils'
+import { isAskarError, jwkCrvToAskarAlg, jwkEncToAskarAlg } from '../utils'
 import { aeadDecrypt } from './crypto/decrypt'
 import {
   type AskarEcdhKeyAgreementEncryptOptions,

@@ -1,4 +1,4 @@
-import { KdfMethod, Session, Store, StoreKeyMethod } from '@askar-ts/core'
+import { AskarErrorCode, KdfMethod, Session, Store, StoreKeyMethod } from '@askar-ts/core'
 import {
   AgentContext,
   CredoError,
@@ -17,6 +17,7 @@ import {
   type AskarModuleConfigStoreOptions,
   AskarMultiWalletDatabaseScheme,
 } from './AskarModuleConfig'
+import { type AskarPostgresCredentials, isAskarPostgresStorageConfig } from './AskarStorageConfig'
 import {
   AskarError,
   AskarStoreAlreadyRegisteredError,
@@ -29,21 +30,18 @@ import {
 } from './error'
 import { transformFromRecordTagValues } from './storage/utils'
 import { getAskarStoreConfigForContextCorrelationId } from './tenants'
-import {
-  AskarErrorCode,
-  isAskarError,
-  isSqliteInMemoryUri,
-  keyDerivationMethodFromStoreConfig,
-  uriFromStoreConfig,
-} from './utils'
+import { isAskarError, isSqliteInMemoryUri, keyDerivationMethodFromStoreConfig, uriFromStoreConfig } from './utils'
 
 @injectable()
 export class AskarStoreManager {
   // Store initializations in progress, keyed by the dependency manager the store is registered on
   private storeInitializations = new WeakMap<DependencyManager, Promise<Store>>()
 
-  // Open stores of all contexts, so a new database password reaches the stores of tenants too
+  // Open stores of all contexts, so new database credentials reach the stores of tenants too
   private openStores = new Set<Store>()
+
+  // Shared by all contexts, so concurrent failures call the credentials callback once
+  private databaseCredentialsRefresh?: Promise<void>
 
   public constructor(
     @inject(InjectionSymbols.FileSystem) private fileSystem: FileSystem,
@@ -55,6 +53,11 @@ export class AskarStoreManager {
   }
 
   private async getStoreConfig(agentContext: AgentContext): Promise<AskarModuleConfigStoreOptions> {
+    const { database } = this.config.store
+    if (isAskarPostgresStorageConfig(database) && typeof database.credentials === 'function') {
+      await this.refreshDatabaseCredentials(agentContext, database.credentials)
+    }
+
     if (
       agentContext.isRootAgentContext ||
       this.config.multiWalletDatabaseScheme === AskarMultiWalletDatabaseScheme.ProfilePerWallet
@@ -108,7 +111,7 @@ export class AskarStoreManager {
           'Unable to delete asksar data for context. No profile found and not on store level (so not deleting the whole store)'
         )
 
-      await store.removeProfile(profile)
+      await this.withDatabaseCredentialsRefresh(agentContext, () => store.removeProfile(profile))
     }
   }
 
@@ -134,7 +137,7 @@ export class AskarStoreManager {
     this.ensureStoreLevel(agentContext)
 
     const storeConfig = await this.getStoreConfig(agentContext)
-    const askarStoreConfig = this.getAskarStoreConfig(storeConfig)
+    const askarStoreConfig = await this.getAskarStoreConfig(storeConfig)
 
     agentContext.config.logger.debug(`Provisioning store '${storeConfig.id}`)
 
@@ -154,12 +157,9 @@ export class AskarStoreManager {
         await this.fileSystem.createDirectory(askarStoreConfig.path)
       }
 
-      const store = await Store.provision({
-        recreate: false,
-        uri: askarStoreConfig.uri,
-        profile: askarStoreConfig.profile,
-        keyMethod: askarStoreConfig.keyMethod,
-        passKey: askarStoreConfig.passKey,
+      const store = await this.withDatabaseCredentialsRefresh(agentContext, async () => {
+        const { uri, profile, keyMethod, passKey } = await this.getCurrentAskarStoreConfig(storeConfig)
+        return Store.provision({ recreate: false, uri, profile, keyMethod, passKey })
       })
       await this.registerStore(agentContext, store)
 
@@ -206,13 +206,12 @@ export class AskarStoreManager {
     }
 
     const storeConfig = await this.getStoreConfig(agentContext)
-    const askarStoreConfig = this.getAskarStoreConfig(storeConfig)
+    const askarStoreConfig = await this.getAskarStoreConfig(storeConfig)
 
     try {
-      const store = await Store.open({
-        uri: askarStoreConfig.uri,
-        keyMethod: askarStoreConfig.keyMethod,
-        passKey: askarStoreConfig.passKey,
+      const store = await this.withDatabaseCredentialsRefresh(agentContext, async () => {
+        const { uri, keyMethod, passKey } = await this.getCurrentAskarStoreConfig(storeConfig)
+        return Store.open({ uri, keyMethod, passKey })
       })
       await this.registerStore(agentContext, store)
       return store
@@ -263,12 +262,14 @@ export class AskarStoreManager {
     const storeConfig = await this.getStoreConfig(agentContext)
 
     try {
-      await store.rekey({
-        passKey: options.newKey,
-        keyMethod: keyDerivationMethodFromStoreConfig(
-          options.newKeyDerivationMethod ?? storeConfig.keyDerivationMethod
-        ),
-      })
+      await this.withDatabaseCredentialsRefresh(agentContext, () =>
+        store.rekey({
+          passKey: options.newKey,
+          keyMethod: keyDerivationMethodFromStoreConfig(
+            options.newKeyDerivationMethod ?? storeConfig.keyDerivationMethod
+          ),
+        })
+      )
     } catch (error) {
       const errorMessage = `Error rotating key for store '${storeConfig.id}': ${error.message}`
       agentContext.config.logger.debug(errorMessage, {
@@ -295,7 +296,7 @@ export class AskarStoreManager {
 
     const currentStoreConfig = await this.getStoreConfig(agentContext)
     try {
-      const newAskarStoreConfig = this.getAskarStoreConfig(options.exportToStore)
+      const newAskarStoreConfig = await this.getAskarStoreConfig(options.exportToStore)
 
       // If path based store, ensure path does not exist yet, and create new store path
       if (newAskarStoreConfig.path) {
@@ -340,8 +341,8 @@ export class AskarStoreManager {
 
     const destinationStoreConfig = await this.getStoreConfig(agentContext)
 
-    const sourceAskarStoreConfig = this.getAskarStoreConfig(options.importFromStore)
-    const destinationAskarStoreConfig = this.getAskarStoreConfig(destinationStoreConfig)
+    const sourceAskarStoreConfig = await this.getAskarStoreConfig(options.importFromStore)
+    const destinationAskarStoreConfig = await this.getAskarStoreConfig(destinationStoreConfig)
 
     let sourceWalletStore: Store | undefined
     try {
@@ -407,11 +408,12 @@ export class AskarStoreManager {
     }
 
     const storeConfig = await this.getStoreConfig(agentContext)
-    const askarStoreConfig = this.getAskarStoreConfig(storeConfig)
 
     agentContext.config.logger.info(`Deleting store '${storeConfig.id}'`)
     try {
-      await Store.remove(askarStoreConfig.uri)
+      await this.withDatabaseCredentialsRefresh(agentContext, async () =>
+        Store.remove((await this.getCurrentAskarStoreConfig(storeConfig)).uri)
+      )
       // Clear the store instance
       agentContext.dependencyManager.registerInstance(Store, undefined)
     } catch (error) {
@@ -454,27 +456,85 @@ export class AskarStoreManager {
   }
 
   /**
-   * Sets the postgres password, e.g. a refreshed IAM token, for the open stores of all contexts and the stores
-   * opened later. Open connections keep working.
+   * Sets the postgres credentials, e.g. a new IAM token or a rotated user, for the open stores of all contexts and the
+   * stores opened later. Open connections keep working.
    *
-   * @throws {AskarStoreError} if the store doesn't use postgres or setting the password fails
+   * @throws {AskarStoreError} if the store doesn't use postgres or setting the credentials fails
    */
-  public async setDatabasePassword(agentContext: AgentContext, password: string) {
-    this.config.setDatabasePassword(password)
+  public async setDatabaseCredentials(agentContext: AgentContext, credentials: AskarPostgresCredentials) {
+    if (!isAskarPostgresStorageConfig(this.config.store.database)) {
+      throw new AskarStoreError('Setting the database credentials is only supported for postgres')
+    }
 
     try {
-      await Promise.all(Array.from(this.openStores, (store) => store.setDatabasePassword(password)))
+      await Promise.all(
+        Array.from(this.openStores, (store) =>
+          store.setDatabaseCredentials({ username: credentials.account, password: credentials.password })
+        )
+      )
     } catch (error) {
-      const errorMessage = `Error setting the database password: ${error.message}`
+      const errorMessage = `Error setting the database credentials: ${error.message}`
       agentContext.config.logger.debug(errorMessage, {
         error,
         errorMessage: error.message,
       })
       throw new AskarStoreError(errorMessage, { cause: error })
     }
+
+    // Set after the stores, so a failure that sees the new credentials can retry without a refresh
+    this.config.setDatabaseCredentials(credentials)
   }
 
-  private getAskarStoreConfig(storeConfig: AskarModuleConfigStoreOptions) {
+  /**
+   * Runs the operation, and once more with refreshed credentials when postgres rejects the credentials and a
+   * credentials callback is configured.
+   */
+  public async withDatabaseCredentialsRefresh<Result>(
+    agentContext: AgentContext,
+    operation: () => Promise<Result>
+  ): Promise<Result> {
+    const attemptedDatabase = this.config.store.database
+
+    try {
+      return await operation()
+    } catch (error) {
+      const { databaseCredentialsCallback } = this.config
+      if (!databaseCredentialsCallback || !isAskarError(error, AskarErrorCode.Unauthorized)) throw error
+
+      // Another failure may have refreshed the credentials since this attempt started
+      if (this.config.store.database === attemptedDatabase) {
+        await this.refreshDatabaseCredentials(agentContext, databaseCredentialsCallback)
+      }
+
+      return await operation()
+    }
+  }
+
+  private refreshDatabaseCredentials(
+    agentContext: AgentContext,
+    databaseCredentialsCallback: () => Promise<AskarPostgresCredentials>
+  ) {
+    this.databaseCredentialsRefresh ??= databaseCredentialsCallback()
+      .then((credentials) => this.setDatabaseCredentials(agentContext, credentials))
+      .finally(() => {
+        this.databaseCredentialsRefresh = undefined
+      })
+
+    return this.databaseCredentialsRefresh
+  }
+
+  // Takes the database config at call time, so a retry after a refresh builds the URI with the new credentials
+  private getCurrentAskarStoreConfig(storeConfig: AskarModuleConfigStoreOptions) {
+    return this.getAskarStoreConfig({ ...storeConfig, database: this.config.store.database })
+  }
+
+  private async getAskarStoreConfig(storeConfig: AskarModuleConfigStoreOptions) {
+    const { database } = storeConfig
+    // The store configs for export and import can have a credentials callback too
+    if (isAskarPostgresStorageConfig(database) && typeof database.credentials === 'function') {
+      storeConfig = { ...storeConfig, database: { ...database, credentials: await database.credentials() } }
+    }
+
     const { uri, path } = uriFromStoreConfig(storeConfig, this.fileSystem.dataPath)
 
     return {
@@ -559,6 +619,17 @@ export class AskarStoreManager {
     callback: (session: Session) => Return,
     transaction = false
   ): Promise<Awaited<Return>> {
+    // Askar takes the connection when the session opens, so rejected credentials fail before the callback runs
+    return this.withDatabaseCredentialsRefresh(agentContext, () =>
+      this.runInSession(agentContext, callback, transaction)
+    )
+  }
+
+  private async runInSession<Return>(
+    agentContext: AgentContext,
+    callback: (session: Session) => Return,
+    transaction: boolean
+  ): Promise<Awaited<Return>> {
     let session: Session | undefined
     try {
       const { store, profile } = await this.getInitializedStoreWithProfile(agentContext)
@@ -572,12 +643,13 @@ export class AskarStoreManager {
 
       return result
     } catch (error) {
-      // A duplicate or missing entry and the errors a callback throws are not failures of the store
+      // Duplicate or missing entries, callback errors and credentials that get refreshed are not store failures
       const isStoreFailure =
         error instanceof AskarStoreError ||
         (!(error instanceof CredoError) &&
           !isAskarError(error, AskarErrorCode.Duplicate) &&
-          !isAskarError(error, AskarErrorCode.NotFound))
+          !isAskarError(error, AskarErrorCode.NotFound) &&
+          !(this.config.databaseCredentialsCallback && isAskarError(error, AskarErrorCode.Unauthorized)))
       agentContext.config.logger[isStoreFailure ? 'error' : 'debug']('Error occurred during transaction, rollback', {
         error,
       })

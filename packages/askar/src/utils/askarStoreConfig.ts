@@ -48,7 +48,7 @@ export const uriFromStoreConfig = (
       uri = `sqlite://${path}`
     }
   } else if (isAskarPostgresStorageConfig(database)) {
-    if (!database.config || !database.credentials) {
+    if (!database.config || !database.credentials || typeof database.credentials === 'function') {
       throw new AskarError('Invalid storage configuration for postgres wallet')
     }
 

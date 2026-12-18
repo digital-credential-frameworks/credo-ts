@@ -1,5 +1,6 @@
 import type { Askar, KdfMethod } from '@askar-ts/core'
 import {
+  type AskarPostgresCredentials,
   type AskarPostgresStorageConfig,
   type AskarSqliteStorageConfig,
   isAskarPostgresStorageConfig,
@@ -139,8 +140,23 @@ export interface AskarModuleConfigOptions {
 export class AskarModuleConfig {
   private options: AskarModuleConfigOptions
 
+  /**
+   * The optional callback from the postgres store config that returns the credentials. When Askar returns an
+   * unauthorized error, Credo calls it and retries once with the new credentials. To update the credentials before
+   * that happens, call `setDatabaseCredentials` on the Askar API. Together they handle password rotation, rotation that
+   * alternates between two users (AWS) and AWS IAM tokens, which expire after 15 minutes.
+   *
+   * It stays after the credentials replaced it in the store config.
+   */
+  public readonly databaseCredentialsCallback?: () => Promise<AskarPostgresCredentials>
+
   public constructor(options: AskarModuleConfigOptions) {
     this.options = options
+
+    const { database } = options.store
+    if (isAskarPostgresStorageConfig(database) && typeof database.credentials === 'function') {
+      this.databaseCredentialsCallback = database.credentials
+    }
   }
 
   /** See {@link AskarModuleConfigOptions.askar} */
@@ -161,20 +177,17 @@ export class AskarModuleConfig {
   }
 
   /**
-   * Replaces the password in the postgres credentials of the store config.
+   * Replaces the postgres credentials of the store config.
    *
    * @throws {AskarStoreError} if the store doesn't use postgres
    */
-  public setDatabasePassword(password: string) {
+  public setDatabaseCredentials(credentials: AskarPostgresCredentials) {
     const { store } = this.options
     if (!isAskarPostgresStorageConfig(store.database)) {
-      throw new AskarStoreError('Setting the database password is only supported for postgres')
+      throw new AskarStoreError('Setting the database credentials is only supported for postgres')
     }
 
-    this.options = {
-      ...this.options,
-      store: { ...store, database: { ...store.database, credentials: { ...store.database.credentials, password } } },
-    }
+    this.options = { ...this.options, store: { ...store, database: { ...store.database, credentials } } }
   }
 
   public get enableKms() {

@@ -56,7 +56,15 @@ export interface AskarPostgresCredentials {
 export interface AskarPostgresStorageConfig {
   type: 'postgres'
   config: AskarPostgresConfig
-  credentials: AskarPostgresCredentials
+
+  /**
+   * The credentials, or a callback that returns them, e.g. a fresh IAM token. Credo calls the callback when it first
+   * opens or provisions a store. After that it only calls it when opening a new connection fails with an authorization error.
+   *
+   * When you know the credentials changed, push them with `setDatabaseCredentials` on the Askar API, so new
+   * connections don't fail first. This matters most for AWS IAM tokens, which expire after 15 minutes.
+   */
+  credentials: AskarPostgresCredentials | (() => Promise<AskarPostgresCredentials>)
 }
 
 export interface AskarSqliteStorageConfig {
