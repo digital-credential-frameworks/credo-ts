@@ -1,5 +1,12 @@
 import type { AgentContext, Kms, Query, QueryOptions } from '@credo-ts/core'
-import { CacheModuleConfig, injectable, isStorageUpToDate, UpdateAssistant, utils } from '@credo-ts/core'
+import {
+  CacheModuleConfig,
+  injectable,
+  isStorageUpToDate,
+  isStorageVersionSupported,
+  UpdateAssistant,
+  utils,
+} from '@credo-ts/core'
 import type { TenantConfig } from '../models/TenantConfig'
 
 import { TenantRecord, TenantRepository, TenantRoutingRecord, TenantRoutingRepository } from '../repository'
@@ -43,9 +50,15 @@ export class TenantRecordService {
     const cache = this.getCache(agentContext)
     if (!cache) return this.getTenantById(agentContext, tenantId)
 
+    // Opening a session updates the tenant's storage when it is outdated and auto update is on, and the
+    // update saves the tenant record, so only cache tenants whose storage the session won't update
+    const isUnchangedBySession = (storageVersion: TenantSessionProperties['storageVersion']) =>
+      isStorageUpToDate(storageVersion) ||
+      (isStorageVersionSupported(storageVersion) && !agentContext.config.autoUpdateStorageOnStartup)
+
     const cached = await cache.cache.get<TenantSessionProperties>(agentContext, this.getCacheKey(tenantId))
     if (cached) {
-      if (isStorageUpToDate(cached.storageVersion)) return cached
+      if (isUnchangedBySession(cached.storageVersion)) return cached
 
       agentContext.config.logger.warn(
         `Cached tenant record for tenant '${tenantId}' has outdated storage version ${cached.storageVersion}. Reading the record from storage instead.`
@@ -54,8 +67,7 @@ export class TenantRecordService {
 
     const tenantRecord = await this.getTenantById(agentContext, tenantId)
 
-    // Outdated storage is about to be updated, which changes the record
-    if (isStorageUpToDate(tenantRecord.storageVersion)) {
+    if (isUnchangedBySession(tenantRecord.storageVersion)) {
       // Never cache the whole record, it can hold the key of the tenant's store
       const { id, status, storageVersion } = tenantRecord
       await cache.cache.set<TenantSessionProperties>(

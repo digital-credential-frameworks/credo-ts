@@ -59,6 +59,15 @@ export const CURRENT_FRAMEWORK_STORAGE_VERSION = supportedUpdates[supportedUpdat
   typeof supportedUpdates
 >['toVersion']
 
+/**
+ * The oldest storage version the framework runs on without updating it.
+ *
+ * TODO: Raise to '0.8' once storage 0.5 is no longer supported. Remove every existing update up to and including
+ * 0.5 → 0.8, in core and in module `updates`, and the read-time upgrades for pre-0.8 data. Keeping older
+ * updates would leave a gap before the next update, which `getNeededUpdates` rejects.
+ */
+export const MINIMUM_SUPPORTED_STORAGE_VERSION: UpdateToVersion = '0.5'
+
 export const STORAGE_VERSION_RECORD_ID = 'STORAGE_VERSION_RECORD_ID'
 
 type LastItem<T extends readonly unknown[]> = T extends readonly [...infer _, infer U] ? U : T[0] | undefined

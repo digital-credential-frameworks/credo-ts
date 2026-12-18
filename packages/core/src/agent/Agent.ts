@@ -4,7 +4,14 @@ import { JweService } from '../crypto/JweService'
 import { JwsService } from '../crypto/JwsService'
 import { CredoError } from '../error'
 import { DependencyManager } from '../plugins'
-import { StorageUpdateService, StorageVersionRepository, UpdateAssistant } from '../storage'
+import {
+  isStorageUpToDate,
+  isStorageVersionNewerThanFramework,
+  isStorageVersionSupported,
+  StorageUpdateService,
+  StorageVersionRepository,
+  UpdateAssistant,
+} from '../storage'
 import type { InitConfig } from '../types'
 import { AgentConfig } from './AgentConfig'
 import type { AgentDependencies } from './AgentDependencies'
@@ -93,25 +100,42 @@ export class Agent<AgentModules extends AgentModulesInput = any> extends BaseAge
     // Then we initialize the root agent context
     await this.dependencyManager.initializeAgentContext(this.agentContext)
 
-    // Make sure the storage is up to date
+    // Make sure the storage is supported, updating it when allowed
     const storageUpdateService = this.dependencyManager.resolve(StorageUpdateService)
-    const isStorageUpToDate = await storageUpdateService.isUpToDate(this.agentContext)
-    this.logger.info(`Agent storage is ${isStorageUpToDate ? '' : 'not '}up to date.`)
+    const storageVersion = await storageUpdateService.getCurrentStorageVersion(this.agentContext)
+    const frameworkStorageVersion = StorageUpdateService.frameworkStorageVersion
+    const supportedStorageVersions = `${StorageUpdateService.minimumSupportedStorageVersion} to ${frameworkStorageVersion}`
 
-    if (!isStorageUpToDate && this.agentConfig.autoUpdateStorageOnStartup) {
-      const updateAssistant = new UpdateAssistant(this)
-
-      await updateAssistant.initialize()
-      await updateAssistant.update()
-    } else if (!isStorageUpToDate) {
-      const currentVersion = await storageUpdateService.getCurrentStorageVersion(this.agentContext)
-
+    if (isStorageVersionNewerThanFramework(storageVersion)) {
       // Close agent context to prevent un-initialized agent with initialized agent context
       await this.dependencyManager.closeAgentContext(this.agentContext)
 
       throw new CredoError(
+        `Agent storage is at version ${storageVersion}, which was written by a newer version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}. Downgrading Credo is not supported.`
+      )
+    }
+
+    if (isStorageUpToDate(storageVersion)) {
+      this.logger.info('Agent storage is up to date.')
+    } else if (this.agentConfig.autoUpdateStorageOnStartup) {
+      this.logger.info(
+        `Agent storage is at version ${storageVersion}. Updating it to version ${frameworkStorageVersion}.`
+      )
+      const updateAssistant = new UpdateAssistant(this)
+
+      await updateAssistant.initialize()
+      await updateAssistant.update()
+    } else if (!isStorageVersionSupported(storageVersion)) {
+      await this.dependencyManager.closeAgentContext(this.agentContext)
+
+      throw new CredoError(
         // TODO: add link to where documentation on how to update can be found.
-        `Current agent storage is not up to date. To prevent the framework state from getting corrupted the agent initialization is aborted. Make sure to update the agent storage (currently at ${currentVersion}) to the latest version (${UpdateAssistant.frameworkStorageVersion}). You can also downgrade your version of Credo.`
+        `Agent storage is at version ${storageVersion}, which is too old for this version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}. Update the storage first, by enabling autoUpdateStorageOnStartup or running the UpdateAssistant.`
+      )
+    } else {
+      // The Credo releases can't be derived from the storage versions, must be updated with each version
+      this.logger.warn(
+        `Agent storage is at version ${storageVersion}, a previous storage version. Support for it ends in the next minor release of Credo, so updating it to version ${frameworkStorageVersion} is recommended. After Credo 0.8 has run against this storage, using it with Credo 0.7.x is not supported.`
       )
     }
 

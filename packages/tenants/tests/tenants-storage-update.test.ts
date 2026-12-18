@@ -113,7 +113,9 @@ describe('Tenants Storage Update', () => {
     // Should throw error because not up to date and autoUpdateStorageOnStartup is not true
     await expect(
       agent.modules.tenants.getTenantAgent({ tenantId: '1d45d3c2-3480-4375-ac6f-47c322f091b0' })
-    ).rejects.toThrow(/Current agent storage for tenant 1d45d3c2-3480-4375-ac6f-47c322f091b0 is not up to date/)
+    ).rejects.toThrow(
+      /Storage for tenant 1d45d3c2-3480-4375-ac6f-47c322f091b0 is at version 0.4, which is too old for this version of Credo/
+    )
 
     await agent.shutdown()
   })
@@ -155,7 +157,9 @@ describe('Tenants Storage Update', () => {
     // Getting tenant should now throw error because not up to date
     await expect(
       agent.modules.tenants.getTenantAgent({ tenantId: '1d45d3c2-3480-4375-ac6f-47c322f091b0' })
-    ).rejects.toThrow(/Current agent storage for tenant 1d45d3c2-3480-4375-ac6f-47c322f091b0 is not up to date/)
+    ).rejects.toThrow(
+      /Storage for tenant 1d45d3c2-3480-4375-ac6f-47c322f091b0 is at version 0.4, which is too old for this version of Credo/
+    )
 
     const tenantSessionCoordinator = agent.dependencyManager.resolve(TenantSessionCoordinator)
     expect(tenantSessionCoordinator.getSessionCountForTenant(tenant.id)).toBe(0)
