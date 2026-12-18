@@ -302,22 +302,21 @@ export class OpenId4VpVerifierService {
             expiresInSeconds,
           }
         : undefined,
-      authorizationRequestPayload:
-        requestParamsBase.response_mode === 'dc_api.jwt' || requestParamsBase.response_mode === 'dc_api'
-          ? {
-              ...requestParamsBase,
-              // No client_id for unsigned DC API requests
-              client_id: jwtIssuer ? client_id : undefined,
-              response_mode: requestParamsBase.response_mode,
-              expected_origins: options.expectedOrigins,
-            }
-          : {
-              ...requestParamsBase,
-              response_mode: requestParamsBase.response_mode,
-              client_id: client_id as string,
-              state,
-              response_uri: authorizationResponseUrl,
-            },
+      authorizationRequestPayload: isDcApiRequest
+        ? {
+            ...requestParamsBase,
+            // No client_id for unsigned DC API requests
+            client_id: jwtIssuer ? client_id : undefined,
+            response_mode: responseMode,
+            expected_origins: options.expectedOrigins,
+          }
+        : {
+            ...requestParamsBase,
+            response_mode: responseMode,
+            client_id: client_id as string,
+            state,
+            response_uri: authorizationResponseUrl,
+          },
     })
 
     const verificationSession = new OpenId4VcVerificationSessionRecord({
