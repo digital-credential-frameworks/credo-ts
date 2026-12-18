@@ -2,7 +2,6 @@ import {
   AgentContext,
   ClaimFormat,
   CredoError,
-  type DcqlEncodedPresentations,
   type DcqlQuery,
   DcqlService,
   EventEmitter,
@@ -350,49 +349,6 @@ export class OpenId4VpVerifierService {
     }
   }
 
-  private async getDcqlVerifiedResponse(
-    agentContext: AgentContext,
-    _dcqlQuery: unknown,
-    presentations: DcqlEncodedPresentations
-  ) {
-    const dcqlService = agentContext.dependencyManager.resolve(DcqlService)
-    const dcqlQuery = dcqlService.validateDcqlQuery(_dcqlQuery)
-
-    const dcqlPresentationEntries = Object.entries(presentations)
-    const dcqlPresentation = Object.fromEntries(
-      dcqlPresentationEntries.map(([credentialId, presentations]) => {
-        const queryCredential = dcqlQuery.credentials.find((c) => c.id === credentialId)
-        if (!queryCredential) {
-          throw new CredoError(
-            `vp_token contains presentation for credential query id '${credentialId}', but this credential is not present in the dcql query.`
-          )
-        }
-
-        return [
-          credentialId,
-          mapNonEmptyArray(presentations, (presentation) =>
-            this.decodePresentation(agentContext, {
-              presentation,
-              format: dcqlCredentialQueryToPresentationFormat(queryCredential),
-            })
-          ),
-        ]
-      })
-    )
-
-    const dcqlPresentationResult = await dcqlService.assertValidDcqlPresentation(
-      agentContext,
-      dcqlPresentation,
-      dcqlQuery
-    )
-
-    return {
-      query: dcqlQuery,
-      presentations: dcqlPresentation,
-      presentationResult: dcqlPresentationResult,
-    } satisfies OpenId4VpVerifiedAuthorizationResponseDcql
-  }
-
   private async parseAuthorizationResponse(
     agentContext: AgentContext,
     options: {
@@ -676,11 +632,35 @@ export class OpenId4VpVerifierService {
       throw new CredoError('No dcql found in the response.')
     }
 
-    const dcql = await this.getDcqlVerifiedResponse(
-      agentContext,
-      authorizationRequestPayload.dcql_query,
-      result.dcql.presentations
+    const dcqlService = agentContext.dependencyManager.resolve(DcqlService)
+    const dcqlQuery = dcqlService.validateDcqlQuery(authorizationRequestPayload.dcql_query)
+
+    const presentations = Object.fromEntries(
+      Object.entries(result.dcql.presentations).map(([credentialId, presentations]) => {
+        const queryCredential = dcqlQuery.credentials.find((c) => c.id === credentialId)
+        if (!queryCredential) {
+          throw new CredoError(
+            `vp_token contains presentation for credential query id '${credentialId}', but this credential is not present in the dcql query.`
+          )
+        }
+
+        return [
+          credentialId,
+          mapNonEmptyArray(presentations, (presentation) =>
+            this.decodePresentation(agentContext, {
+              presentation,
+              format: dcqlCredentialQueryToPresentationFormat(queryCredential),
+            })
+          ),
+        ]
+      })
     )
+
+    const dcql = {
+      query: dcqlQuery,
+      presentations,
+      presentationResult: await dcqlService.assertValidDcqlPresentation(agentContext, presentations, dcqlQuery),
+    } satisfies OpenId4VpVerifiedAuthorizationResponseDcql
 
     const transactionData = await this.getVerifiedTransactionData(agentContext, {
       authorizationRequest: authorizationRequestPayload,
