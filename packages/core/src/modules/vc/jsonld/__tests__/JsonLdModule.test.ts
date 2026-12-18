@@ -1,6 +1,6 @@
 import { getAgentConfig, getAgentContext } from '../../../../../tests/helpers'
 import { DependencyManager } from '../../../../plugins/DependencyManager'
-import { DidResolverService } from '../../../dids'
+import { DidDocument, DidResolverService } from '../../../dids'
 import { SECURITY_ED25519_2018_CONTEXT_URL, SECURITY_ED25519_2020_CONTEXT_URL } from '../../constants'
 import { W3cV2CredentialsModule } from '../../W3cV2CredentialsModule'
 import { DEFAULT_CONTEXTS } from '../contexts'
@@ -84,11 +84,11 @@ describe('JsonLdModule', () => {
   describe('defaultDocumentLoader remote documents', () => {
     const remoteContext = { '@context': { name: 'https://schema.org/name' } }
 
-    const setup = (jsonLdModuleConfig = new JsonLdModule().config) => {
+    const setup = (jsonLdModuleConfig = new JsonLdModule().config, didResolverService = {}) => {
       const agentContext = getAgentContext({
         agentConfig: getAgentConfig('JsonLdModuleTest'),
         registerInstances: [
-          [DidResolverService, {}],
+          [DidResolverService, didResolverService],
           [JsonLdModuleConfig, jsonLdModuleConfig],
         ],
       })
@@ -171,6 +171,43 @@ describe('JsonLdModule', () => {
       fetchSpy.mockResolvedValueOnce(alternateResponse()).mockResolvedValueOnce(alternateResponse())
       await expect(documentLoader('https://example.com/context')).rejects.toThrow()
       expect(fetchSpy).toHaveBeenCalledTimes(4)
+    })
+
+    describe('when remote documents are disabled', () => {
+      const config = new JsonLdModule({ disableRemoteDocuments: true }).config
+
+      test('loads additional contexts and does not fetch other documents', async () => {
+        const { agentContext, fetchSpy } = setup(config)
+        fetchSpy.mockResolvedValue(jsonResponse(remoteContext))
+        const documentLoader = defaultDocumentLoader(agentContext, { 'https://example.com/local': remoteContext })
+
+        await expect(documentLoader('https://example.com/local')).resolves.toMatchObject({ document: remoteContext })
+        await expect(documentLoader('https://example.com/context')).rejects.toThrow(
+          "Unable to load JSON-LD document 'https://example.com/context'. Fetching remote documents is disabled."
+        )
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+
+      test('does not fetch the contexts of a resolved DID document', async () => {
+        const didDocument = new DidDocument({
+          context: ['https://www.w3.org/ns/did/v1', 'https://example.com/did-context'],
+          id: 'did:example:123',
+        })
+        const { documentLoader, fetchSpy } = setup(config, {
+          resolve: vi.fn().mockResolvedValue({ didDocument, didResolutionMetadata: {}, didDocumentMetadata: {} }),
+        })
+        fetchSpy.mockResolvedValue(jsonResponse(remoteContext))
+
+        await expect(documentLoader('did:example:123')).rejects.toMatchObject({
+          details: {
+            cause: {
+              message:
+                "Unable to load JSON-LD document 'https://example.com/did-context'. Fetching remote documents is disabled.",
+            },
+          },
+        })
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
     })
   })
 })
