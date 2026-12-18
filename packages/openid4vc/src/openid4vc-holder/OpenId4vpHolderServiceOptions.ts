@@ -1,9 +1,6 @@
 import type {
   DcqlCredentialsForRequest,
   DcqlQueryResult,
-  DifPexCredentialsForRequest,
-  DifPexInputDescriptorToCredentials,
-  DifPresentationExchangeDefinition,
   EncodedX509Certificate,
   X509Certificate,
 } from '@credo-ts/core'
@@ -22,26 +19,14 @@ type VerifiedJarRequest = NonNullable<ResolvedOpenid4vpAuthorizationRequest['jar
 
 export interface OpenId4VpResolvedAuthorizationRequest {
   /**
-   * Parameters related to DIF Presentation Exchange. Only defined when
-   * the request included a presentation definition.
+   * Parameters related to the DCQL query of the request.
    */
-  presentationExchange?: {
-    definition: DifPresentationExchangeDefinition
-    credentialsForRequest: DifPexCredentialsForRequest
-  }
-
-  /**
-   * Parameters related to DCQL. Only defined when
-   * the request included a dcql query.
-   */
-  dcql?: {
+  dcql: {
     queryResult: DcqlQueryResult
   }
 
   /**
-   * The transaction data entries, with the matched credential ids.
-   * - For Presentation Exchange the id refers to the presentation exchange id
-   * - For DCQL the id refers to the credential query id
+   * The transaction data entries, with the matched credential query ids.
    *
    * If no matches were found the `matchedCredentialIds` will be empty and means
    * the presetnation cannot be satisfied.
@@ -77,7 +62,7 @@ export interface OpenId4VpResolvedAuthorizationRequest {
     clientIdPrefix: ResolvedOpenid4vpAuthorizationRequest['client']['prefix']
 
     /**
-     * The effective client id, taking into account default values and different draft versions.
+     * The effective client id, taking into account default values.
      */
     effectiveClientId: ResolvedOpenid4vpAuthorizationRequest['client']['effective']
 
@@ -97,18 +82,9 @@ export interface OpenId4VpResolvedAuthorizationRequest {
 
 export interface OpenId4VpAcceptAuthorizationRequestOptions {
   /**
-   * Parameters related to DIF Presentation Exchange. MUST be present when the resolved
-   * authorization request included a `presentationExchange` parameter.
+   * The credentials to present for the DCQL query of the request.
    */
-  presentationExchange?: {
-    credentials: DifPexInputDescriptorToCredentials
-  }
-
-  /**
-   * Parameters related to Dcql. MUST be present when the resolved
-   * authorization request included a `dcql` parameter.
-   */
-  dcql?: {
+  dcql: {
     credentials: DcqlCredentialsForRequest
   }
 
@@ -116,11 +92,7 @@ export interface OpenId4VpAcceptAuthorizationRequestOptions {
    * The credentials to use for the transaction data hashes in the presentation. The length
    * of the array MUST be the same length as the transaction data entries in the authorization
    * request, and follow the same order (meaning the first entry in this array matches the first
-   * entry in the transaction data from the request).
-   *
-   * - For Presentation Exchange the id refers to the presentation exchange id
-   * - For DCQL the id refers to the credential query id
-   *
+   * entry in the transaction data from the request). The id refers to the credential query id.
    */
   transactionData?: Array<{
     credentialId: string

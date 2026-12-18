@@ -1,9 +1,7 @@
 import type {
   AgentContext,
   DcqlCredentialsForRequest,
-  DifPexInputDescriptorToCredentials,
-  DifPresentationExchangeDefinition,
-  DifPresentationExchangeSubmission,
+  DcqlQuery,
   EncodedX509Certificate,
   HashName,
   MdocSessionTranscriptOptions,
@@ -13,11 +11,10 @@ import {
   ClaimFormat,
   CredoError,
   DcqlService,
-  DifPresentationExchangeService,
-  DifPresentationExchangeSubmissionLocation,
   Hasher,
   injectable,
   Kms,
+  mapNonEmptyArray,
   TypedArrayEncoder,
 } from '@credo-ts/core'
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
@@ -32,15 +29,17 @@ import {
   Openid4vpAuthorizationRequestError,
   type Openid4vpAuthorizationResponse,
   Openid4vpClient,
-  parseAuthorizationRequestVersion,
   parseTransactionData,
-  type VpToken,
 } from '@openid4vc/openid4vp'
 import type { Jwk } from '@owf/jose'
-import type { OpenId4VpVersion } from '../openid4vc-verifier'
 import type { OpenId4VpAuthorizationRequestPayload } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
-import { getSupportedEncryptionJwks } from '../shared/utils'
+import { OpenId4VcCredentialFormatProfile } from '../shared/models'
+import {
+  getSupportedEncryptionJwks,
+  supportedResponseEncryptionContentAlgorithms,
+  supportedResponseEncryptionKeyAgreementAlgorithms,
+} from '../shared/utils'
 import type {
   OpenId4VpAcceptAuthorizationRequestOptions,
   OpenId4VpDeclineAuthorizationRequestOptions,
@@ -51,61 +50,18 @@ import type {
 
 @injectable()
 export class OpenId4VpHolderService {
-  public constructor(
-    private presentationExchangeService: DifPresentationExchangeService,
-    private dcqlService: DcqlService
-  ) {}
+  public constructor(private dcqlService: DcqlService) {}
 
   private getOpenid4vpClient(
     agentContext: AgentContext,
     options?: {
       trustedCertificates?: Array<EncodedX509Certificate | X509Certificate>
-      isVerifyOpenId4VpAuthorizationRequest?: boolean
     }
   ) {
     const callbacks = getOid4vcCallbacks(agentContext, {
       trustedCertificates: options?.trustedCertificates,
-      isVerifyOpenId4VpAuthorizationRequest: options?.isVerifyOpenId4VpAuthorizationRequest,
     })
     return new Openid4vpClient({ callbacks })
-  }
-
-  private async handlePresentationExchangeRequest(
-    agentContext: AgentContext,
-    _presentationDefinition: unknown,
-    transactionData?: ParsedTransactionDataEntry[]
-  ) {
-    const presentationDefinition = _presentationDefinition as DifPresentationExchangeDefinition
-    try {
-      this.presentationExchangeService.validatePresentationDefinition(presentationDefinition)
-    } catch (error) {
-      throw new Oauth2ServerErrorResponseError(
-        { error: Oauth2ErrorCodes.InvalidRequest, error_description: 'Invalid presentation definition.' },
-        { cause: error, internalMessage: error instanceof Error ? error.message : undefined }
-      )
-    }
-
-    const presentationExchange = {
-      definition: presentationDefinition,
-      credentialsForRequest: await this.presentationExchangeService.getCredentialsForRequest(
-        agentContext,
-        presentationDefinition
-      ),
-    }
-
-    const availableCredentialIds = presentationExchange.credentialsForRequest.requirements.flatMap((requirement) =>
-      requirement.submissionEntry.map((entry) => entry.inputDescriptorId)
-    )
-
-    // for each transaction data entry, get all credentials that can be used to sign the respective transaction
-    const matchedTransactionData = transactionData?.map((entry) => ({
-      entry,
-      matchedCredentialIds: entry.transactionData.credential_ids.filter((credentialId) =>
-        availableCredentialIds.includes(credentialId)
-      ),
-    }))
-
-    return { pex: presentationExchange, matchedTransactionData }
   }
 
   private async handleDcqlRequest(
@@ -124,6 +80,20 @@ export class OpenId4VpHolderService {
         { cause: error, internalMessage: error instanceof Error ? error.message : undefined }
       )
     }
+
+    // Credo only supports `vc+sd-jwt` for W3C VCDM 2.0 credentials, which are requested with `type_values`. An SD-JWT VC uses `dc+sd-jwt`
+    const vcSdJwtQueryWithoutTypeValues = dcqlQuery.credentials.find(
+      (credential) =>
+        credential.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc &&
+        !(credential.meta && 'type_values' in credential.meta)
+    )
+    if (vcSdJwtQueryWithoutTypeValues) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description: `Credential query '${vcSdJwtQueryWithoutTypeValues.id}' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'.`,
+      })
+    }
+
     const dcqlQueryResult = await this.dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
 
     // Each credential id in a transaction data entry MUST reference a credential query in the dcql query
@@ -169,7 +139,6 @@ export class OpenId4VpHolderService {
   ): Promise<OpenId4VpResolvedAuthorizationRequest> {
     const openid4vpClient = this.getOpenid4vpClient(agentContext, {
       trustedCertificates: options?.trustedCertificates,
-      isVerifyOpenId4VpAuthorizationRequest: true,
     })
     const { params } = openid4vpClient.parseOpenid4vpAuthorizationRequest({ authorizationRequest })
 
@@ -183,9 +152,8 @@ export class OpenId4VpHolderService {
         : { type: 'direct_post' },
     })
 
-    const { client, pex, transactionData, dcql } = verifiedAuthorizationRequest
+    const { client, transactionData, dcql, version } = verifiedAuthorizationRequest
 
-    // Prefix on client is normalized, so also includes did/web-orgin
     if (
       client.prefix !== 'x509_san_dns' &&
       client.prefix !== 'x509_hash' &&
@@ -230,15 +198,28 @@ export class OpenId4VpHolderService {
       throw error
     }
 
-    const pexResult = pex?.presentation_definition
-      ? await this.handlePresentationExchangeRequest(agentContext, pex.presentation_definition, transactionData).catch(
-          throwAuthorizationRequestError
-        )
-      : undefined
+    // The version is the highest version the request can be, so a lower version means it uses a draft feature
+    if (version < 100) {
+      return throwAuthorizationRequestError(
+        new Oauth2ServerErrorResponseError({
+          error: Oauth2ErrorCodes.InvalidRequest,
+          error_description: 'Only OpenID4VP 1.0 authorization requests are supported',
+        })
+      )
+    }
 
-    const dcqlResult = dcql?.query
-      ? await this.handleDcqlRequest(agentContext, dcql.query, transactionData).catch(throwAuthorizationRequestError)
-      : undefined
+    if (!dcql?.query) {
+      return throwAuthorizationRequestError(
+        new Oauth2ServerErrorResponseError({
+          error: Oauth2ErrorCodes.InvalidRequest,
+          error_description: `Authorization request is missing 'dcql_query'`,
+        })
+      )
+    }
+
+    const dcqlResult = await this.handleDcqlRequest(agentContext, dcql.query, transactionData).catch(
+      throwAuthorizationRequestError
+    )
 
     agentContext.config.logger.debug('verified Authorization Request')
     agentContext.config.logger.debug(`request '${JSON.stringify(authorizationRequest)}'`)
@@ -249,22 +230,18 @@ export class OpenId4VpHolderService {
         clientIdPrefix: client.prefix,
         effectiveClientId: client.effective,
       },
-      transactionData: pexResult?.matchedTransactionData ?? dcqlResult?.matchedTransactionData,
-      presentationExchange: pexResult?.pex,
-      dcql: dcqlResult?.dcql,
+      transactionData: dcqlResult.matchedTransactionData,
+      dcql: dcqlResult.dcql,
     }
   }
 
-  private extendCredentialsWithTransactionDataHashes<
-    T extends DifPexInputDescriptorToCredentials | DcqlCredentialsForRequest,
-  >(
-    // Either PEX or DCQL
-    selectedCredentials: T,
+  private extendCredentialsWithTransactionDataHashes(
+    selectedCredentials: DcqlCredentialsForRequest,
     transactionData?: ParsedTransactionDataEntry[],
     selectedTransactionDataCredentials?: Array<{ credentialId: string }>
-  ): T {
+  ): DcqlCredentialsForRequest {
     // TODO: it would make sense for oid4vc to also handle this validation logic, but it would require
-    // knowledge of PEX / DCQL...
+    // knowledge of DCQL...
     if (!transactionData && !selectedTransactionDataCredentials) return selectedCredentials
 
     if (!selectedTransactionDataCredentials) {
@@ -318,13 +295,7 @@ export class OpenId4VpHolderService {
       credentialsToTransactionData[credentialId].push(transactionDataEntry)
     })
 
-    // Widened so entries can be updated without knowing whether T is PEX or DCQL
-    const updatedCredentials: Record<
-      string,
-      Array<DifPexInputDescriptorToCredentials[string][number] | DcqlCredentialsForRequest[string][number]>
-    > = {
-      ...selectedCredentials,
-    }
+    const updatedCredentials: DcqlCredentialsForRequest = { ...selectedCredentials }
     for (const [credentialId, entries] of Object.entries(credentialsToTransactionData)) {
       const allowedHashAlgs = entries.reduce<string[] | undefined>(
         (allowedHashValues, entry) =>
@@ -355,7 +326,7 @@ export class OpenId4VpHolderService {
         TypedArrayEncoder.toBase64Url(Hasher.hash(entry.encoded, transactionDataHahsesAlg))
       )
 
-      updatedCredentials[credentialId] = updatedCredentials[credentialId].map((credential) => {
+      updatedCredentials[credentialId] = mapNonEmptyArray(updatedCredentials[credentialId], (credential) => {
         if (credential.claimFormat !== ClaimFormat.SdJwtDc) {
           // We already verified this above
           throw new CredoError(
@@ -374,8 +345,7 @@ export class OpenId4VpHolderService {
       })
     }
 
-    // Only the additional payload was extended, so each credential keeps the type it has in T
-    return updatedCredentials as T
+    return updatedCredentials
   }
 
   public async acceptAuthorizationRequest(
@@ -383,36 +353,17 @@ export class OpenId4VpHolderService {
     options: OpenId4VpAcceptAuthorizationRequestOptions
   ) {
     const kms = agentContext.resolve(Kms.KeyManagementApi)
-    const { authorizationRequestPayload, presentationExchange, dcql, transactionData } = options
+    const { authorizationRequestPayload, dcql, transactionData } = options
 
     const openid4vpClient = this.getOpenid4vpClient(agentContext)
     const authorizationResponseNonce = TypedArrayEncoder.toBase64Url(kms.randomBytes({ length: 32 }))
     const { nonce } = authorizationRequestPayload
 
-    let openid4vpVersionNumber = parseAuthorizationRequestVersion(authorizationRequestPayload)
-
-    // It's hard to detect draft 24 for x509_san_dns/unsigned dc-api. In draft 27 a new vp_formats structure was introduced
-    // so if the client id prefix is 'x509_san_dns' or there's no client_id and still uses the old vp_formats structure, we parse it
-    // as draft 24 (to at least ensure compatibility with credo)
-    if (
-      openid4vpVersionNumber >= 24 &&
-      openid4vpVersionNumber < 27 &&
-      (!authorizationRequestPayload.client_id || authorizationRequestPayload.client_id?.startsWith('x509_san_dns:'))
-    ) {
-      openid4vpVersionNumber = 24
-    }
-
-    // We mainly support draft 21/24 and 1.0, but we try to parse in-between versions
-    // as one of the supported versions, to not throw errors even before trying.
-    const openid4vpVersion: OpenId4VpVersion =
-      openid4vpVersionNumber > 24 ? 'v1' : openid4vpVersionNumber <= 21 ? 'v1.draft21' : 'v1.draft24'
-
     const parsedClientId = getOpenid4vpClientId({
       responseMode: authorizationRequestPayload.response_mode,
       clientId: authorizationRequestPayload.client_id,
-      legacyClientIdScheme: authorizationRequestPayload.client_id_scheme,
       origin: options.origin,
-      version: openid4vpVersionNumber,
+      version: 100,
     })
 
     const clientId = parsedClientId.effectiveClientId
@@ -421,35 +372,24 @@ export class OpenId4VpHolderService {
     const shouldEncryptResponse =
       authorizationRequestPayload.response_mode && isJarmResponseMode(authorizationRequestPayload.response_mode)
 
-    // TODO: we should return the effectiveAudience in the returned value of openid4vp lib
-    // Since it differs based on the version of openid4vp used
-    // NOTE: in v1 DC API request the audience is always origin: (not the client id)
-    const audience = openid4vpVersion === 'v1' && isDcApiRequest ? `origin:${options.origin}` : clientId
+    // In a DC API request the audience is always origin: (not the client id)
+    const audience = isDcApiRequest ? `origin:${options.origin}` : clientId
 
     const encryptionJwk = shouldEncryptResponse
       ? this.getResponseEncryptionJwk(agentContext, authorizationRequestPayload)
       : undefined
 
     let mdocSessionTranscript: MdocSessionTranscriptOptions
-    if (isOpenid4vpAuthorizationRequestDcApi(authorizationRequestPayload)) {
+    if (isDcApiRequest) {
       if (!options.origin) {
         throw new CredoError('Missing required parameter `origin` parameter for accepting openid4vp dc api requests.')
       }
 
-      if (openid4vpVersion === 'v1') {
-        mdocSessionTranscript = {
-          type: 'openId4VpDcApi',
-          origin: options.origin,
-          verifierGeneratedNonce: nonce,
-          encryptionJwk: encryptionJwk ? Kms.PublicJwk.fromUnknown(encryptionJwk) : undefined,
-        }
-      } else {
-        mdocSessionTranscript = {
-          type: 'openId4VpDcApiDraft24',
-          clientId,
-          origin: options.origin,
-          verifierGeneratedNonce: nonce,
-        }
+      mdocSessionTranscript = {
+        type: 'openId4VpDcApi',
+        origin: options.origin,
+        verifierGeneratedNonce: nonce,
+        encryptionJwk: encryptionJwk ? Kms.PublicJwk.fromUnknown(encryptionJwk) : undefined,
       }
     } else {
       const responseUri = authorizationRequestPayload.response_uri ?? authorizationRequestPayload.redirect_uri
@@ -459,27 +399,18 @@ export class OpenId4VpHolderService {
         )
       }
 
-      if (openid4vpVersion === 'v1') {
-        mdocSessionTranscript = {
-          type: 'openId4Vp',
-          responseUri,
-          clientId,
-          verifierGeneratedNonce: nonce,
-          encryptionJwk: encryptionJwk ? Kms.PublicJwk.fromUnknown(encryptionJwk) : undefined,
-        }
-      } else {
-        mdocSessionTranscript = {
-          type: 'openId4VpDraft18',
-          mdocGeneratedNonce: authorizationResponseNonce,
-          responseUri,
-          clientId,
-          verifierGeneratedNonce: nonce,
-        }
+      mdocSessionTranscript = {
+        type: 'openId4Vp',
+        responseUri,
+        clientId,
+        verifierGeneratedNonce: nonce,
+        encryptionJwk: encryptionJwk ? Kms.PublicJwk.fromUnknown(encryptionJwk) : undefined,
       }
     }
 
-    let vpToken: VpToken
-    let presentationSubmission: DifPresentationExchangeSubmission | undefined
+    if (!authorizationRequestPayload.dcql_query) {
+      throw new CredoError('No dcql request was found in the presentation request.')
+    }
 
     const parsedTransactionData = authorizationRequestPayload.transaction_data
       ? parseTransactionData({
@@ -487,97 +418,29 @@ export class OpenId4VpHolderService {
         })
       : undefined
 
-    // Handle presentation exchange part
-    if (authorizationRequestPayload.presentation_definition || presentationExchange) {
-      if (!presentationExchange) {
-        throw new CredoError(
-          'Authorization request included presentation definition. `presentationExchange` MUST be supplied to accept authorization requests.'
-        )
-      }
-      if (!authorizationRequestPayload.presentation_definition) {
-        throw new CredoError(
-          '`presentationExchange` was supplied, but no presentation definition was found in the presentation request.'
-        )
-      }
+    const credentialsWithTransactionData = this.extendCredentialsWithTransactionDataHashes(
+      dcql.credentials,
+      parsedTransactionData,
+      transactionData
+    )
 
-      const credentialsWithTransactionData = this.extendCredentialsWithTransactionDataHashes(
-        presentationExchange.credentials,
-        parsedTransactionData,
-        transactionData
-      )
-
-      const { presentationSubmission: _presentationSubmission, encodedVerifiablePresentations } =
-        await this.presentationExchangeService.createPresentation(agentContext, {
-          credentialsForInputDescriptor: credentialsWithTransactionData,
-          presentationDefinition:
-            authorizationRequestPayload.presentation_definition as unknown as DifPresentationExchangeDefinition,
-          challenge: nonce,
-          domain: audience,
-          presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
-          mdocSessionTranscript: mdocSessionTranscript,
-        })
-
-      vpToken =
-        encodedVerifiablePresentations.length === 1 && _presentationSubmission?.descriptor_map[0]?.path === '$'
-          ? encodedVerifiablePresentations[0]
-          : encodedVerifiablePresentations
-      presentationSubmission = _presentationSubmission
-    } else if (authorizationRequestPayload.dcql_query || dcql) {
-      if (!authorizationRequestPayload.dcql_query) {
-        throw new CredoError(`'dcql' was supplied, but no dcql request was found in the presentation request.`)
-      }
-      if (!dcql) {
-        throw new CredoError(
-          `Authorization request included dcql request. 'dcql' MUST be supplied to accept authorization requests.`
-        )
-      }
-
-      const credentialsWithTransactionData = this.extendCredentialsWithTransactionDataHashes(
-        dcql.credentials,
-        parsedTransactionData,
-        transactionData
-      )
-
-      const { encodedDcqlPresentation } = await this.dcqlService.createPresentation(agentContext, {
-        credentialQueryToCredential: credentialsWithTransactionData,
-        challenge: nonce,
-        domain: audience,
-        mdocSessionTranscript: mdocSessionTranscript,
-      })
-
-      vpToken = encodedDcqlPresentation
-
-      // Pre 1.0 the vp_token directly maps from query id to presentation instead of array
-      if (openid4vpVersion !== 'v1') {
-        vpToken = Object.fromEntries(
-          Object.entries(encodedDcqlPresentation).map(([credentialQueryId, presentations]) => {
-            if (presentations.length > 1) {
-              throw new CredoError(
-                `Multiple presentations for a single dcql query credential are not supported when using OpenID4VP version '${openid4vpVersion}'.`
-              )
-            }
-
-            return [credentialQueryId, presentations[0]]
-          })
-        )
-      }
-    } else {
-      throw new CredoError('Either pex or dcql must be provided')
-    }
+    const { encodedDcqlPresentation } = await this.dcqlService.createPresentation(agentContext, {
+      credentialQueryToCredential: credentialsWithTransactionData,
+      challenge: nonce,
+      domain: audience,
+      mdocSessionTranscript: mdocSessionTranscript,
+    })
 
     const response = await openid4vpClient.createOpenid4vpAuthorizationResponse({
       authorizationRequestPayload,
       origin: options.origin,
       authorizationResponsePayload: {
-        vp_token: vpToken,
-        presentation_submission: presentationSubmission,
+        vp_token: encodedDcqlPresentation,
       },
       jarm: encryptionJwk ? this.getJarmOptions(authorizationResponseNonce, encryptionJwk) : undefined,
     })
 
-    const authorizationResponsePayload = response.authorizationResponsePayload as Openid4vpAuthorizationResponse & {
-      presentation_submission?: DifPresentationExchangeSubmission
-    }
+    const authorizationResponsePayload = response.authorizationResponsePayload as Openid4vpAuthorizationResponse
     const authorizationResponse = response.jarm?.responseJwt
       ? { response: response.jarm.responseJwt }
       : authorizationResponsePayload
@@ -736,7 +599,7 @@ export class OpenId4VpHolderService {
     }
 
     const encryptionJwk = extractEncryptionJwkFromJwks(supportedJwks, {
-      supportedAlgValues: ['ECDH-ES'],
+      supportedAlgValues: [...supportedResponseEncryptionKeyAgreementAlgorithms],
     })
 
     if (!encryptionJwk) {
@@ -751,8 +614,8 @@ export class OpenId4VpHolderService {
       encryption: { nonce, jwk: encryptionJwk },
       serverMetadata: {
         authorization_signing_alg_values_supported: [],
-        authorization_encryption_alg_values_supported: ['ECDH-ES'],
-        authorization_encryption_enc_values_supported: ['A128GCM', 'A256GCM', 'A128CBC-HS256'],
+        authorization_encryption_alg_values_supported: [...supportedResponseEncryptionKeyAgreementAlgorithms],
+        authorization_encryption_enc_values_supported: [...supportedResponseEncryptionContentAlgorithms],
       },
     }
   }
@@ -810,7 +673,13 @@ export class OpenId4VpHolderService {
 }
 
 // The DCQL formats this agent can present
-const supportedDcqlFormats = ['dc+sd-jwt', 'vc+sd-jwt', 'mso_mdoc', 'jwt_vc_json', 'ldp_vc']
+const supportedDcqlFormats: string[] = [
+  OpenId4VcCredentialFormatProfile.SdJwtDc,
+  OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
+  OpenId4VcCredentialFormatProfile.MsoMdoc,
+  OpenId4VcCredentialFormatProfile.JwtVcJson,
+  OpenId4VcCredentialFormatProfile.LdpVc,
+] satisfies DcqlQuery['credentials'][number]['format'][]
 
 /**
  * [OpenID4VP 1.0] Section 8.5: `vp_formats_not_supported` when none of the requested formats are supported.

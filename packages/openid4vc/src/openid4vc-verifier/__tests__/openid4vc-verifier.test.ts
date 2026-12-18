@@ -1,8 +1,8 @@
-import { type DcqlQuery, JsonEncoder, Jwt, Kms, RecordNotFoundError, utils } from '@credo-ts/core'
+import { type DcqlQuery, JsonEncoder, Jwt, RecordNotFoundError, utils } from '@credo-ts/core'
 import type { TransactionDataEntry } from '@openid4vc/openid4vp'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { type AgentType, createAgentFromModules } from '../../../tests/utils'
-import { openBadgeDcqlQuery, universityDegreePresentationDefinition } from '../../../tests/utilsVp'
+import { openBadgeDcqlQuery } from '../../../tests/utilsVp'
 import { OpenId4VcModule } from '../../OpenId4VcModule'
 
 const modules = {
@@ -35,15 +35,14 @@ describe('OpenId4VcVerifier', () => {
             didUrl: verifier.kid,
           },
           verifierId: openIdVerifier.verifierId,
-          presentationExchange: {
-            definition: universityDegreePresentationDefinition,
+          dcql: {
+            query: openBadgeDcqlQuery,
           },
-          version: 'v1.draft24',
         })
 
       expect(
         (authorizationRequest as string).startsWith(
-          `openid4vp://?client_id=${encodeURIComponent(verifier.did)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
+          `openid4vp://?client_id=${encodeURIComponent(`decentralized_identifier:${verifier.did}`)}&request_uri=http%3A%2F%2Fredirect-uri%2F${
             openIdVerifier.verifierId
           }%2Fauthorization-requests%2F`
         )
@@ -57,7 +56,7 @@ describe('OpenId4VcVerifier', () => {
       expect(jwt.header.alg).toEqual('EdDSA')
       expect(jwt.header.typ).toEqual('oauth-authz-req+jwt')
       expect(jwt.payload.additionalClaims.scope).toEqual(undefined)
-      expect(jwt.payload.additionalClaims.client_id).toEqual(verifier.did)
+      expect(jwt.payload.additionalClaims.client_id).toEqual(`decentralized_identifier:${verifier.did}`)
       expect(jwt.payload.additionalClaims.response_uri).toEqual(
         `http://redirect-uri/${openIdVerifier.verifierId}/authorize?session=${verificationSession.authorizationRequestId}`
       )
@@ -149,34 +148,6 @@ describe('OpenId4VcVerifier', () => {
       ).rejects.toThrow("'baseUri' cannot be used with response mode 'dc_api' and 'dc_api.jwt'.")
     })
 
-    it('throws when creating a draft 21 request with the x509_hash client id prefix', async () => {
-      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
-      const certificate = await verifier.agent.x509.createCertificate({
-        issuer: { commonName: 'Credo', countryName: 'NL' },
-        authorityKey: Kms.PublicJwk.fromPublicJwk(
-          (await verifier.agent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })).publicJwk
-        ),
-        extensions: { subjectAlternativeName: { name: [{ type: 'dns', value: 'redirect-uri' }] } },
-      })
-
-      await expect(
-        verifier.agent.openid4vc.verifier.createAuthorizationRequest({
-          requestSigner: {
-            method: 'x5c',
-            x5c: [certificate],
-            clientIdPrefix: 'x509_hash',
-          },
-          verifierId: openIdVerifier.verifierId,
-          presentationExchange: {
-            definition: universityDegreePresentationDefinition,
-          },
-          version: 'v1.draft21',
-        })
-      ).rejects.toThrow(
-        "OpenID4VP version 'v1.draft21' cannot be used with clientIdPrefix 'x509_hash'. Use clientIdPrefix 'x509_san_dns', or version 'v1' instead."
-      )
-    })
-
     it('throws when transaction data references credential ids that are not in the dcql query', async () => {
       const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
 
@@ -196,42 +167,6 @@ describe('OpenId4VcVerifier', () => {
         })
       ).rejects.toThrow(
         "Transaction data references credential ids that are not present in the query: entry with index 0 references 'UnknownCredentialId', 'OtherUnknownCredentialId'; entry with index 2 references 'ThirdUnknownCredentialId'."
-      )
-    })
-
-    it('throws when transaction data references credential ids that are not in the presentation definition', async () => {
-      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
-
-      await expect(
-        verifier.agent.openid4vc.verifier.createAuthorizationRequest({
-          requestSigner: { method: 'did', didUrl: verifier.kid },
-          verifierId: openIdVerifier.verifierId,
-          presentationExchange: { definition: universityDegreePresentationDefinition },
-          transactionData: [{ type: 'UniversityDegreeTx', credential_ids: ['UniversityDegreeCredential'] }],
-          version: 'v1.draft24',
-        })
-      ).rejects.toThrow(
-        "Transaction data references credential ids that are not present in the query: entry with index 0 references 'UniversityDegreeCredential'."
-      )
-    })
-
-    it('includes transaction data that references input descriptor ids from the presentation definition', async () => {
-      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
-      const transactionData: TransactionDataEntry[] = [
-        { type: 'UniversityDegreeTx', credential_ids: ['UniversityDegree'] },
-      ]
-
-      const { verificationSession } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
-        requestSigner: { method: 'did', didUrl: verifier.kid },
-        verifierId: openIdVerifier.verifierId,
-        presentationExchange: { definition: universityDegreePresentationDefinition },
-        transactionData,
-        version: 'v1.draft24',
-      })
-
-      const jwt = Jwt.fromSerializedJwt(verificationSession.authorizationRequestJwt as string)
-      expect(jwt.payload.additionalClaims.transaction_data).toEqual(
-        transactionData.map((entry) => JsonEncoder.toBase64Url(entry))
       )
     })
 
@@ -299,6 +234,24 @@ describe('OpenId4VcVerifier', () => {
           dcql: { query },
         })
       ).rejects.toThrow('Invalid DCQL query')
+    })
+
+    it('throws when the dcql query requests an SD-JWT VC with format vc+sd-jwt', async () => {
+      const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+      await expect(
+        verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+          requestSigner: { method: 'did', didUrl: verifier.kid },
+          verifierId: openIdVerifier.verifierId,
+          dcql: {
+            query: {
+              credentials: [{ id: 'SdJwtVc', format: 'vc+sd-jwt' }],
+            },
+          },
+        })
+      ).rejects.toThrow(
+        "DCQL credential query 'SdJwtVc' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'."
+      )
     })
 
     it('includes a dcql query with claim sets and credential sets as provided', async () => {

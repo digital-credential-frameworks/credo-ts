@@ -431,61 +431,6 @@ testRecordEncoding(path.join(__dirname, '__fixtures__/records'), {
     return record
   },
 
-  'OpenId4VcVerificationSessionRecord.presentationExchange': () => {
-    const record = new OpenId4VcVerificationSessionRecord({
-      id: 'pex-verification-session-id',
-      createdAt,
-      expiresAt,
-      verifierId: 'verifier-id',
-      state: OpenId4VcVerificationSessionState.ResponseVerified,
-      authorizationRequestPayload: {
-        response_type: 'vp_token',
-        client_id: 'redirect_uri:https://verifier.example.com/oid4vp/verifier-id/authorize',
-        response_uri: 'https://verifier.example.com/oid4vp/verifier-id/authorize',
-        response_mode: 'direct_post',
-        nonce: 'pex-nonce',
-        state: 'pex-state',
-        presentation_definition: {
-          id: 'presentation-definition-id',
-          input_descriptors: [
-            {
-              id: 'university-degree',
-              format: { jwt_vc_json: { alg: ['EdDSA'] } },
-              constraints: {
-                fields: [{ path: ['$.vc.type.*'], filter: { type: 'string', const: 'UniversityDegreeCredential' } }],
-              },
-            },
-          ],
-        },
-        client_metadata: {
-          client_name: 'Example Verifier',
-          vp_formats: { jwt_vc_json: { alg: ['EdDSA'] } },
-        },
-      } as OpenId4VpAuthorizationRequestPayload,
-      authorizationRequestUri: 'openid4vp://?request_uri=https%3A%2F%2Fverifier.example.com%2Frequest',
-      authorizationRequestId: 'pex-authorization-request-id',
-      authorizationResponsePayload: {
-        vp_token: 'eyJhbGciOiJFZERTQSJ9.eyJ2cCI6e319.c2lnbmF0dXJl',
-        presentation_submission: {
-          id: 'presentation-submission-id',
-          definition_id: 'presentation-definition-id',
-          descriptor_map: [
-            {
-              id: 'university-degree',
-              format: 'jwt_vp_json',
-              path: '$',
-              path_nested: { id: 'university-degree', format: 'jwt_vc_json', path: '$.vp.verifiableCredential[0]' },
-            },
-          ],
-        },
-        state: 'pex-state',
-      },
-      openId4VpVersion: 'v1.draft24',
-    })
-    record.updatedAt = updatedAt
-    return record
-  },
-
   OpenId4VcVerifierRecord: () => {
     const record = new OpenId4VcVerifierRecord({
       id: 'verifier-record-id',

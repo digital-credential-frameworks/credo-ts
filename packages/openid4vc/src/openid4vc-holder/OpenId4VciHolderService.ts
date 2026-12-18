@@ -56,14 +56,13 @@ import {
   determineAuthorizationServerForCredentialOffer,
   type IssuerMetadataResult,
   Openid4vciClient,
-  Openid4vciRetrieveCredentialsError,
   Openid4vciVersion,
   parseKeyAttestationJwt,
 } from '@openid4vc/openid4vci'
 import { decodeJwt } from '@owf/jose'
 import type { OpenId4VciCredentialConfigurationSupportedWithFormats, OpenId4VciMetadata } from '../shared'
 
-import { OpenId4VciCredentialFormatProfile } from '../shared'
+import { OpenId4VcCredentialFormatProfile } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import { getDpopOptions } from '../shared/dpop'
 import {
@@ -151,7 +150,15 @@ export class OpenId4VciHolderService {
     })
     this.logger.debug('fetched credential issuer metadata', { metadata })
 
-    return metadata
+    if (metadata.originalDraftVersion === Openid4vciVersion.Draft11) {
+      throw new CredoError(
+        `Credential issuer '${credentialIssuer}' uses OpenID4VCI draft 11, but only OpenID4VCI 1.0 is supported`
+      )
+    }
+
+    // Metadata of drafts 13 to 15 can't be told apart from 1.0 metadata that leaves out optional properties, so all
+    // of it is used as 1.0
+    return { ...metadata, originalDraftVersion: Openid4vciVersion.V1 }
   }
 
   public async resolveCredentialOffer(
@@ -162,10 +169,8 @@ export class OpenId4VciHolderService {
     const client = this.getClient(agentContext)
 
     const credentialOfferObject = await client.resolveCredentialOffer(credentialOffer)
-    const metadata = await client.resolveIssuerMetadata(credentialOfferObject.credential_issuer, {
-      signedMetadata: options?.signedMetadata ?? this.config.signedMetadata,
-    })
-    this.logger.debug('fetched credential offer and issuer metadata', { metadata, credentialOfferObject })
+    this.logger.debug('fetched credential offer', { credentialOfferObject })
+    const metadata = await this.resolveIssuerMetadata(agentContext, credentialOfferObject.credential_issuer, options)
 
     const credentialConfigurationsSupported = getOfferedCredentials(
       credentialOfferObject.credential_configuration_ids,
@@ -541,7 +546,6 @@ export class OpenId4VciHolderService {
     credentials: OpenId4VciCredentialResponse[]
     deferredCredentials: OpenId4VciDeferredCredentialResponse[]
     dpop?: OpenId4VciDpopRequestOptions
-    cNonce?: string
   }> {
     const { resolvedCredentialOffer, acceptCredentialOfferOptions } = options
     const { metadata, offeredCredentialConfigurations } = resolvedCredentialOffer
@@ -575,39 +579,6 @@ export class OpenId4VciHolderService {
         return [id, offeredCredentialConfigurations[id]] as const
       }) ?? Object.entries(offeredCredentialConfigurations)
 
-    // If we don't have a nonce yet, we need to first get one
-    if (!cNonce) {
-      // Best option is to use nonce endpoint (draft 14+)
-      if (metadata.credentialIssuer.nonce_endpoint) {
-        const nonceResponse = await client.requestNonce({ issuerMetadata: metadata })
-        cNonce = nonceResponse.c_nonce
-      } else {
-        // Otherwise we will send a dummy request
-        await client
-          .retrieveCredentials({
-            issuerMetadata: metadata,
-            accessToken: options.accessToken,
-            credentialConfigurationId: credentialConfigurationsToRequest[0][0],
-            dpop: options.dpop
-              ? await getDpopOptions(agentContext, {
-                  ...options.dpop,
-                  nonce: dpopNonce,
-                  dpopSigningAlgValuesSupported: [options.dpop.alg],
-                })
-              : undefined,
-          })
-          .catch((e) => {
-            if (e instanceof Openid4vciRetrieveCredentialsError && e.response.credentialErrorResponseResult?.success) {
-              cNonce = e.response.credentialErrorResponseResult.data.c_nonce
-            }
-          })
-      }
-    }
-
-    if (!cNonce) {
-      throw new CredoError('No cNonce provided and unable to acquire cNonce from the credential issuer')
-    }
-
     const responseEncryptionEnc = this.getCredentialResponseEncryptionEnc(
       agentContext,
       metadata,
@@ -617,6 +588,15 @@ export class OpenId4VciHolderService {
 
     try {
       for (const [offeredCredentialId, offeredCredentialConfiguration] of credentialConfigurationsToRequest) {
+        if (!cNonce) {
+          if (!metadata.credentialIssuer.nonce_endpoint) {
+            throw new CredoError(
+              `No cNonce provided and credential issuer '${metadata.credentialIssuer.credential_issuer}' has no nonce endpoint`
+            )
+          }
+          cNonce = (await client.requestNonce({ issuerMetadata: metadata })).c_nonce
+        }
+
         const { proofs, jwkThumbprintKmsKeyIdMapping } = await this.getCredentialRequestOptions(agentContext, {
           allowedProofOfPossessionAlgorithms:
             allowedProofOfPossessionSignatureAlgorithms ??
@@ -627,25 +607,13 @@ export class OpenId4VciHolderService {
             configuration: offeredCredentialConfiguration,
           },
           clientId: options.clientId,
-          // We already checked whether nonce exists above
-          cNonce: cNonce as string,
+          cNonce,
           credentialBindingResolver,
         })
+        // A credential response has no new nonce, so the next request gets one from the nonce endpoint
+        cNonce = undefined
 
         this.logger.debug('Generated credential request proof of possession', { proofs })
-
-        const proof =
-          // Draft 11 ALWAYS uses proof
-          (metadata.originalDraftVersion === Openid4vciVersion.Draft11 ||
-            // Draft 14 allows both proof and proofs. Try to use proof when it makes to improve interoperability
-            (metadata.originalDraftVersion === Openid4vciVersion.Draft14 &&
-              metadata.credentialIssuer.batch_credential_issuance === undefined)) &&
-          proofs.jwt?.length === 1
-            ? ({
-                proof_type: 'jwt',
-                jwt: proofs.jwt[0],
-              } as const)
-            : undefined
 
         const credentialResponseEncryption = responseEncryptionEnc
           ? await this.createCredentialResponseEncryption(agentContext, responseEncryptionEnc, responseDecryptionKeys)
@@ -663,9 +631,7 @@ export class OpenId4VciHolderService {
                 dpopSigningAlgValuesSupported: [options.dpop.alg],
               })
             : undefined,
-          // Only include proofs if we don't add proof
-          proofs: !proof ? proofs : undefined,
-          proof,
+          proofs,
           credentialResponseEncryption: credentialResponseEncryption
             ? this.getCredentialResponseEncryptionParameters(credentialResponseEncryption)
             : undefined,
@@ -676,8 +642,6 @@ export class OpenId4VciHolderService {
           ),
         })
 
-        // Set new nonce values
-        cNonce = credentialResponse.c_nonce
         dpopNonce = dpop?.nonce
 
         if (credentialResponse.transaction_id) {
@@ -697,7 +661,7 @@ export class OpenId4VciHolderService {
           // Create credential, but we don't store it yet (only after the user has accepted the credential)
           const credential = await this.handleCredentialResponse(agentContext, credentialResponse, {
             verifyCredentialStatus: verifyCredentialStatus ?? false,
-            format: offeredCredentialConfiguration.format as OpenId4VciCredentialFormatProfile,
+            format: offeredCredentialConfiguration.format as OpenId4VcCredentialFormatProfile,
             credentialConfigurationId: offeredCredentialId,
             credentialConfiguration: offeredCredentialConfiguration,
             jwkThumbprintKmsKeyIdMapping,
@@ -735,7 +699,6 @@ export class OpenId4VciHolderService {
             nonce: dpopNonce,
           }
         : undefined,
-      cNonce,
     }
   }
 
@@ -764,17 +727,12 @@ export class OpenId4VciHolderService {
     const deferredCredentials: Array<OpenId4VciDeferredCredentialResponse> = []
     let dpopNonce = options.dpop?.nonce
 
-    // Before OpenID4VCI 1.0 the deferred credential response is never encrypted. From 1.0 on each deferred
-    // credential request carries its own response encryption key, so a failed request can be retried.
-    const isV1 = issuerMetadata.originalDraftVersion === Openid4vciVersion.V1
-    if (!isV1 && credentialResponseEncryptionMode === 'required') {
-      throw new CredoError(
-        `Credential response encryption is required, but credential issuer '${issuerMetadata.credentialIssuer.credential_issuer}' uses an OpenID4VCI version before 1.0, in which the deferred credential response can't be encrypted`
-      )
-    }
-    const responseEncryptionEnc = isV1
-      ? this.getCredentialResponseEncryptionEnc(agentContext, issuerMetadata, credentialResponseEncryptionMode)
-      : undefined
+    // Each deferred credential request carries its own response encryption key, so a failed request can be retried
+    const responseEncryptionEnc = this.getCredentialResponseEncryptionEnc(
+      agentContext,
+      issuerMetadata,
+      credentialResponseEncryptionMode
+    )
     const credentialResponseEncryption = responseEncryptionEnc
       ? await this.createCredentialResponseEncryption(agentContext, responseEncryptionEnc, responseDecryptionKeys)
       : undefined
@@ -821,7 +779,7 @@ export class OpenId4VciHolderService {
         // Create credential, but we don't store it yet (only after the user has accepted the credential)
         const credential = await this.handleCredentialResponse(agentContext, deferredCredentialResponse, {
           verifyCredentialStatus: verifyCredentialStatus ?? false,
-          format: credentialConfiguration.format as OpenId4VciCredentialFormatProfile,
+          format: credentialConfiguration.format as OpenId4VcCredentialFormatProfile,
           credentialConfigurationId: credentialConfigurationId,
           credentialConfiguration: credentialConfiguration,
           jwkThumbprintKmsKeyIdMapping,
@@ -901,7 +859,6 @@ export class OpenId4VciHolderService {
     const { proofTypes, supportedDidMethods, supportsAllDidMethods, supportsJwk } =
       this.getProofOfPossessionRequirements(agentContext, {
         credentialToRequest: options.offeredCredential,
-        metadata: options.metadata,
         possibleProofOfPossessionSignatureAlgorithms,
       })
 
@@ -970,7 +927,7 @@ export class OpenId4VciHolderService {
       }
 
       // DIDs and mDOC are not compatible
-      if (configuration.format === 'mso_mdoc') {
+      if (configuration.format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
         throw new CredoError("Using a did for credential binding is not supported for the 'mso_mdoc' format.")
       }
 
@@ -1030,10 +987,10 @@ export class OpenId4VciHolderService {
 
       // For W3C credentials (any variant) we only support binding to a DID.
       if (
-        configuration.format === 'jwt_vc_json' ||
-        configuration.format === 'jwt_vc_json-ld' ||
-        configuration.format === 'ldp_vc' ||
-        (configuration.format === 'vc+sd-jwt' && !configuration.vct)
+        configuration.format === OpenId4VcCredentialFormatProfile.JwtVcJson ||
+        configuration.format === OpenId4VcCredentialFormatProfile.JwtVcJsonLd ||
+        configuration.format === OpenId4VcCredentialFormatProfile.LdpVc ||
+        configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc
       ) {
         throw new CredoError(
           `Using a JWK for credential binding is not supported for the '${configuration.format}' format.`
@@ -1186,7 +1143,6 @@ export class OpenId4VciHolderService {
   private getProofOfPossessionRequirements(
     agentContext: AgentContext,
     options: {
-      metadata: IssuerMetadataResult
       credentialToRequest: {
         id: string
         configuration: OpenId4VciCredentialConfigurationSupportedWithFormats
@@ -1194,7 +1150,7 @@ export class OpenId4VciHolderService {
       possibleProofOfPossessionSignatureAlgorithms: Kms.KnownJwaSignatureAlgorithm[]
     }
   ): OpenId4VciProofOfPossessionRequirements {
-    const { credentialToRequest, possibleProofOfPossessionSignatureAlgorithms, metadata } = options
+    const { credentialToRequest } = options
     const { configuration, id: configurationId } = credentialToRequest
 
     if (!openId4VciSupportedCredentialFormats.includes(configuration.format as OpenId4VciSupportedCredentialFormats)) {
@@ -1207,24 +1163,22 @@ export class OpenId4VciHolderService {
       )
     }
 
+    // Before OpenID4VCI 1.0 an SD-JWT VC was issued with 'vc+sd-jwt', which is now only a W3C VC secured with SD-JWT
+    if (configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
+      throw new CredoError(
+        `Requested credential with id '${configurationId}' has format 'vc+sd-jwt' with a 'vct'. An SD-JWT VC must use format 'dc+sd-jwt'.`
+      )
+    }
+
     // For each of the supported algs, find the key types, then find the proof types
     const signatureSuiteRegistry = agentContext.dependencyManager.resolve(SignatureSuiteRegistry)
 
-    let proofTypesSupported = configuration.proof_types_supported
+    const proofTypesSupported = configuration.proof_types_supported
     if (!proofTypesSupported) {
-      // For draft above 11 we do not allow no proof_type (we do not support no key binding for now)
-      if (metadata.originalDraftVersion !== Openid4vciVersion.Draft11) {
-        throw new CredoError(
-          `Credential configuration '${configurationId}' does not specify proof_types_supported. Credentials not bound to keys are not supported at the moment`
-        )
-      }
-
-      // For draft 11 we fall back to jwt proof type
-      proofTypesSupported = {
-        jwt: {
-          proof_signing_alg_values_supported: possibleProofOfPossessionSignatureAlgorithms,
-        },
-      }
+      // Credentials not bound to keys are not supported
+      throw new CredoError(
+        `Credential configuration '${configurationId}' does not specify proof_types_supported. Credentials not bound to keys are not supported at the moment`
+      )
     }
 
     const proofTypes: OpenId4VciProofOfPossessionRequirements['proofTypes'] = {
@@ -1244,18 +1198,17 @@ export class OpenId4VciHolderService {
         signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms
       } else {
         switch (credentialToRequest.configuration.format) {
-          case OpenId4VciCredentialFormatProfile.JwtVcJson:
-          case OpenId4VciCredentialFormatProfile.JwtVcJsonLd:
-          case OpenId4VciCredentialFormatProfile.SdJwtVc:
-          case OpenId4VciCredentialFormatProfile.SdJwtDc:
-          case OpenId4VciCredentialFormatProfile.MsoMdoc:
+          case OpenId4VcCredentialFormatProfile.JwtVcJson:
+          case OpenId4VcCredentialFormatProfile.JwtVcJsonLd:
+          case OpenId4VcCredentialFormatProfile.SdJwtW3cVc:
+          case OpenId4VcCredentialFormatProfile.SdJwtDc:
+          case OpenId4VcCredentialFormatProfile.MsoMdoc:
             signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) =>
               proofSigningAlgsSupported.includes(signatureAlgorithm)
             )
             break
           // FIXME: this is wrong, as the proof type is separate from the credential signing alg
-          // But there might be some draft 11 logic that depends on this, can be removed soon
-          case OpenId4VciCredentialFormatProfile.LdpVc:
+          case OpenId4VcCredentialFormatProfile.LdpVc:
             signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) => {
               try {
                 const jwkClass = Kms.PublicJwk.supportedPublicJwkClassForSignatureAlgorithm(signatureAlgorithm)
@@ -1311,7 +1264,7 @@ export class OpenId4VciHolderService {
     credentialResponse: CredentialResponse | DeferredCredentialResponse,
     options: {
       verifyCredentialStatus: boolean
-      format: OpenId4VciCredentialFormatProfile
+      format: OpenId4VcCredentialFormatProfile
       credentialConfigurationId: string
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
       jwkThumbprintKmsKeyIdMapping?: Record<string, OpenId4VciKmsKeyIdMappingValue>
@@ -1320,22 +1273,22 @@ export class OpenId4VciHolderService {
     const { verifyCredentialStatus, credentialConfigurationId, credentialConfiguration } = options
     this.logger.debug('Credential response', credentialResponse)
 
-    const credentials = credentialResponse.credentials
-      ? credentialResponse.credentials.every((c) => typeof c === 'object' && c !== null && 'credential' in c)
-        ? credentialResponse.credentials.map((c) => (c as { credential: string | Record<string, unknown> }).credential)
-        : (credentialResponse.credentials as (string | Record<string, unknown>)[])
-      : credentialResponse.credential
-        ? [credentialResponse.credential as CredentialResponse['credential']]
-        : undefined
+    // OpenID4VCI 1.0 only has `credentials` with an object per credential
+    const credentials = credentialResponse.credentials?.map((entry) => {
+      if (typeof entry !== 'object' || entry === null || !('credential' in entry)) {
+        throw new CredoError(`Credential response 'credentials' entries must be objects with a 'credential' parameter.`)
+      }
+      return (entry as { credential: string | Record<string, unknown> }).credential
+    })
 
     if (!credentials) {
-      throw new CredoError(`Credential response returned neither 'credentials' nor 'credential' parameter.`)
+      throw new CredoError(`Credential response returned no 'credentials' parameter.`)
     }
 
     const notificationId = credentialResponse.notification_id
 
     const format = options.format
-    if (format === OpenId4VciCredentialFormatProfile.SdJwtVc || format === OpenId4VciCredentialFormatProfile.SdJwtDc) {
+    if (format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc || format === OpenId4VcCredentialFormatProfile.SdJwtDc) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are a string. ${JSON.stringify(
@@ -1343,7 +1296,7 @@ export class OpenId4VciHolderService {
           )}`
         )
       }
-      if (format === OpenId4VciCredentialFormatProfile.SdJwtDc || credentialConfiguration.vct) {
+      if (format === OpenId4VcCredentialFormatProfile.SdJwtDc) {
         const sdJwtVcApi = agentContext.dependencyManager.resolve(SdJwtVcApi)
         const verificationResults = await Promise.all(
           credentials.map(async (compactSdJwtVc, index) => {
@@ -1446,8 +1399,8 @@ export class OpenId4VciHolderService {
     }
 
     if (
-      options.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
-      options.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd
+      options.format === OpenId4VcCredentialFormatProfile.JwtVcJson ||
+      options.format === OpenId4VcCredentialFormatProfile.JwtVcJsonLd
     ) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
@@ -1493,7 +1446,7 @@ export class OpenId4VciHolderService {
       }
     }
 
-    if (format === OpenId4VciCredentialFormatProfile.LdpVc) {
+    if (format === OpenId4VcCredentialFormatProfile.LdpVc) {
       if (!credentials.every((c) => typeof c === 'object' && c !== null)) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are an object. ${JSON.stringify(
@@ -1544,7 +1497,7 @@ export class OpenId4VciHolderService {
       }
     }
 
-    if (format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+    if (format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
       if (!credentials.every((c) => typeof c === 'string')) {
         throw new CredoError(
           `Received credential(s) of format ${format}, but not all credential(s) are a string. ${JSON.stringify(
@@ -1751,10 +1704,7 @@ export class OpenId4VciHolderService {
       )
     }
 
-    const requiresEncryptedRequest =
-      metadata.credentialIssuer.credential_request_encryption !== undefined ||
-      metadata.originalDraftVersion === Openid4vciVersion.V1
-    if (requiresEncryptedRequest && !selectCredentialRequestEncryption(agentContext, metadata)) {
+    if (!selectCredentialRequestEncryption(agentContext, metadata)) {
       return unsupported(
         `Credential issuer '${issuer}' does not advertise a credential request encryption key supported by Credo, which credential response encryption requires`
       )
@@ -1782,7 +1732,7 @@ export class OpenId4VciHolderService {
     encryption: CredentialResponseEncryptionKey
   ): CredentialResponseEncryption {
     return {
-      jwk: { ...getPublishedJwk(encryption.publicJwk), alg: 'ECDH-ES', use: 'enc' },
+      jwk: { ...getPublishedJwk(encryption.publicJwk), alg: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES, use: 'enc' },
       enc: encryption.enc,
     }
   }

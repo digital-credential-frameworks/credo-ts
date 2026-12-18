@@ -45,7 +45,7 @@ describe.each(['postgres', 'sqlite'] as const)('OpenId4VcVerificationSessionReco
       id: 'session-id',
       created_at: date,
       updated_at: date,
-      custom_tags: json({ openId4VpVersion: 'v1.draft24' }),
+      custom_tags: json({ openId4VpVersion: 'v1' }),
       verifier_id: 'verifier-id',
       state: 'RequestCreated',
       authorization_request_id: 'request-id',
@@ -66,7 +66,7 @@ describe.each(['postgres', 'sqlite'] as const)('OpenId4VcVerificationSessionReco
     const adapter = new openId4VcVerificationSessionDrizzleRecord.adapter(database as never)
     const record = await adapter.getById(agentContext, 'session-id')
 
-    expect(record.openId4VpVersion).toEqual('v1.draft24')
-    expect(record.getTags().openId4VpVersion).toEqual('v1.draft24')
+    expect(record.openId4VpVersion).toEqual('v1')
+    expect(record.getTags().openId4VpVersion).toEqual('v1')
   })
 })
