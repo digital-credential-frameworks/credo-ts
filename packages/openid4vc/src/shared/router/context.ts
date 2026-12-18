@@ -1,7 +1,7 @@
 import type { AgentContext, Logger } from '@credo-ts/core'
 import { CredoError } from '@credo-ts/core'
-import type { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
-import { Oauth2ResourceUnauthorizedError, SupportedAuthenticationScheme } from '@openid4vc/oauth2'
+import type { Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { Oauth2ErrorCodes, Oauth2ResourceUnauthorizedError, SupportedAuthenticationScheme } from '@openid4vc/oauth2'
 import type { NextFunction, Request, Response } from 'express'
 
 export interface OpenId4VcRequest<RC extends Record<string, unknown> = Record<string, never>> extends Request {
@@ -70,7 +70,7 @@ export function sendUnknownServerErrorResponse(
   })
 
   response.status(500).json({
-    error: 'server_error',
+    error: Oauth2ErrorCodes.ServerError,
     ...additionalParams,
   })
 
@@ -135,7 +135,7 @@ export function sendPayloadTooLargeResponse(response: Response, error: unknown) 
   if (!(error instanceof Error) || error.name !== 'PayloadTooLargeError') return false
 
   response.status(413).json({
-    error: 'invalid_request',
+    error: Oauth2ErrorCodes.InvalidRequest,
     message: 'The request body exceeds the maximum allowed limit.',
   })
   return true
