@@ -345,13 +345,23 @@ export function getOid4vcDecryptJweCallback(
       }
     }
 
-    if (header.alg !== 'ECDH-ES') {
-      throw new CredoError("Only 'ECDH-ES' is supported as 'alg' value for JARM response decryption")
+    if (
+      !supportedResponseEncryptionKeyAgreementAlgorithms.includes(
+        header.alg as (typeof supportedResponseEncryptionKeyAgreementAlgorithms)[number]
+      )
+    ) {
+      throw new CredoError(
+        `Only ${supportedResponseEncryptionKeyAgreementAlgorithms.map((alg) => `'${alg}'`).join(', ')} are supported as 'alg' value for JARM response decryption`
+      )
     }
 
-    if (header.enc !== 'A256GCM' && header.enc !== 'A128GCM' && header.enc !== 'A128CBC-HS256') {
+    if (
+      !supportedResponseEncryptionContentAlgorithms.includes(
+        header.enc as (typeof supportedResponseEncryptionContentAlgorithms)[number]
+      )
+    ) {
       throw new CredoError(
-        "Only 'A256GCM', 'A128GCM', and 'A128CBC-HS256' is supported as 'enc' value for JARM response decryption"
+        `Only ${supportedResponseEncryptionContentAlgorithms.map((alg) => `'${alg}'`).join(', ')} are supported as 'enc' value for JARM response decryption`
       )
     }
 

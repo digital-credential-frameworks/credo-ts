@@ -35,7 +35,11 @@ import type { Jwk } from '@owf/jose'
 import type { OpenId4VpAuthorizationRequestPayload } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import { OpenId4VcCredentialFormatProfile } from '../shared/models'
-import { getSupportedEncryptionJwks } from '../shared/utils'
+import {
+  getSupportedEncryptionJwks,
+  supportedResponseEncryptionContentAlgorithms,
+  supportedResponseEncryptionKeyAgreementAlgorithms,
+} from '../shared/utils'
 import type {
   OpenId4VpAcceptAuthorizationRequestOptions,
   OpenId4VpDeclineAuthorizationRequestOptions,
@@ -595,7 +599,7 @@ export class OpenId4VpHolderService {
     }
 
     const encryptionJwk = extractEncryptionJwkFromJwks(supportedJwks, {
-      supportedAlgValues: ['ECDH-ES'],
+      supportedAlgValues: [...supportedResponseEncryptionKeyAgreementAlgorithms],
     })
 
     if (!encryptionJwk) {
@@ -610,8 +614,8 @@ export class OpenId4VpHolderService {
       encryption: { nonce, jwk: encryptionJwk },
       serverMetadata: {
         authorization_signing_alg_values_supported: [],
-        authorization_encryption_alg_values_supported: ['ECDH-ES'],
-        authorization_encryption_enc_values_supported: ['A128GCM', 'A256GCM', 'A128CBC-HS256'],
+        authorization_encryption_alg_values_supported: [...supportedResponseEncryptionKeyAgreementAlgorithms],
+        authorization_encryption_enc_values_supported: [...supportedResponseEncryptionContentAlgorithms],
       },
     }
   }

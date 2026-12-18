@@ -67,6 +67,7 @@ import {
   credoJwtIssuerToOpenId4VcJwtIssuer,
   dcqlCredentialQueryToPresentationFormat,
   getPublishedJwk,
+  supportedResponseEncryptionContentAlgorithms,
 } from '../shared/utils'
 import { OpenId4VcVerificationSessionFinishedError } from './OpenId4VcVerificationSessionFinishedError'
 import { OpenId4VcVerificationSessionState } from './OpenId4VcVerificationSessionState'
@@ -809,7 +810,7 @@ export class OpenId4VpVerifierService {
       jarmEncryptionJwk
         ? {
             jwks: { keys: [jarmEncryptionJwk] },
-            encrypted_response_enc_values_supported: ['A128GCM', 'A256GCM', 'A128CBC-HS256'],
+            encrypted_response_enc_values_supported: [...supportedResponseEncryptionContentAlgorithms],
           }
         : undefined
 
