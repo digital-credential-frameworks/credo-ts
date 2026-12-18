@@ -957,6 +957,8 @@ export class DcqlService {
           encodedCreatedPresentation = signedPresentation.encoded
           createdPresentation = signedPresentation
         } else if (presentationToCreate.claimFormat === ClaimFormat.JwtW3cVp) {
+          // TODO: DCQL has no format for a JWT secured W3C VCDM 2.0 credential (vc+jwt), and getDcqlCredentialRepresentation
+          // can't match its presentation, so a verifier rejects it. Remove this branch and the JwtW3cVc selection or complete it.
           const w3cV2CredentialService = agentContext.resolve(W3cV2CredentialService)
           const firstCredential = presentationToCreate.credentialRecord.firstCredential
 
