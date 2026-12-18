@@ -2,11 +2,13 @@ import type { DcqlQueryResult, JsonObject, JsonValue } from '@credo-ts/core'
 import {
   CREDENTIALS_CONTEXT_V1_URL,
   CREDENTIALS_CONTEXT_V2_URL,
+  CredoError,
   DcqlService,
   DidResolverService,
   DidsApi,
   getEd25519VerificationKey2018,
   Kms,
+  TrustedIssuerContext,
   W3cJsonLdVerifiableCredential,
 } from '@credo-ts/core'
 import { getAgentContext } from '../../../../../../../core/tests'
@@ -360,6 +362,7 @@ describe('DidCommDcqlProofFormatService', () => {
 
     beforeEach(() => {
       dereferenceVerificationMethod.mockReset()
+      vi.spyOn(TrustedIssuerContext, 'ensureTrustedSigner').mockResolvedValue({ trustedIssuer: undefined })
       dereferenceVerificationMethod.mockResolvedValue({
         verificationMethod: getEd25519VerificationKey2018({
           id: `${holderDid}#key-1`,
@@ -369,6 +372,56 @@ describe('DidCommDcqlProofFormatService', () => {
           ) as Kms.PublicJwk<Kms.Ed25519PublicJwk>,
         }),
       })
+    })
+
+    test('does not offer an AnonCreds credential in the W3C representation', () => {
+      const record = (overrides?: JsonObject) => ({
+        record: { firstCredential: W3cJsonLdVerifiableCredential.fromJson(credentialV11(overrides)) },
+      })
+      const ldpVc = record()
+      const anonCreds = record({
+        proof: {
+          type: 'DataIntegrityProof',
+          cryptosuite: 'anoncreds-2023',
+          verificationMethod: `${issuerDid}#key-1`,
+          proofPurpose: 'assertionMethod',
+          proofValue: 'ueyJzaWduYXR1cmUiOnt9fQ',
+        },
+      })
+      const result = (validCredentials: unknown[]): DcqlQueryResult =>
+        ({
+          credentials: [{ id: 'degree', format: 'ldp_vc' }],
+          credential_matches: {
+            degree: { success: true, credential_query_id: 'degree', valid_credentials: validCredentials },
+          },
+          can_be_satisfied: true,
+        }) as unknown as DcqlQueryResult
+
+      expect(
+        withUnsupportedFormatsUnmatched(result([anonCreds, ldpVc]), [holderDid]).credential_matches.degree
+      ).toEqual(expect.objectContaining({ success: true, valid_credentials: [ldpVc] }))
+      expect(withUnsupportedFormatsUnmatched(result([anonCreds]), [holderDid]).can_be_satisfied).toBe(false)
+    })
+
+    test.each([
+      ['a wrong challenge', presentation({ proof: proof({ challenge: 'other' }) })],
+      ['a wrong challenge in a VCDM 1.1 presentation', presentationV11({ proof: proofV11({ challenge: 'other' }) })],
+      ['no presentation when holder binding is required', credential()],
+      ['no VCDM 1.1 presentation when holder binding is required', credentialV11()],
+    ])('rejects the whole response for %s', async (_, entry) => {
+      await expect(processLdpVc(entry)).rejects.toThrow(/^vp_token entry for 'degree' has a wrong 'nonce' or 'aud'$/)
+    })
+
+    test.each([
+      ['a wrong challenge', presentation({ proof: proof({ challenge: 'other' }) })],
+      ['a wrong challenge in a VCDM 1.1 presentation', presentationV11({ proof: proofV11({ challenge: 'other' }) })],
+      ['no presentation when holder binding is required', credential()],
+      ['no VCDM 1.1 presentation when holder binding is required', credentialV11()],
+    ])('discards %s from an untrusted issuer and does not resolve the holder DID', async (_, entry) => {
+      vi.spyOn(TrustedIssuerContext, 'ensureTrustedSigner').mockRejectedValue(new CredoError('Issuer is not trusted'))
+
+      await expect(processLdpVc(entry)).rejects.toThrow('Discarded presentations: degree: Issuer is not trusted')
+      expect(dereferenceVerificationMethod).not.toHaveBeenCalled()
     })
 
     const statusEntry = (type: string): JsonObject => ({ id: 'https://example.com/status#1', type })
