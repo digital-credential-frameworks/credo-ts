@@ -1,4 +1,4 @@
-import { Agent } from '@credo-ts/core'
+import { Agent, StorageUpdateService } from '@credo-ts/core'
 import {
   DidCommProofExchangeRecord,
   DidCommProofExchangeRepository,
@@ -44,6 +44,13 @@ describe.each(['postgres', 'sqlite'] as const)('Drizzle storage with %s', (type)
 
   afterAll(async () => {
     await postgresDatabase?.teardown()
+  })
+
+  test('creates new storage at the framework storage version', async () => {
+    const storageUpdateService = agent.dependencyManager.resolve(StorageUpdateService)
+    expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toBe(
+      StorageUpdateService.frameworkStorageVersion
+    )
   })
 
   test('create, retrieve, update, query and delete generic record', async () => {

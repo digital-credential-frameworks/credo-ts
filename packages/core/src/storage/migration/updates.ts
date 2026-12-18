@@ -3,6 +3,7 @@ import type { VersionString } from '../../utils/version'
 import { updateV0_3_1ToV0_4 } from './updates/0.3.1-0.4'
 import { updateV0_3ToV0_3_1 } from './updates/0.3-0.3.1'
 import { updateV0_4ToV0_5 } from './updates/0.4-0.5'
+import { updateV0_5ToV0_8 } from './updates/0.5-0.8'
 
 export const INITIAL_STORAGE_VERSION = '0.1'
 
@@ -51,6 +52,11 @@ export const supportedUpdates = [
     fromVersion: '0.4',
     toVersion: '0.5',
     doUpdate: updateV0_4ToV0_5,
+  },
+  {
+    fromVersion: '0.5',
+    toVersion: '0.8',
+    doUpdate: updateV0_5ToV0_8,
   },
 ] as const
 
