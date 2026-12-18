@@ -83,6 +83,17 @@ export class UpdateAssistant<Agent extends BaseAgent<any> = BaseAgent> {
       )
     }
 
+    // Running updates across a gap would label the storage with the last toVersion without applying the missing updates
+    for (let index = 1; index < neededUpdates.length; index++) {
+      const { toVersion: previousToVersion } = neededUpdates[index - 1]
+      const { fromVersion } = neededUpdates[index]
+      if (!isFirstVersionEqualToSecond(parseVersionString(fromVersion), parseVersionString(previousToVersion))) {
+        throw new CredoError(
+          `No update found from version ${previousToVersion} to version ${fromVersion}. You need to use an older version of the framework to update to at least version ${fromVersion}`
+        )
+      }
+    }
+
     const lastUpdateToVersion = neededUpdates.length > 0 ? neededUpdates[neededUpdates.length - 1].toVersion : undefined
     if (toVersion && lastUpdateToVersion && lastUpdateToVersion !== toVersion) {
       throw new CredoError(
