@@ -8,6 +8,8 @@ import {
   injectable,
   isJsonObject,
   isStorageUpToDate,
+  isStorageVersionNewerThanFramework,
+  isStorageVersionSupported,
   JsonEncoder,
   Kms,
   type Logger,
@@ -31,6 +33,8 @@ export class TenantAgentContextProvider implements AgentContextProvider {
   private eventEmitter: EventEmitter
   private logger: Logger
   private tenantSessionCoordinator: TenantSessionCoordinator
+  // Tenants already warned about running on a previous storage version, so the warning isn't logged for every session
+  private tenantIdsWarnedForPreviousStorageVersion = new Set<string>()
 
   public constructor(
     tenantRecordService: TenantRecordService,
@@ -72,13 +76,34 @@ export class TenantAgentContextProvider implements AgentContextProvider {
       throw new TenantInactiveError(tenantRecord.id)
     }
 
-    const shouldUpdate = !isStorageUpToDate(tenantRecord.storageVersion)
+    const { storageVersion } = tenantRecord
+    const frameworkStorageVersion = UpdateAssistant.frameworkStorageVersion
+    const supportedStorageVersions = `${UpdateAssistant.minimumSupportedStorageVersion} to ${frameworkStorageVersion}`
 
-    // If the tenant storage is not up to date, and autoUpdate is disabled we throw an error
-    if (shouldUpdate && !this.rootAgentContext.config.autoUpdateStorageOnStartup) {
+    if (isStorageVersionNewerThanFramework(storageVersion)) {
       throw new CredoError(
-        `Current agent storage for tenant ${tenantRecord.id} is not up to date. To prevent the tenant state from getting corrupted the tenant initialization is aborted. Make sure to update the tenant storage (currently at ${tenantRecord.storageVersion}) to the latest version (${UpdateAssistant.frameworkStorageVersion}). You can also downgrade your version of Credo.`
+        `Storage for tenant ${tenantRecord.id} is at version ${storageVersion}, which was written by a newer version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}. Downgrading Credo is not supported.`
       )
+    }
+
+    const isUpToDate = isStorageUpToDate(storageVersion)
+    const shouldUpdate = !isUpToDate && this.rootAgentContext.config.autoUpdateStorageOnStartup
+
+    if (!isUpToDate && !shouldUpdate) {
+      if (!isStorageVersionSupported(storageVersion)) {
+        throw new CredoError(
+          `Storage for tenant ${tenantRecord.id} is at version ${storageVersion}, which is too old for this version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}. Update the storage first, by enabling autoUpdateStorageOnStartup or using TenantsApi.updateTenantStorage.`
+        )
+      }
+
+      // NB Credo release version can't be derived from the storage versions
+      const message = `Storage for tenant ${tenantRecord.id} is at version ${storageVersion}, a previous storage version. Support for it ends in the next minor release of Credo, so updating it to version ${frameworkStorageVersion} is recommended. After Credo 0.8 has run against this storage, using it with Credo 0.7.x is not supported.`
+      if (this.tenantIdsWarnedForPreviousStorageVersion.has(tenantRecord.id)) {
+        this.logger.debug(message)
+      } else {
+        this.tenantIdsWarnedForPreviousStorageVersion.add(tenantRecord.id)
+        this.logger.warn(message)
+      }
     }
 
     const agentContext = await this.tenantSessionCoordinator.getContextForSession(tenantRecord, {
