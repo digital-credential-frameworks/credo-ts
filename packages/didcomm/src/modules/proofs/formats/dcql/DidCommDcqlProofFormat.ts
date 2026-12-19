@@ -1,4 +1,9 @@
-import type { DcqlCredentialsForRequest, DcqlQuery, DcqlQueryResult } from '@credo-ts/core'
+import type {
+  DcqlCredentialsForRequest,
+  DcqlEncodedPresentationsEntry,
+  DcqlQuery,
+  DcqlQueryResult,
+} from '@credo-ts/core'
 import type { DidCommProofFormat } from '../DidCommProofFormat'
 
 export interface DcqlProposalAttachment {
@@ -11,8 +16,12 @@ export interface DcqlRequestAttachment {
   audience: string
 }
 
+/**
+ * `vp_token` holds, per Credential Query id, the presentations for that query: a string for `dc+sd-jwt` and
+ * `vc+sd-jwt`, a JSON object (a Verifiable Presentation) for `ldp_vc`.
+ */
 export interface DcqlPresentationAttachment {
-  vp_token: Record<string, [string, ...string[]]>
+  vp_token: Record<string, [DcqlEncodedPresentationsEntry, ...DcqlEncodedPresentationsEntry[]]>
 }
 
 export interface DidCommDcqlProofFormat extends DidCommProofFormat {

@@ -1,13 +1,16 @@
 import type {
   DcqlCredentialsForRequest,
+  DcqlEncodedPresentationsEntry,
   DcqlQuery,
   JsonObject,
   JwkDidCreateOptions,
+  W3cJsonCredential,
   W3cV2CredentialStatusOptions,
   W3cV2SdJwtVerifiableCredential,
 } from '@credo-ts/core'
 import {
   Agent,
+  asArray,
   ClaimFormat,
   CREDENTIALS_CONTEXT_V2_URL,
   CREDENTIALS_UNDEFINED_TERMS_V2_URL,
@@ -27,8 +30,12 @@ import {
   SdJwtVcModule,
   SdJwtVcRecord,
   TypedArrayEncoder,
+  W3cCredential,
+  W3cCredentialRecord,
+  W3cCredentialSchema,
   W3cV2Credential,
   W3cV2CredentialRecord,
+  W3cV2DataIntegrityVerifiableCredential,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2Presentation,
   W3cV2SdJwtCredentialService,
@@ -125,6 +132,11 @@ const decodeJwt = (jwt: string): { header: unknown; payload: unknown } => {
 
 const decodeDisclosures = (disclosures: string[]): Array<[string, string, unknown]> =>
   disclosures.filter(Boolean).map((disclosure) => JsonEncoder.fromBase64Url(disclosure) as [string, string, unknown])
+
+const asCompact = (entry: DcqlEncodedPresentationsEntry): string => {
+  if (typeof entry !== 'string') throw new Error('Expected a compact presentation')
+  return entry
+}
 
 describe('DCQL proof format over a DIDComm connection', () => {
   let verifierAgent: DcqlAgent
@@ -262,7 +274,7 @@ describe('DCQL proof format over a DIDComm connection', () => {
       ],
     })
 
-    const [, ...rest] = vpToken.pid[0].split('~')
+    const [, ...rest] = asCompact(vpToken.pid[0]).split('~')
     const kbJwt = decodeJwt(rest[rest.length - 1])
     const disclosures = decodeDisclosures(rest.slice(0, -1))
     expect(disclosures.map(([, name, value]) => [name, value]).sort()).toEqual([
@@ -330,7 +342,7 @@ describe('DCQL proof format over a DIDComm connection', () => {
       ],
     })
 
-    const [vpJwt, vpDisclosures] = vpToken.name[0].split('~')
+    const [vpJwt, vpDisclosures] = asCompact(vpToken.name[0]).split('~')
     expect(vpDisclosures).toBe('')
     const vp = decodeJwt(vpJwt) as {
       header: Record<string, unknown>
@@ -352,6 +364,219 @@ describe('DCQL proof format over a DIDComm connection', () => {
     expect(vp.header.kid).toBe(credentialPayload.cnf.kid)
     const disclosures = decodeDisclosures(credentialDisclosures)
     expect(disclosures.map(([, name, value]) => [name, value])).toEqual([['name', 'John']])
+  })
+
+  const DEGREE_SCHEMA = 'https://ecosystem.example/schemas/degree.json'
+
+  const storeLdpVc = async ({ id, ...claims }: { id?: string; degree: string }): Promise<void> => {
+    const credential = await verifierAgent.w3cCredentials.signCredential({
+      format: ClaimFormat.LdpVc,
+      proofType: 'Ed25519Signature2018',
+      verificationMethod: issuerKdv.kid,
+      credential: new W3cCredential({
+        context: ['https://www.w3.org/2018/credentials/v1', { '@vocab': 'https://example.org/vocab#' }],
+        type: ['VerifiableCredential', 'ExampleDegreeCredential'],
+        issuer: issuerKdv.did,
+        issuanceDate: '2026-01-01T00:00:00Z',
+        credentialSchema: new W3cCredentialSchema({ id: DEGREE_SCHEMA, type: 'JsonSchema' }),
+        credentialSubject: { id, claims },
+      }),
+    })
+    await holderAgent.w3cCredentials.store({
+      record: new W3cCredentialRecord({
+        credentialInstances: [{ credential: JsonTransformer.toJSON(credential) as W3cJsonCredential }],
+      }),
+    })
+  }
+
+  const degreeQuery = (): DcqlRequestAttachment['dcql_query'] => ({
+    credentials: [
+      {
+        id: 'degree',
+        format: 'ldp_vc',
+        meta: {
+          type_values: [
+            [
+              'https://www.w3.org/2018/credentials#VerifiableCredential',
+              'https://example.org/vocab#ExampleDegreeCredential',
+            ],
+          ],
+        },
+        claims: [{ path: ['credentialSchema', 'id'], values: [DEGREE_SCHEMA] }],
+      },
+    ],
+  })
+
+  test('ldp_vc: present a W3C JSON-LD credential in a Data Integrity presentation', async () => {
+    await storeLdpVc({ id: holderKdv.did, degree: 'Bachelor' })
+
+    const { request, vpToken } = await requestAndPresent(degreeQuery())
+
+    const [vp] = vpToken.degree
+    expect(typeof vp).toBe('object')
+    expect(vp).toMatchObject({
+      '@context': expect.arrayContaining(['https://www.w3.org/2018/credentials/v1']),
+      type: ['VerifiablePresentation'],
+      holder: holderKdv.did,
+      verifiableCredential: [
+        expect.objectContaining({
+          type: ['VerifiableCredential', 'ExampleDegreeCredential'],
+          issuer: issuerKdv.did,
+          credentialSchema: { id: DEGREE_SCHEMA, type: 'JsonSchema' },
+          credentialSubject: { id: holderKdv.did, degree: 'Bachelor' },
+        }),
+      ],
+      proof: {
+        type: 'Ed25519Signature2018',
+        proofPurpose: 'authentication',
+        challenge: request.nonce,
+        domain: request.audience,
+        verificationMethod: holderKdv.kid,
+      },
+    })
+  })
+
+  test('verifier rejects an ldp_vc query without holder binding', async () => {
+    const [credentialQuery] = degreeQuery().credentials
+    await expect(
+      verifierAgent.didcomm.proofs.requestProof({
+        connectionId: verifierConnectionId,
+        protocolVersion: 'v2',
+        proofFormats: {
+          dcql: { dcqlQuery: { credentials: [{ ...credentialQuery, require_cryptographic_holder_binding: false }] } },
+        },
+      })
+    ).rejects.toThrow("Credential Query 'degree' asks for a ldp_vc without holder binding, which is not supported")
+  })
+
+  test('prover refuses an ldp_vc query for a credential whose subject is not a DID it controls', async () => {
+    await storeLdpVc({ degree: 'Master' })
+
+    const { threadId } = await verifierAgent.didcomm.proofs.requestProof({
+      connectionId: verifierConnectionId,
+      protocolVersion: 'v2',
+      proofFormats: {
+        dcql: {
+          dcqlQuery: {
+            credentials: [
+              {
+                id: 'degree',
+                format: 'ldp_vc',
+                meta: {
+                  type_values: [
+                    [
+                      'https://www.w3.org/2018/credentials#VerifiableCredential',
+                      'https://example.org/vocab#ExampleDegreeCredential',
+                    ],
+                  ],
+                },
+                claims: [{ path: ['credentialSubject', 'degree'], values: ['Master'] }],
+              },
+            ],
+          },
+        },
+      },
+    })
+    const holderRecord = await waitForProofExchangeRecordSubject(holderReplay, {
+      threadId,
+      state: DidCommProofState.RequestReceived,
+    })
+
+    await expect(holderAgent.didcomm.proofs.acceptRequest({ proofExchangeRecordId: holderRecord.id })).rejects.toThrow(
+      'Cannot select the credentials for the dcql query presentation if the request cannot be satisfied'
+    )
+  })
+
+  test('ldp_vc: present a VC Data Model 2.0 credential secured with Data Integrity', async () => {
+    const credential = await verifierAgent.w3cV2Credentials.signCredential<ClaimFormat.DiVc>({
+      format: ClaimFormat.DiVc,
+      cryptosuite: 'eddsa-jcs-2022',
+      verificationMethod: issuerKdv.kid,
+      credential: new W3cV2Credential({
+        context: ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+        type: ['VerifiableCredential', 'ExampleDiplomaCredential'],
+        issuer: issuerKdv.did,
+        validFrom: '2026-01-01T00:00:00Z',
+        credentialSchema: { id: DEGREE_SCHEMA, type: 'JsonSchema' },
+        credentialSubject: { id: holderKdv.did, degree: 'Doctor' },
+      }),
+    })
+    await holderAgent.w3cV2Credentials.store({ record: W3cV2CredentialRecord.fromCredential(credential) })
+
+    const { request, vpToken } = await requestAndPresent({
+      credentials: [
+        {
+          id: 'diploma',
+          format: 'ldp_vc',
+          meta: {
+            type_values: [
+              [
+                'https://www.w3.org/2018/credentials#VerifiableCredential',
+                'https://example.org/vocab#ExampleDiplomaCredential',
+              ],
+            ],
+          },
+          claims: [{ path: ['credentialSchema', 'id'], values: [DEGREE_SCHEMA] }],
+        },
+      ],
+    })
+
+    const [vp] = vpToken.diploma
+    expect(vp).toMatchObject({
+      '@context': ['https://www.w3.org/ns/credentials/v2'],
+      type: ['VerifiablePresentation'],
+      holder: holderKdv.did,
+      verifiableCredential: [
+        expect.objectContaining({
+          '@context': ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+          type: ['VerifiableCredential', 'ExampleDiplomaCredential'],
+          issuer: issuerKdv.did,
+          credentialSchema: { id: DEGREE_SCHEMA, type: 'JsonSchema' },
+          credentialSubject: { id: holderKdv.did, degree: 'Doctor' },
+        }),
+      ],
+      proof: {
+        type: 'DataIntegrityProof',
+        cryptosuite: 'eddsa-jcs-2022',
+        proofPurpose: 'authentication',
+        challenge: request.nonce,
+        domain: request.audience,
+        verificationMethod: holderKdv.kid,
+      },
+    })
+  })
+
+  test('ldp_vc: a VC Data Model 2.0 credential whose type is changed by a context added after signing is rejected', async () => {
+    const { securedCredential } = await verifierAgent.w3cV2Credentials.signCredential<ClaimFormat.DiVc>({
+      format: ClaimFormat.DiVc,
+      cryptosuite: 'eddsa-jcs-2022',
+      verificationMethod: issuerKdv.kid,
+      credential: new W3cV2Credential({
+        context: ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+        type: ['VerifiableCredential', 'ExampleLibraryCard'],
+        issuer: issuerKdv.did,
+        validFrom: '2026-01-01T00:00:00Z',
+        credentialSubject: { id: holderKdv.did },
+      }),
+    })
+    const passport = 'https://example.org/vocab#ExamplePassport'
+    const changedCredential = W3cV2DataIntegrityVerifiableCredential.fromObject({
+      ...securedCredential,
+      '@context': [...asArray(securedCredential['@context']), { ExampleLibraryCard: passport }],
+    })
+    await holderAgent.w3cV2Credentials.store({ record: W3cV2CredentialRecord.fromCredential(changedCredential) })
+
+    expect(
+      await presentationRejected({
+        credentials: [
+          {
+            id: 'passport',
+            format: 'ldp_vc',
+            meta: { type_values: [['https://www.w3.org/2018/credentials#VerifiableCredential', passport]] },
+          },
+        ],
+      })
+    ).toContain('The @context has a value that the proof does not cover')
   })
 
   const signSdJwtVc = async (payload: { vct: string; status?: JsonObject }, holderBinding = true): Promise<string> => {
@@ -837,7 +1062,7 @@ describe('DCQL proof format over a DIDComm connection', () => {
         },
       })
     ).rejects.toThrow(
-      "Credential Query 'mdl' has format 'mso_mdoc', but only 'dc+sd-jwt' and 'vc+sd-jwt' presentations can be verified"
+      "Credential Query 'mdl' has format 'mso_mdoc', but only 'dc+sd-jwt', 'vc+sd-jwt' and 'ldp_vc' presentations can be verified"
     )
   })
 
@@ -1136,7 +1361,7 @@ describe('DCQL proof format over a DIDComm connection', () => {
     await storeSdJwtVc(compact)
 
     const { request, vpToken } = await requestAndPresent(pidQuery(vct))
-    const kbJwt = decodeJwt(vpToken.pid[0].split('~').pop() as string)
+    const kbJwt = decodeJwt(asCompact(vpToken.pid[0]).split('~').pop() as string)
     expect(kbJwt.payload).toMatchObject({ nonce: request.nonce, aud: request.audience })
   })
 
@@ -1341,7 +1566,7 @@ describe('DCQL proof format out of band', () => {
     const presentation = formatData.presentation?.dcql as DcqlPresentationAttachment
     const { audience } = request
     const [vpToken] = presentation.vp_token.pid
-    const kbJwt = decodeJwt(vpToken.split('~').pop() as string).payload as { aud: unknown }
+    const kbJwt = decodeJwt(asCompact(vpToken).split('~').pop() as string).payload as { aud: unknown }
 
     return { audience, kbJwtAudience: kbJwt.aud }
   }
