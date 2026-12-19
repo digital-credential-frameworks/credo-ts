@@ -3,7 +3,12 @@ import { InjectionSymbols } from '../constants'
 import { JwsService } from '../crypto/JwsService'
 import { CredoError } from '../error'
 import { DependencyManager } from '../plugins'
-import { StorageUpdateService, StorageVersionRepository, UpdateAssistant } from '../storage'
+import {
+  isStorageVersionNewerThanFramework,
+  StorageUpdateService,
+  StorageVersionRepository,
+  UpdateAssistant,
+} from '../storage'
 import type { InitConfig } from '../types'
 import { AgentConfig } from './AgentConfig'
 import type { AgentDependencies } from './AgentDependencies'
@@ -87,6 +92,17 @@ export class Agent<AgentModules extends AgentModulesInput = any> extends BaseAge
 
     // Make sure the storage is up to date
     const storageUpdateService = this.dependencyManager.resolve(StorageUpdateService)
+    const storageVersion = await storageUpdateService.getCurrentStorageVersion(this.agentContext)
+
+    if (isStorageVersionNewerThanFramework(storageVersion)) {
+      // Close agent context to prevent un-initialized agent with initialized agent context
+      await this.dependencyManager.closeAgentContext(this.agentContext)
+
+      throw new CredoError(
+        `Agent storage is at version ${storageVersion}, which was written by a newer version of Credo. This version of Credo supports storage version ${UpdateAssistant.frameworkStorageVersion}. Downgrading Credo is not supported.`
+      )
+    }
+
     const isStorageUpToDate = await storageUpdateService.isUpToDate(this.agentContext)
     this.logger.info(`Agent storage is ${isStorageUpToDate ? '' : 'not '}up to date.`)
 
