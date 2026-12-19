@@ -7,7 +7,7 @@ import { JsonEncoder, TypedArrayEncoder } from '../../../../utils'
 import { isKnownJwaSignatureAlgorithm, PublicJwk } from '../../../kms'
 import { suites } from '../adapters/jsonld-signatures-adapter'
 import type { LdKeyPair } from '../models/LdKeyPair'
-import type { DocumentLoader, Proof, VerificationMethod } from '../proof-ops/jsonldUtil'
+import type { DocumentLoader, JsonLdDoc, Proof, VerificationMethod } from '../proof-ops/jsonldUtil'
 
 const LinkedDataSignature = suites.LinkedDataSignature
 export interface JwsLinkedDataSignatureOptions {
@@ -208,10 +208,20 @@ export class JwsLinkedDataSignature extends LinkedDataSignature {
 
     const { document } = await options.documentLoader(verificationMethod)
 
-    verificationMethod = typeof document === 'string' ? JSON.parse(document) : document
+    verificationMethod = this.adaptVerificationMethod(
+      typeof document === 'string' ? JSON.parse(document) : document
+    ) as VerificationMethod
 
     await this.assertVerificationMethod(verificationMethod)
     return verificationMethod
+  }
+
+  /**
+   * Gives a suite the chance to express a resolved verification method in the form it requires, before
+   * {@link assertVerificationMethod} checks it. The default returns the method as resolved.
+   */
+  public adaptVerificationMethod(document: JsonLdDoc): JsonLdDoc {
+    return document
   }
 
   /**

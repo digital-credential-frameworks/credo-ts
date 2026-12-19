@@ -1,4 +1,9 @@
-import { MultiBaseEncoder } from '../../../../utils'
+import { JsonTransformer, MultiBaseEncoder } from '../../../../utils'
+import {
+  VerificationMethod as DidVerificationMethod,
+  VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+} from '../../../dids/domain/verificationMethod'
+import { getKeyDidVerificationMethodOfType } from '../../../dids/methods/key/keyDidVerificationMethod'
 import { SECURITY_ED25519_2020_CONTEXT_URL } from '../../constants'
 import { DEFAULT_CONTEXTS } from '../../jsonld/contexts'
 import jsonld from '../../jsonld/jsonld'
@@ -60,6 +65,39 @@ export class Ed25519Signature2020 extends JwsLinkedDataSignature {
       useNativeCanonize: options.useNativeCanonize,
     })
     this.requiredKeyType = 'Ed25519VerificationKey2020'
+  }
+
+  /**
+   * Credo resolves a did:key as an `Ed25519VerificationKey2018` method. A did:key is only its key, so the same
+   * method (same id, same key) is also an `Ed25519VerificationKey2020` one, which this suite requires: see
+   * {@link getKeyDidVerificationMethodOfType}. Methods of other DIDs are left as their documents state them.
+   *
+   * @override
+   */
+  public adaptVerificationMethod(document: JsonLdDoc): JsonLdDoc {
+    if (_isEd2020Key(document) || typeof document.id !== 'string' || !document.id.startsWith('did:key:')) {
+      return document
+    }
+
+    let method: DidVerificationMethod
+    try {
+      method = JsonTransformer.fromJSON(
+        { id: document.id, type: document.type, controller: document.controller, ...publicKeyOf(document) },
+        DidVerificationMethod
+      )
+    } catch {
+      return document
+    }
+    const converted = getKeyDidVerificationMethodOfType(method, [
+      VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+    ])
+    if (!converted) return document
+
+    const contexts = document['@context'] === undefined ? [] : [document['@context']].flat()
+    return {
+      ...JsonTransformer.toJSON(converted),
+      '@context': [...contexts.filter((c) => c !== Ed25519Signature2020.CONTEXT_URL), Ed25519Signature2020.CONTEXT_URL],
+    }
   }
 
   public async assertVerificationMethod(document: JsonLdDoc) {
@@ -200,4 +238,12 @@ function _includesCompatibleContext(options: { document: JsonLdDoc }) {
 
 function _isEd2020Key(verificationMethod: JsonLdDoc) {
   return jsonldWithHasValue.hasValue(verificationMethod, 'type', 'Ed25519VerificationKey2020')
+}
+
+function publicKeyOf(document: JsonLdDoc) {
+  const keys: Record<string, unknown> = {}
+  for (const name of ['publicKeyBase58', 'publicKeyMultibase', 'publicKeyJwk']) {
+    if (document[name] !== undefined) keys[name] = document[name]
+  }
+  return keys
 }

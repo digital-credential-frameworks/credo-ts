@@ -7,6 +7,7 @@ import { injectable } from '../../../plugins'
 import type { SingleOrArray } from '../../../types'
 import { asArray, JsonTransformer } from '../../../utils'
 import { type DidPurpose, DidsApi, parseDid } from '../../dids'
+import { getKeyDidVerificationMethodOfType } from '../../dids/methods/key/keyDidVerificationMethod'
 import { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE } from '../anoncreds-w3c-credential'
 import { CREDENTIALS_CREDENTIAL_SUBJECT_URL } from '../constants'
 import { JsonLdModuleConfig } from '../jsonld'
@@ -492,7 +493,7 @@ export class W3cJsonLdCredentialService {
       )
     }
 
-    if (!suiteInfo.verificationMethodTypes.includes(nativeVerificationMethod.type)) {
+    if (!getKeyDidVerificationMethodOfType(nativeVerificationMethod, suiteInfo.verificationMethodTypes)) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(
         `Unsupported verification method type '${nativeVerificationMethod.type}' for proof type '${suiteInfo.proofType}'. Supported types are: ${suiteInfo.verificationMethodTypes.join(', ')}`,
         'unsupported-verification-method-type'
@@ -517,7 +518,7 @@ export class W3cJsonLdCredentialService {
       date: options.date ?? w3cDate(),
     })
 
-    await validationSuite.assertVerificationMethod(framedVerificationMethod)
+    await validationSuite.assertVerificationMethod(validationSuite.adaptVerificationMethod(framedVerificationMethod))
 
     const suitesForKey = this.signatureSuiteRegistry.getAllByPublicJwkType(publicJwk)
     if (!suitesForKey.some(({ suiteClass }) => suiteClass === suiteInfo.suiteClass)) {

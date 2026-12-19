@@ -1,5 +1,6 @@
 import { DependencyManager } from '../../../../plugins'
 import {
+  DidKey,
   getEd25519VerificationKey2018,
   getEd25519VerificationKey2020,
   getJsonWebKey2020,
@@ -53,6 +54,17 @@ describe('SignatureSuiteRegistry', () => {
       })
 
       expect(registry.getAllByVerificationMethod(verificationMethod)).toEqual([ed25519Signature2018])
+    })
+
+    test('returns both Ed25519 suites for a did:key method, the 2018 one first', () => {
+      const didKey = new DidKey(ed25519PublicJwk)
+      const verificationMethod = didKey.didDocument.verificationMethod?.[0] as VerificationMethod
+
+      expect(verificationMethod.type).toBe(VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018)
+      expect(registry.getAllByVerificationMethod(verificationMethod)).toEqual([
+        ed25519Signature2018,
+        ed25519Signature2020,
+      ])
     })
 
     test('returns an empty list for a verification method type no suite supports', () => {

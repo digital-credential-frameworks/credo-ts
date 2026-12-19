@@ -16,6 +16,7 @@ import {
   DidRepository,
   DidsApi,
   DidsModuleConfig,
+  getEd25519VerificationKey2018,
   getEd25519VerificationKey2020,
   type KeyDidCreateOptions,
   VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
@@ -133,6 +134,36 @@ async function create2020Identity(agentContext: AgentContext, did: string, vmId:
     verificationMethod: vmId,
     publicJwk: key.publicJwk,
   }
+}
+
+// A DID whose document states its method as Ed25519VerificationKey2018 (unlike a did:key, which is only its key)
+async function createStated2018Identity(agentContext: AgentContext, did: string, vmId: string) {
+  const kms = agentContext.resolve(KeyManagementApi)
+  const didRepository = agentContext.resolve(DidRepository)
+  const key = await kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+
+  const verificationMethod = getEd25519VerificationKey2018({
+    id: vmId,
+    publicJwk: PublicJwk.fromPublicJwk(key.publicJwk) as PublicJwk<Ed25519PublicJwk>,
+    controller: did,
+  })
+  const didDocument = new DidDocumentBuilder(did)
+    .addContext('https://www.w3.org/ns/did/v1')
+    .addContext('https://w3id.org/security/suites/ed25519-2018/v1')
+    .addVerificationMethod(verificationMethod)
+    .addAuthentication(vmId)
+    .addAssertionMethod(vmId)
+    .build()
+
+  await didRepository.storeCreatedDid(agentContext, {
+    did,
+    didDocument,
+    keys: [{ didDocumentRelativeKeyId: vmId.slice(did.length), kmsKeyId: key.keyId }],
+  })
+
+  documents[did] = JsonTransformer.toJSON(didDocument) as JsonObject
+
+  return { did, verificationMethod: vmId }
 }
 
 describe('W3cJsonLdCredentialsService', () => {
@@ -523,15 +554,23 @@ describe('W3cJsonLdCredentialsService', () => {
         })
       })
 
-      it('should fail to sign credential when proofType is Ed25519Signature2020 but verificationMethod is Ed25519VerificationKey2018', async () => {
-        const credential = JsonTransformer.fromJSON(Ed25519Signature2018Fixtures.TEST_LD_DOCUMENT, W3cCredential)
+      it('should fail to sign credential when proofType is Ed25519Signature2020 but the DID document states the verificationMethod as Ed25519VerificationKey2018', async () => {
+        const issuer = await createStated2018Identity(
+          agentContext,
+          'did:example:issuer-stated-2018',
+          'did:example:issuer-stated-2018#key-1'
+        )
+        const credential = JsonTransformer.fromJSON(
+          { ...Ed25519Signature2018Fixtures.TEST_LD_DOCUMENT, issuer: issuer.did },
+          W3cCredential
+        )
 
         await expect(
           w3cJsonLdCredentialService.signCredential(agentContext, {
             format: ClaimFormat.LdpVc,
             credential,
             proofType: 'Ed25519Signature2020',
-            verificationMethod,
+            verificationMethod: issuer.verificationMethod,
           })
         ).rejects.toThrow(
           `Unsupported verification method type 'Ed25519VerificationKey2018' for proof type 'Ed25519Signature2020'. Supported types are: Ed25519VerificationKey2020`
@@ -787,7 +826,12 @@ describe('W3cJsonLdCredentialsService', () => {
         expect(verifiablePresentation).toBeInstanceOf(W3cJsonLdVerifiablePresentation)
       })
 
-      it('should fail to sign presentation when proofType is Ed25519Signature2020 but verificationMethod is Ed25519VerificationKey2018', async () => {
+      it('should fail to sign presentation when proofType is Ed25519Signature2020 but the DID document states the verificationMethod as Ed25519VerificationKey2018', async () => {
+        const holder = await createStated2018Identity(
+          agentContext,
+          'did:example:holder-stated-2018',
+          'did:example:holder-stated-2018#key-1'
+        )
         const presentation = new W3cPresentation({
           verifiableCredential: [],
         })
@@ -799,7 +843,7 @@ describe('W3cJsonLdCredentialsService', () => {
             proofType: 'Ed25519Signature2020',
             proofPurpose: new AuthenticationProofPurpose({ challenge: 'challenge-holder-binding' }),
             challenge: 'challenge-holder-binding',
-            verificationMethod,
+            verificationMethod: holder.verificationMethod,
           })
         ).rejects.toThrow(
           `Unsupported verification method type 'Ed25519VerificationKey2018' for proof type 'Ed25519Signature2020'. Supported types are: Ed25519VerificationKey2020`
@@ -1079,6 +1123,102 @@ describe('W3cJsonLdCredentialsService', () => {
           validations: { credentialSubjectAuthentication: { isValid: true } },
         })
       })
+    })
+  })
+
+  describe('Ed25519Signature2020 with did:key', () => {
+    // A did:key resolves as Ed25519VerificationKey2018, but it is only its key, so it can sign with Ed25519Signature2020
+    it('should sign and verify a credential', async () => {
+      const issuer = await create2018Identity(agentContext, '', '')
+
+      const credential = JsonTransformer.fromJSON(
+        {
+          ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT,
+          issuer: issuer.did,
+          credentialSubject: {
+            ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT.credentialSubject,
+            id: 'did:example:holder-2020-did-key',
+          },
+        },
+        W3cCredential
+      )
+
+      const vc = await w3cJsonLdCredentialService.signCredential(agentContext, {
+        format: ClaimFormat.LdpVc,
+        credential,
+        proofType: 'Ed25519Signature2020',
+        verificationMethod: issuer.verificationMethod,
+      })
+
+      const vcProof = vc.proof as LinkedDataProof
+      expect(vcProof.type).toBe('Ed25519Signature2020')
+      expect(vcProof.verificationMethod).toBe(issuer.verificationMethod)
+      expect(vcProof.proofValue).toMatch(/^z/)
+      expect(asArray(vc.context)).toContain('https://w3id.org/security/suites/ed25519-2020/v1')
+
+      const result = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: vc })
+      expect(result.isValid).toBe(true)
+
+      const tampered = JsonTransformer.fromJSON(
+        { ...JsonTransformer.toJSON(vc), issuanceDate: '2000-01-01T00:00:00Z' },
+        W3cJsonLdVerifiableCredential
+      )
+      const tamperedResult = await w3cJsonLdCredentialService.verifyCredential(agentContext, { credential: tampered })
+      expect(tamperedResult.isValid).toBe(false)
+    })
+
+    it('should sign and verify a presentation', async () => {
+      const issuer = await create2018Identity(agentContext, '', '')
+      const holder = await create2018Identity(agentContext, '', '')
+      const vc = await w3cJsonLdCredentialService.signCredential(agentContext, {
+        format: ClaimFormat.LdpVc,
+        credential: JsonTransformer.fromJSON(
+          {
+            ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT,
+            issuer: issuer.did,
+            credentialSubject: { ...Ed25519Signature2020Fixtures.TEST_LD_DOCUMENT.credentialSubject, id: holder.did },
+          },
+          W3cCredential
+        ),
+        proofType: 'Ed25519Signature2020',
+        verificationMethod: issuer.verificationMethod,
+      })
+      const presentation = new W3cPresentation({ holder: holder.did, verifiableCredential: [vc] })
+
+      const vp = await w3cJsonLdCredentialService.signPresentation(agentContext, {
+        format: ClaimFormat.LdpVp,
+        presentation,
+        proofType: 'Ed25519Signature2020',
+        proofPurpose: new AuthenticationProofPurpose({ challenge: 'challenge-did-key-2020' }),
+        challenge: 'challenge-did-key-2020',
+        verificationMethod: holder.verificationMethod,
+      })
+
+      const vpProof = asArray(vp.proof)[0] as LinkedDataProof
+      expect(vpProof.type).toBe('Ed25519Signature2020')
+
+      const result = await w3cJsonLdCredentialService.verifyPresentation(agentContext, {
+        presentation: vp,
+        challenge: 'challenge-did-key-2020',
+      })
+      expect(result.isValid).toBe(true)
+    })
+
+    it('should not let a did:key verification method hold a key other than the did:key', async () => {
+      const suite = new Ed25519Signature2020()
+      const otherDidKey = 'did:key:z6MkvBpZTRb7tjuUF5AkmhG1JDV928hZbg5KAQJcogvhz9ax'
+      const vm = {
+        '@context': 'https://w3id.org/security/suites/ed25519-2020/v1',
+        id: `${otherDidKey}#z6MkvBpZTRb7tjuUF5AkmhG1JDV928hZbg5KAQJcogvhz9ax`,
+        type: VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
+        controller: otherDidKey,
+        // the key of did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
+        publicKeyBase58: 'B12NYF8RrR3h41TDCTtxGYBmBDBeLma6szGusngYz6vA',
+      }
+
+      await expect(suite.assertVerificationMethod(suite.adaptVerificationMethod(vm))).rejects.toThrow(
+        "Unsupported verification method type 'Ed25519VerificationKey2018' for proof type 'Ed25519Signature2020'"
+      )
     })
   })
 

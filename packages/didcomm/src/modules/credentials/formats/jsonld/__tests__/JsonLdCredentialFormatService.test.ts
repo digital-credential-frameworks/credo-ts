@@ -81,6 +81,17 @@ const didDocument = JsonTransformer.fromJSON(
   DidDocument
 )
 
+// The same document under a DID that is not a did:key, so its methods are only of the types it states
+const statedDidDocument = JsonTransformer.fromJSON(
+  JSON.parse(
+    JSON.stringify(JsonTransformer.toJSON(didDocument)).replaceAll(
+      'did:key:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL',
+      'did:example:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL'
+    )
+  ),
+  DidDocument
+)
+
 const vcJson = {
   ...Ed25519Signature2018Fixtures.TEST_LD_DOCUMENT_SIGNED,
   credentialSubject: {
@@ -436,7 +447,7 @@ describe('JsonLd CredentialFormatService', () => {
     })
 
     test('rejects a proposal when the issuer DID has no verification method compatible with the proof type', async () => {
-      mockFunction(didResolver.resolveDidDocument).mockReturnValue(Promise.resolve(didDocument))
+      mockFunction(didResolver.resolveDidDocument).mockReturnValue(Promise.resolve(statedDidDocument))
       mockFunction(w3cJsonLdCredentialService.getVerificationMethodTypesByProofType).mockReturnValue([
         VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
       ])
@@ -470,6 +481,24 @@ describe('JsonLd CredentialFormatService', () => {
         agentContext,
         JsonTransformer.fromJSON(signCredentialOptions.credential, W3cCredential),
         credentialRequest
+      )
+      expect(verificationMethod).toBe(
+        'did:key:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL#z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL'
+      )
+    })
+
+    test('Derives a did:key verification method for Ed25519VerificationKey2020', async () => {
+      mockFunction(didResolver.resolveDidDocument).mockReturnValue(Promise.resolve(didDocument))
+      mockFunction(w3cJsonLdCredentialService.getVerificationMethodTypesByProofType).mockReturnValue([
+        VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+      ])
+
+      // biome-ignore lint/suspicious/noExplicitAny: derive verification method is private from JsonLdCredentialFormatService
+      const service = jsonLdFormatService as any
+      const verificationMethod = await service.deriveVerificationMethod(
+        agentContext,
+        JsonTransformer.fromJSON(signCredentialOptions.credential, W3cCredential),
+        { options: { proofType: 'Ed25519Signature2020' } }
       )
       expect(verificationMethod).toBe(
         'did:key:z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL#z6Mkgg342Ycpuk263R9d8Aq6MUaxPn1DDeHyGo38EefXmgDL'

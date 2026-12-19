@@ -2,6 +2,7 @@ import { CredoError } from '../../../error'
 import { injectable } from '../../../plugins'
 import { getPublicJwkFromVerificationMethod } from '../../dids/domain/key-type/keyDidMapping'
 import type { VerificationMethod } from '../../dids/domain/verificationMethod'
+import { getKeyDidVerificationMethodOfType } from '../../dids/methods/key/keyDidVerificationMethod'
 import { PublicJwk, type SupportedPublicJwkClass } from '../../kms/jwk/PublicJwk'
 
 import { suites } from './adapters/jsonld-signatures-adapter'
@@ -66,9 +67,13 @@ export class SignatureSuiteRegistry {
   /**
    * Returns the suites that can sign with the given verification method, in registration order.
    * Matching on key type alone is not enough, as a suite only accepts its own verification method types.
+   * A did:key method matches every suite whose method type its key can be given (see
+   * {@link getKeyDidVerificationMethodOfType}).
    */
   public getAllByVerificationMethod(verificationMethod: VerificationMethod) {
-    const suitesForType = this.suiteMapping.filter((x) => x.verificationMethodTypes.includes(verificationMethod.type))
+    const suitesForType = this.suiteMapping.filter(
+      (x) => getKeyDidVerificationMethodOfType(verificationMethod, x.verificationMethodTypes) !== undefined
+    )
     // Checked first so a method type no suite lists returns [] instead of failing to read its key
     if (suitesForType.length === 0) return []
 

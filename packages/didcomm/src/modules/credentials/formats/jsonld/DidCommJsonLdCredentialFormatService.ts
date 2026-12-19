@@ -3,6 +3,7 @@ import {
   ClaimFormat,
   CredoError,
   DidResolverService,
+  getKeyDidVerificationMethodOfType,
   JsonEncoder,
   JsonTransformer,
   SignatureSuiteRegistry,
@@ -308,7 +309,8 @@ export class DidCommJsonLdCredentialFormatService
 
     const verificationMethod = issuerDidDocument
       .findVerificationMethodsByPurpose(['assertionMethod', 'verificationMethod'])
-      .find((method) => keyType.includes(method.type))
+      // A did:key method is only its key, so it can take the type the proof type needs
+      .find((method) => getKeyDidVerificationMethodOfType(method, keyType) !== undefined)
 
     if (!verificationMethod) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(
