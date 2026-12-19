@@ -480,12 +480,22 @@ export class OpenId4VpVerifierService {
         authorizationResponse,
         origin,
         authorizationRequestPayload,
-        callbacks: getOid4vcCallbacks(agentContext, {
-          decryptionKeys:
-            responseEncryptionKey && responseEncryptionKid
-              ? { [responseEncryptionKid]: responseEncryptionKey }
-              : undefined,
-        }),
+        callbacks: {
+          ...getOid4vcCallbacks(agentContext, {
+            decryptionKeys:
+              responseEncryptionKey && responseEncryptionKid
+                ? { [responseEncryptionKid]: responseEncryptionKey }
+                : undefined,
+          }),
+          // Only encrypted JARM responses are supported (see below), so a signed one is rejected before resolving
+          // its signer, which the wallet chooses
+          verifyJwt: () => {
+            throw new Oauth2ServerErrorResponseError({
+              error: Oauth2ErrorCodes.InvalidRequest,
+              error_description: 'Only encrypted JARM responses are supported, received a signed response.',
+            })
+          },
+        },
       })
 
       if (parsedAuthorizationResponse.jarm && parsedAuthorizationResponse.jarm.type !== JarmMode.Encrypted) {

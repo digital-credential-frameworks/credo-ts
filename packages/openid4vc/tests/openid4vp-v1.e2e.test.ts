@@ -4291,6 +4291,42 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(await response.json()).toMatchObject({ error: 'invalid_request' })
   })
 
+  it.each([
+    { signer: 'custom', header: { kid: 'key-1' }, iss: 'https://wallet.example.com' },
+    { signer: 'federation', header: { kid: 'key-1', trust_chain: ['ey.ey.S'] }, iss: 'https://wallet.example.com' },
+    { signer: 'unresolvable did', header: { kid: 'did:example:unknown#key-1' }, iss: 'did:example:unknown' },
+  ])('rejects a signed authorization response with a $signer signer', async ({ header, iss }) => {
+    const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+    const { authorizationRequestObject } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+      verifierId: openIdVerifier.verifierId,
+      requestSigner: { method: 'none' },
+      responseMode: 'direct_post.jwt',
+      dcql: { query: openBadgeDcqlQuery },
+      version: 'v1',
+    })
+
+    const payload = {
+      iss,
+      aud: authorizationRequestObject.client_id,
+      exp: Math.floor(Date.now() / 1000) + 60,
+      state: authorizationRequestObject.state,
+      vp_token: {},
+    }
+    const jws = `${JsonEncoder.toBase64Url({ alg: 'ES256', ...header })}.${JsonEncoder.toBase64Url(payload)}.signature`
+
+    const response = await fetch(authorizationRequestObject.response_uri as string, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ response: jws }).toString(),
+    })
+
+    expect(response.status).toEqual(400)
+    expect(await response.json()).toEqual({
+      error: 'invalid_request',
+      error_description: 'Only encrypted JARM responses are supported, received a signed response.',
+    })
+  })
+
   it('holder declines an authorization request (direct_post)', async () => {
     const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
 
