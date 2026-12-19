@@ -14,3 +14,10 @@ export function isStorageUpToDate(storageVersion: VersionString, updateToVersion
 
   return isUpToDate
 }
+
+export function isStorageVersionNewerThanFramework(storageVersion: VersionString) {
+  return isFirstVersionHigherThanSecond(
+    parseVersionString(storageVersion),
+    parseVersionString(CURRENT_FRAMEWORK_STORAGE_VERSION)
+  )
+}
