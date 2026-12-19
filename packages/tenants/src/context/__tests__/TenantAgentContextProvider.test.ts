@@ -175,7 +175,7 @@ describe('TenantAgentContextProvider', () => {
         })
         expect(warnSpy).toHaveBeenCalledTimes(1)
         expect(warnSpy).toHaveBeenCalledWith(message)
-        expect(debugSpy).toHaveBeenCalledWith(message)
+        expect(debugSpy).not.toHaveBeenCalledWith(message)
       })
 
       test.each<VersionString>([olderStorageVersion, minimumSupportedStorageVersion])(

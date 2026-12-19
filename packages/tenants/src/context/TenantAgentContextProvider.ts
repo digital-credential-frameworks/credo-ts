@@ -96,13 +96,11 @@ export class TenantAgentContextProvider implements AgentContextProvider {
         )
       }
 
-      // NB Credo release version can't be derived from the storage versions
-      const message = `Storage for tenant ${tenantRecord.id} is at version ${storageVersion}, a previous storage version. Support for it ends in the next minor release of Credo, so updating it to version ${frameworkStorageVersion} is recommended. After Credo 0.8 has run against this storage, using it with Credo 0.7.x is not supported.`
-      if (this.tenantIdsWarnedForPreviousStorageVersion.has(tenantRecord.id)) {
-        this.logger.debug(message)
-      } else {
+      if (!this.tenantIdsWarnedForPreviousStorageVersion.has(tenantRecord.id)) {
         this.tenantIdsWarnedForPreviousStorageVersion.add(tenantRecord.id)
-        this.logger.warn(message)
+        this.logger.warn(
+          `Storage for tenant ${tenantRecord.id} is at version ${storageVersion}, a previous storage version. Support for it ends in the next minor release of Credo, so updating it to version ${frameworkStorageVersion} is recommended.`
+        )
       }
     }
 

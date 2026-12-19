@@ -133,9 +133,8 @@ export class Agent<AgentModules extends AgentModulesInput = any> extends BaseAge
         `Agent storage is at version ${storageVersion}, which is too old for this version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}. Update the storage first, by enabling autoUpdateStorageOnStartup or running the UpdateAssistant.`
       )
     } else {
-      // The Credo releases can't be derived from the storage versions, must be updated with each version
       this.logger.warn(
-        `Agent storage is at version ${storageVersion}, a previous storage version. Support for it ends in the next minor release of Credo, so updating it to version ${frameworkStorageVersion} is recommended. After Credo 0.8 has run against this storage, using it with Credo 0.7.x is not supported.`
+        `Agent storage is at version ${storageVersion}, a previous storage version. Support for it ends in the next minor release of Credo, so updating it to version ${frameworkStorageVersion} is recommended.`
       )
     }
 
