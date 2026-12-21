@@ -4543,7 +4543,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       errorResponse: {
         error: 'invalid_request',
         error_description:
-          "Credential query 'SdJwtVc' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'.",
+          "DCQL credential query 'SdJwtVc' has format 'vc+sd-jwt' without 'meta.type_values'. 'vc+sd-jwt' is only for W3C VCDM 2.0 credentials, an SD-JWT VC uses 'dc+sd-jwt'.",
       },
     })
   })

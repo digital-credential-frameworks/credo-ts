@@ -686,8 +686,8 @@ export class OpenId4VcIssuerService {
 
     if (!parsedCredentialRequest.credentialConfiguration) {
       throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.UnsupportedCredentialFormat,
-        error_description: `Unsupported credential request based on credential configuration id ${credentialRequest.credential_configuration_id}`,
+        error: Oauth2ErrorCodes.UnknownCredentialConfiguration,
+        error_description: `Credential configuration '${credentialRequest.credential_configuration_id}' is unknown`,
       })
     }
 

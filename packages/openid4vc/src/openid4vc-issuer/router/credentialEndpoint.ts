@@ -99,12 +99,12 @@ export function configureCredentialEndpoint(router: Router, config: OpenId4VcIss
           error: parsedCredentialRequest.credentialIdentifier
             ? Oauth2ErrorCodes.UnknownCredentialIdentifier
             : parsedCredentialRequest.credentialConfigurationId
-              ? Oauth2ErrorCodes.UnsupportedCredentialFormat
+              ? Oauth2ErrorCodes.UnknownCredentialConfiguration
               : Oauth2ErrorCodes.InvalidCredentialRequest,
           error_description: parsedCredentialRequest.credentialIdentifier
             ? `Credential identifier '${parsedCredentialRequest.credentialIdentifier}' is unknown`
             : parsedCredentialRequest.credentialConfigurationId
-              ? `Credential configuration '${parsedCredentialRequest.credentialConfigurationId}' not supported`
+              ? `Credential configuration '${parsedCredentialRequest.credentialConfigurationId}' is unknown`
               : `Credential request is missing 'credential_configuration_id'`,
         })
       )

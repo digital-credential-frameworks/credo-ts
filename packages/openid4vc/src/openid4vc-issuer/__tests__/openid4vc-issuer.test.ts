@@ -1007,6 +1007,52 @@ describe('OpenId4VcIssuer', () => {
     await handleCredentialResponse(holder.context, credentialResponse, openBadgeCredential)
   })
 
+  it('rejects a credential request whose access token scope does not cover the credential configuration', async () => {
+    const credentialConfiguration = {
+      ...universityDegreeCredentialSdJwt,
+      scope: 'UniversityDegreeCredential',
+    } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
+    await issuer.openid4vc.issuer.updateIssuerMetadata({
+      issuerId: openId4VcIssuer.issuerId,
+      credentialConfigurationsSupported: { [credentialConfiguration.id]: credentialConfiguration },
+    })
+
+    const result = await issuer.openid4vc.issuer.createCredentialOffer({
+      issuerId: openId4VcIssuer.issuerId,
+      credentialConfigurationIds: [credentialConfiguration.id],
+      preAuthorizedCodeFlowConfig: { preAuthorizedCode: '1234567890' },
+    })
+    result.issuanceSession.state = OpenId4VcIssuanceSessionState.AccessTokenCreated
+    await issuer.context.dependencyManager
+      .resolve(OpenId4VcIssuanceSessionRepository)
+      .update(issuer.context, result.issuanceSession)
+
+    const { cNonce } = await issuer.context.dependencyManager
+      .resolve(OpenId4VcIssuerService)
+      .createNonce(issuer.context, openId4VcIssuer)
+    const credentialRequest = await createCredentialRequest(holder.context, {
+      credentialConfiguration,
+      issuerMetadata: await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId),
+      kid: holderKid,
+      nonce: cNonce,
+    })
+
+    // Without a pre-authorized code, the token is from the authorization code flow and its scope is checked
+    await expect(
+      issuer.openid4vc.issuer.createCredentialResponse({
+        issuanceSessionId: result.issuanceSession.id,
+        parsedCredentialRequest: await parseCredentialRequestAsWallet(credentialRequest),
+        authorization: {
+          authorizationServer: 'https://authorization.com',
+          accessToken: {
+            payload: { active: true, sub: 'something', scope: 'OpenBadgeCredential' },
+            value: 'the-access-token',
+          },
+        },
+      })
+    ).rejects.toMatchObject({ status: 403, errorResponse: { error: 'insufficient_scope' } })
+  })
+
   describe('credential that does not match the credential request', () => {
     const createCredentialResponse = async (
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats & { id: string },
