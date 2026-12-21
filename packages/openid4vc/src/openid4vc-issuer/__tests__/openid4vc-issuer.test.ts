@@ -2057,10 +2057,28 @@ describe('OpenId4VcIssuer', () => {
       })
     ).rejects.toThrow(error)
 
-    // Issuer records stored before the format was rejected can still have one
-    openId4VcIssuer.credentialConfigurationsSupported = { legacySdJwtVc }
+    // Issuer records stored before the format was rejected can still have one. It is left out of the metadata, so it
+    // can't be offered, and the other configurations keep working.
+    openId4VcIssuer.credentialConfigurationsSupported = { legacySdJwtVc, universityDegreeCredentialSdJwt }
     await issuer.context.dependencyManager.resolve(OpenId4VcIssuerRepository).update(issuer.context, openId4VcIssuer)
-    await expect(issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)).rejects.toThrow(error)
+    const issuerMetadata = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
+    expect(Object.keys(issuerMetadata.credentialIssuer.credential_configurations_supported)).toEqual([
+      universityDegreeCredentialSdJwt.id,
+    ])
+    await expect(
+      issuer.openid4vc.issuer.createCredentialOffer({
+        issuerId: openId4VcIssuer.issuerId,
+        credentialConfigurationIds: [legacySdJwtVc.id],
+        preAuthorizedCodeFlowConfig: {},
+      })
+    ).rejects.toThrow('Credential configuration ids legacySdJwtVc not found in the credential issuer metadata')
+    await expect(
+      issuer.openid4vc.issuer.createCredentialOffer({
+        issuerId: openId4VcIssuer.issuerId,
+        credentialConfigurationIds: [universityDegreeCredentialSdJwt.id],
+        preAuthorizedCodeFlowConfig: {},
+      })
+    ).resolves.toMatchObject({ credentialOffer: expect.any(String) })
   })
 
   it('re-signs the metadata with a stored x5c signer', async () => {

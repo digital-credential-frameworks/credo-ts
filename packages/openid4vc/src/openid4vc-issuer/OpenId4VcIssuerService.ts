@@ -514,16 +514,16 @@ export class OpenId4VcIssuerService {
       throw new CredoError('You need to bind at least one credential configuration to the issuance session.')
     }
 
+    const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
+
     const invalidConfigurationId = credentialConfigurationIds.find(
-      (id) => !issuer.credentialConfigurationsSupported[id]
+      (id) => !issuerMetadata.credentialIssuer.credential_configurations_supported[id]
     )
     if (invalidConfigurationId) {
       throw new CredoError(
         `Credential configuration id '${invalidConfigurationId}' is not part of the 'credentialConfigurationsSupported' of issuer '${issuer.issuerId}'.`
       )
     }
-
-    const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
 
     let chainedIdentity: OpenId4VcIssuanceSessionRecord['chainedIdentity']
     let presentation: OpenId4VcIssuanceSessionRecord['presentation']
@@ -1677,8 +1677,23 @@ export class OpenId4VcIssuerService {
     issuerRecord: OpenId4VcIssuerRecord,
     fetchExternalAuthorizationServerMetadata = false
   ) {
-    // Issuer records stored before this check was added may still have an SD-JWT VC configuration with 'vc+sd-jwt'
-    assertCredentialConfigurationsSupported(issuerRecord.credentialConfigurationsSupported)
+    // Issuer records stored before Credo 0.8 may have an SD-JWT VC configuration with 'vc+sd-jwt'. It is left out,
+    // so it can't be offered or issued, and the issuer's other configurations keep working.
+    const storedCredentialConfigurations = Object.entries(issuerRecord.credentialConfigurationsSupported ?? {})
+    const credentialConfigurationsSupported = Object.fromEntries(
+      storedCredentialConfigurations.filter(
+        ([, configuration]) =>
+          !(configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration)
+      )
+    )
+    if (Object.keys(credentialConfigurationsSupported).length !== storedCredentialConfigurations.length) {
+      const legacyIds = storedCredentialConfigurations
+        .map(([id]) => id)
+        .filter((id) => !credentialConfigurationsSupported[id])
+      agentContext.config.logger.warn(
+        `Issuer '${issuerRecord.issuerId}' has credential configurations '${legacyIds.join("', '")}' with format 'vc+sd-jwt' and a 'vct', which are left out of the issuer metadata. Change them to format 'dc+sd-jwt' with 'updateIssuerMetadata'.`
+      )
+    }
 
     const config = agentContext.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
     const issuerUrl = joinUriParts(config.baseUrl, [issuerRecord.issuerId])
@@ -1713,7 +1728,7 @@ export class OpenId4VcIssuerService {
       notification_endpoint: config.enableNotificationEndpoint
         ? joinUriParts(issuerUrl, [config.notificationEndpointPath])
         : undefined,
-      credential_configurations_supported: issuerRecord.credentialConfigurationsSupported ?? {},
+      credential_configurations_supported: credentialConfigurationsSupported,
       authorization_servers: authorizationServers,
       display: issuerRecord.display,
       issuer_info: issuerRecord.issuerInfo,
