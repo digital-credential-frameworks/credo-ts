@@ -16,8 +16,8 @@ allowBuilds:
 
 catalog:
   '@animo-id/pex': ^6.1.1
-  '@askar-ts/core': ^0.8.0-alpha-20261217100328
-  '@askar-ts/nodejs': 0.8.0-alpha-20261217100328
+  '@askar-ts/core': ^0.8.0-alpha-20261221112504
+  '@askar-ts/nodejs': 0.8.0-alpha-20261221112504
   '@astronautlabs/jsonpath': ^1.1.2
   '@biomejs/biome': 2.5.14
   '@hyperledger/anoncreds-nodejs': 0.6.0
@@ -47,12 +47,12 @@ catalog:
 catalogs:
   dev:
     # askar-nodejs and anoncreds-nodejs pin their core and shared package exactly, keep these in sync with them
-    '@askar-ts/core': 0.8.0-alpha-20261217100328
+    '@askar-ts/core': 0.8.0-alpha-20261221112504
     '@hyperledger/anoncreds-shared': 0.6.0
 
 minimumReleaseAgeExclude:
-  - '@askar-ts/core@0.8.0-alpha-20261217100328'
-  - '@askar-ts/nodejs@0.8.0-alpha-20261217100328'
+  - '@askar-ts/core@0.8.0-alpha-20261221112504'
+  - '@askar-ts/nodejs@0.8.0-alpha-20261221112504'
   - '@hyperledger/anoncreds-nodejs@0.6.0'
   - '@hyperledger/anoncreds-shared@0.6.0'
   - '@openid4vc/oauth2@0.9.2'

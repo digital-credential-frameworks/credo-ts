@@ -168,8 +168,8 @@ catalogs:
       specifier: ^6.1.1
       version: 6.1.1
     '@askar-ts/nodejs':
-      specifier: 0.8.0-alpha-20261217100328
-      version: 0.8.0-alpha-20261217100328
+      specifier: 0.8.0-alpha-20261221112504
+      version: 0.8.0-alpha-20261221112504
     '@astronautlabs/jsonpath':
       specifier: ^1.1.2
       version: 1.1.2
@@ -244,8 +244,8 @@ catalogs:
       version: 4.6.7
   dev:
     '@askar-ts/core':
-      specifier: 0.8.0-alpha-20261217100328
-      version: 0.8.0-alpha-20261217100328
+      specifier: 0.8.0-alpha-20261221112504
+      version: 0.8.0-alpha-20261221112504
     '@hyperledger/anoncreds-shared':
       specifier: 0.6.0
       version: 0.6.0
@@ -256,7 +256,7 @@ importers:
     devDependencies:
       '@askar-ts/nodejs':
         specifier: 'catalog:'
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.5.14
@@ -376,7 +376,7 @@ importers:
     dependencies:
       '@askar-ts/nodejs':
         specifier: 'catalog:'
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       inquirer:
         specifier: ^14.2.5
         version: 14.2.5(@types/node@22.20.4)
@@ -410,7 +410,7 @@ importers:
     dependencies:
       '@askar-ts/nodejs':
         specifier: 'catalog:'
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@hyperledger/anoncreds-nodejs':
         specifier: 'catalog:'
         version: 0.6.0
@@ -533,10 +533,10 @@ importers:
     devDependencies:
       '@askar-ts/core':
         specifier: catalog:dev
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@askar-ts/nodejs':
         specifier: 'catalog:'
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@credo-ts/tenants':
         specifier: workspace:*
         version: link:../tenants
@@ -561,7 +561,7 @@ importers:
     devDependencies:
       '@askar-ts/core':
         specifier: catalog:dev
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@credo-ts/tenants':
         specifier: workspace:*
         version: link:../tenants
@@ -734,7 +734,7 @@ importers:
         version: 6.1.1(supports-color@8.1.1)
       '@askar-ts/nodejs':
         specifier: 'catalog:'
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@sphereon/pex-models':
         specifier: 'catalog:'
         version: 2.3.2
@@ -987,7 +987,7 @@ importers:
     dependencies:
       '@askar-ts/nodejs':
         specifier: 'catalog:'
-        version: 0.8.0-alpha-20261217100328
+        version: 0.8.0-alpha-20261221112504
       '@credo-ts/askar':
         specifier: workspace:*
         version: link:../../packages/askar
@@ -1063,11 +1063,11 @@ packages:
     resolution: {integrity: sha512-my3g9Divea1sseZRzgD2tnrv0ett9fTlyoZp1x9nSjyRwtai/BBnFQigknMFscJuG6vnwYNcaj6TFQprw+v5xw==}
     engines: {node: '>=18'}
 
-  '@askar-ts/core@0.8.0-alpha-20261217100328':
-    resolution: {integrity: sha512-+vzYckdoKr8catE1Gu5wlG6EZ0GehDQduzsG9FHzJ/67fJF8gF521faHgnf8Yqk9GxBwtDUp/vYeSt76zo1jCw==}
+  '@askar-ts/core@0.8.0-alpha-20261221112504':
+    resolution: {integrity: sha512-j7/UUkjsyQGV957O0a5L8bYNrO6zQpn+TRjD3cp1t2QhAFFBrsVyEAPTWvaoeMEMsWoAxmZfM3b7XhyxGe5dDQ==}
 
-  '@askar-ts/nodejs@0.8.0-alpha-20261217100328':
-    resolution: {integrity: sha512-umNG4Veas+uJeb5j428z3DzLiXtjH4FsbJ8dLZmjBqMLZAC+a6sajhRESLroHdP52uv3x1nuKgbsXMQDDeqm8w==}
+  '@askar-ts/nodejs@0.8.0-alpha-20261221112504':
+    resolution: {integrity: sha512-pkP0GkvKx1BQ2wR/rDYhimuR0bF5d7AMOtaH5N9+ypQR/yQmbnbWM9RuhISlN8od1G23QvzbclTCRcDdqPaEGA==}
     engines: {node: '>= 22.12'}
 
   '@astronautlabs/jsonpath@1.1.2':
@@ -2498,8 +2498,18 @@ packages:
     cpu: [arm64]
     os: [android]
 
+  '@koromix/koffi-android-arm64@3.5.1':
+    resolution: {integrity: sha512-9SmF2Loz4vhZKLjS4bN7pj5q+d1sDjRzJd99QPHVu+lDVh7TEKbFl3ByFz81GagwDgHZ+cJzd77L6Uu+d883CQ==}
+    cpu: [arm64]
+    os: [android]
+
   '@koromix/koffi-android-x64@3.3.8':
     resolution: {integrity: sha512-ZOwUZJoQ7Xd0rRF85Qc5XyIBjZPKGNLNgoTFakWdxn55AoZ6zdGEYvOXQMIN8JLjQ6qYUiQMtlFlusddZr+pjA==}
+    cpu: [x64]
+    os: [android]
+
+  '@koromix/koffi-android-x64@3.5.1':
+    resolution: {integrity: sha512-pg3IC66VGprYxqhhno203EzLmkpVPCm5h5Y2L1WnRIL4U/NOIYxgQ2156R3o0tJjhm7vXzFruGwVZ+/ffC3pzg==}
     cpu: [x64]
     os: [android]
 
@@ -2508,8 +2518,18 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  '@koromix/koffi-darwin-arm64@3.5.1':
+    resolution: {integrity: sha512-zG+PeEzi0EKVWmN8dQZE8SYNmtrj95si2Lg5jqV+lh7QQDd4xTIAazkyS2iRTGMGpXfFNlvzC6V8nqND5ucZSA==}
+    cpu: [arm64]
+    os: [darwin]
+
   '@koromix/koffi-darwin-x64@3.3.8':
     resolution: {integrity: sha512-Pw1EsCT9Yov4Szo4joLhABbQfqNgYhwfkhWZiIbEZ2b3sGyv9Yj2N0p00jOpdTfQ+u9QFFi8XhNivJbBTqMTPA==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@koromix/koffi-darwin-x64@3.5.1':
+    resolution: {integrity: sha512-vM0VWeSvfMRwDlEd2X+/cAiroe5EYweHMJLfFLNRDehYJnZ/2XPBmTZtJDD+JJZbgB7uOTlmg4YVBMsdI91ZwQ==}
     cpu: [x64]
     os: [darwin]
 
@@ -2518,8 +2538,18 @@ packages:
     cpu: [arm64]
     os: [freebsd]
 
+  '@koromix/koffi-freebsd-arm64@3.5.1':
+    resolution: {integrity: sha512-sf7BV1avmqdPFU0ZtG4a+CrCJyjtJ8CYTjOLgeJIEh5wn34X/uolyPJ0HM7AQpR8eh7ufrhOMGx2NCAXvi2etA==}
+    cpu: [arm64]
+    os: [freebsd]
+
   '@koromix/koffi-freebsd-ia32@3.3.8':
     resolution: {integrity: sha512-h2WI3Ofb+TioTqWDTMXPgtZ2LAghY2CPwZwMM3mZeGAzKygo9RxZ4PRGq8bvrdvinR4VN9ZK+H48m9GV3/u3mQ==}
+    cpu: [ia32]
+    os: [freebsd]
+
+  '@koromix/koffi-freebsd-ia32@3.5.1':
+    resolution: {integrity: sha512-42txNGzZbk80NRUJ4OALX5DX/w7Xn88nyROb84qonwsd4A3stEmj9pZLPi9u5XlfgfjWpt26i1Gpt4Wj65u6NA==}
     cpu: [ia32]
     os: [freebsd]
 
@@ -2528,8 +2558,18 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
+  '@koromix/koffi-freebsd-x64@3.5.1':
+    resolution: {integrity: sha512-KGo2WGkP7Pv+m0Kuc56I8cfRFsgmUmKDJq+km6mkj9sj3+i3Raup42PJlJ8dDXZbBLdGtoTbzXdcxJdv4I4kAA==}
+    cpu: [x64]
+    os: [freebsd]
+
   '@koromix/koffi-linux-arm64@3.3.8':
     resolution: {integrity: sha512-7yknlwsy7X76+Qy7leuI+RTQfYHX1W8Uv+CFpyiMsdLnpaSCpNJDIpCr6/qnQzpLx93mRncB+VBBD2PB/IMX8g==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@koromix/koffi-linux-arm64@3.5.1':
+    resolution: {integrity: sha512-8vw6pFLGK4qkdY5q4NiWPOFKs0sNTREkxdyi41EpCSusGEEPmCIdJ5bbGxviY4ccoE2+P5VHqFZbl+y6hqkQWA==}
     cpu: [arm64]
     os: [linux]
 
@@ -2538,8 +2578,18 @@ packages:
     cpu: [arm]
     os: [linux]
 
+  '@koromix/koffi-linux-arm@3.5.1':
+    resolution: {integrity: sha512-SWR3bbOt22u3+kPrxIo7i6bbt4viYKorr6IiXHXQ2CDsM74PB1ANby91e3RqKdriH4QW5dV4uxOaU45zOTxfQw==}
+    cpu: [arm]
+    os: [linux]
+
   '@koromix/koffi-linux-ia32@3.3.8':
     resolution: {integrity: sha512-/AqDOcvQzeSDnwDsdqfJP2LjBgCX6CJZwSuYJc+YZCFFtUvsIDq9sRfSvyDy6xTC3HTkJKaT1SrrlE6Ji1aZCA==}
+    cpu: [ia32]
+    os: [linux]
+
+  '@koromix/koffi-linux-ia32@3.5.1':
+    resolution: {integrity: sha512-zH8fzOj7R1Aa2ZlPMGIYK4T7PhdzEY6nE6cNNqRGhvD9FA4sCMlYjuuveAF9tnREEBuHrUKpITyoYatoItIL6g==}
     cpu: [ia32]
     os: [linux]
 
@@ -2548,8 +2598,18 @@ packages:
     cpu: [loong64]
     os: [linux]
 
+  '@koromix/koffi-linux-loong64@3.5.1':
+    resolution: {integrity: sha512-6wm1ksHAIk3uIRrY/rodqu9p4sS573SWYDf4uRWqg/1twXpBpT1XHfCoJ9aYqPWvk26er1UyQUB3QGtPKrFE/A==}
+    cpu: [loong64]
+    os: [linux]
+
   '@koromix/koffi-linux-ppc64@3.3.8':
     resolution: {integrity: sha512-nzoG1pIu00cdwbMmQ+U4Tr1Xaej1L/XP39wG0nQMviDf/7tlZeM8i/yD1ggNHeSYao/CHcaJr0eW5IjmkfO10Q==}
+    cpu: [ppc64]
+    os: [linux]
+
+  '@koromix/koffi-linux-ppc64@3.5.1':
+    resolution: {integrity: sha512-/Z3IQjhEtD4EgIuqIS9AxP4/OCIywMXsZX2x6jTrrv1JlU+s9X3LVEuQsI5kUh9d92QBQ6kNy09o+fx5z3qKHg==}
     cpu: [ppc64]
     os: [linux]
 
@@ -2558,8 +2618,18 @@ packages:
     cpu: [riscv64]
     os: [linux]
 
+  '@koromix/koffi-linux-riscv64@3.5.1':
+    resolution: {integrity: sha512-etfo9ETdwizSMbcQIPdurV/sI649HkX65EPGBL/eWWIYq928839QbBrQHbnBIjIkN7euI2fNZEWKFkcGwUJn9w==}
+    cpu: [riscv64]
+    os: [linux]
+
   '@koromix/koffi-linux-x64@3.3.8':
     resolution: {integrity: sha512-0KyTCxjxzjdwCxTA8HdEFCLeJLZPQdOqpJQVvf2KJA8izmnDlM/g2NZd6jNJ4lwvuU8+R6fN7zW0OrwSM6pHzA==}
+    cpu: [x64]
+    os: [linux]
+
+  '@koromix/koffi-linux-x64@3.5.1':
+    resolution: {integrity: sha512-JgonkVeXsic592tPyo7SWPouzxYRUi3dwHZwa7YY+Vkji1IYhz5CtmRzu8OP2wEINinPi1LtNDsvpa0y+a8MwA==}
     cpu: [x64]
     os: [linux]
 
@@ -2568,8 +2638,18 @@ packages:
     cpu: [arm64]
     os: [openbsd]
 
+  '@koromix/koffi-openbsd-arm64@3.5.1':
+    resolution: {integrity: sha512-aEt5RfpvAQujqoNbN3EqHPGYAnmB3SNyKqNlHhhuQ5lJ42mqikmonsTKrtsezoCRSbJkZ8DtdY46pkSepnSB1g==}
+    cpu: [arm64]
+    os: [openbsd]
+
   '@koromix/koffi-openbsd-ia32@3.3.8':
     resolution: {integrity: sha512-745gBEJnFhO9N7mnRVRkd2NQnQGbBUKkEUsJcm2Di5KBkkTyfjf2BQSvzegJE+ab6gLnQ57ZEA0UwBBdS0MlrA==}
+    cpu: [ia32]
+    os: [openbsd]
+
+  '@koromix/koffi-openbsd-ia32@3.5.1':
+    resolution: {integrity: sha512-wghRnmYxbpBOUBb4Rxbs0FIfgaDKrgBf3lSdv40jTzvIrXerdL4/awI/M0W6yhDd0tSIJXmB4mDJcFegqz6VnQ==}
     cpu: [ia32]
     os: [openbsd]
 
@@ -2578,8 +2658,18 @@ packages:
     cpu: [x64]
     os: [openbsd]
 
+  '@koromix/koffi-openbsd-x64@3.5.1':
+    resolution: {integrity: sha512-CDE74dKKx012JfJtaCiBSrVGSR/SdSu8Ie4FeyM/f5jLlMyCtLjQrJQH42UKFVexotfoFBjm0652GqacvKJRfg==}
+    cpu: [x64]
+    os: [openbsd]
+
   '@koromix/koffi-win32-arm64@3.3.8':
     resolution: {integrity: sha512-f43sCr9lxFIvkOEE0Br+Qr5+KH2XqRm/EAQgAflYprIsjCz4eBTPVwEjbuymyN/6iDEKyO7EDz/7xQgNiyvIyA==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@koromix/koffi-win32-arm64@3.5.1':
+    resolution: {integrity: sha512-C4KUSK9lwmug57dP22nKDt88+FE7pzVC4fMeZCMAbVW36Erta5I5avJpb5Lkt1i6I5Lh0hmJ0KMMc3OefZ0hTA==}
     cpu: [arm64]
     os: [win32]
 
@@ -2588,8 +2678,18 @@ packages:
     cpu: [ia32]
     os: [win32]
 
+  '@koromix/koffi-win32-ia32@3.5.1':
+    resolution: {integrity: sha512-/MrHkUUE5bhQeW1tSfBeOnF7BGYZ8v77nfLNDXEEhbjm92ZKBdBdKmA0t94IY/ULPh2c9SJzNCSSIm1C4jK5BA==}
+    cpu: [ia32]
+    os: [win32]
+
   '@koromix/koffi-win32-x64@3.3.8':
     resolution: {integrity: sha512-Ef9XpIn/AfnZWMI1lvA6IOjCsTVRlako+BXosp4cRaLZZXkgjwiBVqYXXhqZix1G8e+27UAv97XBTmDEyfS7jA==}
+    cpu: [x64]
+    os: [win32]
+
+  '@koromix/koffi-win32-x64@3.5.1':
+    resolution: {integrity: sha512-bQum9wgEKRQKlMSRdbt2AMFO14SJLgOqKiJUdoQLwQXu1Qx9nbj8lAVezayDk68ZbSSI+CyXLQYp0PD2OI06yg==}
     cpu: [x64]
     os: [win32]
 
@@ -5218,6 +5318,9 @@ packages:
   koffi@3.3.8:
     resolution: {integrity: sha512-CTDlV3BDh8LFyCgv9vamD+5eu49HQ5wBetAJ9wxERAoAy6rfodahgo28tqhz010l2OGcZvrnBC6MOTyQUt4EIQ==}
 
+  koffi@3.5.1:
+    resolution: {integrity: sha512-pCmXjnf0KQWd0b6mUwQiN0Rgf5DBqKiCDHa/zxNDFuQIOTg42GZPSXNohER/kvwZNFKxLXmFZz4Frv74VsYOkg==}
+
   ky@1.14.3:
     resolution: {integrity: sha512-9zy9lkjac+TR1c2tG+mkNSVlyOpInnWdSMiue4F+kq8TwJSgv6o8jhLRg8Ho6SnZ9wOYUq/yozts9qQCfk7bIw==}
     engines: {node: '>=18'}
@@ -6288,6 +6391,10 @@ packages:
     resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
     engines: {node: '>=18'}
 
+  tar@8.1.10:
+    resolution: {integrity: sha512-2IlAw0dLp0+kNuJYBrd8mqvIWu7TBJUY3+C0iJW2FvjIKGlzxwVVGN37xrdjvMzCmwxBgDSSYUjJa5LvAvw5Cg==}
+    engines: {node: '>=22'}
+
   teex@1.0.1:
     resolution: {integrity: sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==}
 
@@ -6824,15 +6931,15 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@askar-ts/core@0.8.0-alpha-20261217100328':
+  '@askar-ts/core@0.8.0-alpha-20261221112504':
     dependencies:
       buffer: 6.0.3
-      tar: 7.5.24
+      tar: 8.1.10
 
-  '@askar-ts/nodejs@0.8.0-alpha-20261217100328':
+  '@askar-ts/nodejs@0.8.0-alpha-20261221112504':
     dependencies:
-      '@askar-ts/core': 0.8.0-alpha-20261217100328
-      koffi: 3.3.8
+      '@askar-ts/core': 0.8.0-alpha-20261221112504
+      koffi: 3.5.1
 
   '@astronautlabs/jsonpath@1.1.2':
     dependencies:
@@ -8348,61 +8455,121 @@ snapshots:
   '@koromix/koffi-android-arm64@3.3.8':
     optional: true
 
+  '@koromix/koffi-android-arm64@3.5.1':
+    optional: true
+
   '@koromix/koffi-android-x64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-android-x64@3.5.1':
     optional: true
 
   '@koromix/koffi-darwin-arm64@3.3.8':
     optional: true
 
+  '@koromix/koffi-darwin-arm64@3.5.1':
+    optional: true
+
   '@koromix/koffi-darwin-x64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-darwin-x64@3.5.1':
     optional: true
 
   '@koromix/koffi-freebsd-arm64@3.3.8':
     optional: true
 
+  '@koromix/koffi-freebsd-arm64@3.5.1':
+    optional: true
+
   '@koromix/koffi-freebsd-ia32@3.3.8':
+    optional: true
+
+  '@koromix/koffi-freebsd-ia32@3.5.1':
     optional: true
 
   '@koromix/koffi-freebsd-x64@3.3.8':
     optional: true
 
+  '@koromix/koffi-freebsd-x64@3.5.1':
+    optional: true
+
   '@koromix/koffi-linux-arm64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-linux-arm64@3.5.1':
     optional: true
 
   '@koromix/koffi-linux-arm@3.3.8':
     optional: true
 
+  '@koromix/koffi-linux-arm@3.5.1':
+    optional: true
+
   '@koromix/koffi-linux-ia32@3.3.8':
+    optional: true
+
+  '@koromix/koffi-linux-ia32@3.5.1':
     optional: true
 
   '@koromix/koffi-linux-loong64@3.3.8':
     optional: true
 
+  '@koromix/koffi-linux-loong64@3.5.1':
+    optional: true
+
   '@koromix/koffi-linux-ppc64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-linux-ppc64@3.5.1':
     optional: true
 
   '@koromix/koffi-linux-riscv64@3.3.8':
     optional: true
 
+  '@koromix/koffi-linux-riscv64@3.5.1':
+    optional: true
+
   '@koromix/koffi-linux-x64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-linux-x64@3.5.1':
     optional: true
 
   '@koromix/koffi-openbsd-arm64@3.3.8':
     optional: true
 
+  '@koromix/koffi-openbsd-arm64@3.5.1':
+    optional: true
+
   '@koromix/koffi-openbsd-ia32@3.3.8':
+    optional: true
+
+  '@koromix/koffi-openbsd-ia32@3.5.1':
     optional: true
 
   '@koromix/koffi-openbsd-x64@3.3.8':
     optional: true
 
+  '@koromix/koffi-openbsd-x64@3.5.1':
+    optional: true
+
   '@koromix/koffi-win32-arm64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-win32-arm64@3.5.1':
     optional: true
 
   '@koromix/koffi-win32-ia32@3.3.8':
     optional: true
 
+  '@koromix/koffi-win32-ia32@3.5.1':
+    optional: true
+
   '@koromix/koffi-win32-x64@3.3.8':
+    optional: true
+
+  '@koromix/koffi-win32-x64@3.5.1':
     optional: true
 
   '@kwsites/file-exists@1.1.1(supports-color@8.1.1)':
@@ -10978,6 +11145,29 @@ snapshots:
       '@koromix/koffi-win32-ia32': 3.3.8
       '@koromix/koffi-win32-x64': 3.3.8
 
+  koffi@3.5.1:
+    optionalDependencies:
+      '@koromix/koffi-android-arm64': 3.5.1
+      '@koromix/koffi-android-x64': 3.5.1
+      '@koromix/koffi-darwin-arm64': 3.5.1
+      '@koromix/koffi-darwin-x64': 3.5.1
+      '@koromix/koffi-freebsd-arm64': 3.5.1
+      '@koromix/koffi-freebsd-ia32': 3.5.1
+      '@koromix/koffi-freebsd-x64': 3.5.1
+      '@koromix/koffi-linux-arm': 3.5.1
+      '@koromix/koffi-linux-arm64': 3.5.1
+      '@koromix/koffi-linux-ia32': 3.5.1
+      '@koromix/koffi-linux-loong64': 3.5.1
+      '@koromix/koffi-linux-ppc64': 3.5.1
+      '@koromix/koffi-linux-riscv64': 3.5.1
+      '@koromix/koffi-linux-x64': 3.5.1
+      '@koromix/koffi-openbsd-arm64': 3.5.1
+      '@koromix/koffi-openbsd-ia32': 3.5.1
+      '@koromix/koffi-openbsd-x64': 3.5.1
+      '@koromix/koffi-win32-arm64': 3.5.1
+      '@koromix/koffi-win32-ia32': 3.5.1
+      '@koromix/koffi-win32-x64': 3.5.1
+
   ky@1.14.3: {}
 
   lan-network@0.2.1: {}
@@ -12268,6 +12458,8 @@ snapshots:
       minipass: 7.1.3
       minizlib: 3.1.0
       yallist: 5.0.0
+
+  tar@8.1.10: {}
 
   teex@1.0.1:
     dependencies:
