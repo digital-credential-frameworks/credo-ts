@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { NativeAskar } from '@askar-ts/core'
 import { DidsApi, InjectionSymbols, Kms, MultiBaseEncoder, TypedArrayEncoder } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { PublicJwk } from '../../../../core/src/modules/kms'
 import { Mldsa44Jcs2024Cryptosuite } from '../../../../core/src/modules/w3c-di/cryptosuites/mldsa44-jcs-2024/Mldsa44Jcs2024Cryptosuite'
 import { Mldsa65Jcs2024Cryptosuite } from '../../../../core/src/modules/w3c-di/cryptosuites/mldsa65-jcs-2024/Mldsa65Jcs2024Cryptosuite'

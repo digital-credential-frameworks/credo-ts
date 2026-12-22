@@ -61,6 +61,10 @@ export function defaultDocumentLoader(
       }
     }
 
+    if (agentContext.resolve(JsonLdModuleConfig).disableRemoteDocuments) {
+      throw new CredoError(`Unable to load JSON-LD document '${url}'. Fetching remote documents is disabled.`)
+    }
+
     return fetchRemoteDocument(url, true)
   }
 

@@ -1,8 +1,5 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { InjectionSymbols, JsonEncoder, Kms, TypedArrayEncoder } from '@credo-ts/core'
-import { p521 } from '@noble/curves/nist.js'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import {
   AskarError,
   Key,
@@ -11,7 +8,10 @@ import {
   KeyEntryListHandle,
   LocalKeyHandle,
   Session,
-} from '@openwallet-foundation/askar-shared'
+} from '@askar-ts/core'
+import { NativeAskar } from '@askar-ts/nodejs'
+import { InjectionSymbols, JsonEncoder, Kms, TypedArrayEncoder } from '@credo-ts/core'
+import { p521 } from '@noble/curves/nist.js'
 import { getAgentConfig, getAgentContext } from '../../../../core/tests'
 import { NodeFileSystem } from '../../../../node/src/NodeFileSystem'
 import { AskarModuleConfig, AskarMultiWalletDatabaseScheme } from '../../AskarModuleConfig'
