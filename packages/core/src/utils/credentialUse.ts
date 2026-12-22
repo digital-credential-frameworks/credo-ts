@@ -7,10 +7,9 @@ import { SdJwtVcRecord, type SdJwtVcRecordInstances, SdJwtVcRepository } from '.
 import type { SdJwtVc } from '../modules/sd-jwt-vc/SdJwtVcService'
 import { getStoredHolderKmsKeyId } from '../modules/sd-jwt-vc/utils'
 import {
+  decodeW3cV2VerifiableCredential,
   W3cJsonLdVerifiableCredential,
   W3cJwtVerifiableCredential,
-  W3cV2JwtVerifiableCredential,
-  W3cV2SdJwtVerifiableCredential,
   type W3cV2VerifiableCredential,
   type W3cVerifiableCredential,
 } from '../modules/vc'
@@ -197,9 +196,8 @@ export async function useInstanceFromCredentialRecord<Record extends CredentialR
   } else if (credentialRecord instanceof W3cV2CredentialRecord) {
     const { credential } = extractResult.credentialInstance as W3cV2CredentialRecordInstances[0]
 
-    transformedCredentialInstance = credential.includes('~')
-      ? W3cV2SdJwtVerifiableCredential.fromCompact(credential)
-      : W3cV2JwtVerifiableCredential.fromCompact(credential)
+    // A compact JWT or SD-JWT, or a Data Integrity credential as a JSON string
+    transformedCredentialInstance = decodeW3cV2VerifiableCredential(credential)
   } else {
     throw new CredoError('Unsupported record type')
   }

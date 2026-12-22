@@ -1,4 +1,4 @@
-import { CryptoBox } from '@openwallet-foundation/askar-shared'
+import { CryptoBox } from '@askar-ts/core'
 
 export function randomBytes(length: number): Uint8Array {
   const buffer = new Uint8Array(length)

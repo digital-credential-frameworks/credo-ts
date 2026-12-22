@@ -23,6 +23,6 @@
     "@credo-ts/askar": "workspace:*",
     "class-validator": "catalog:",
     "rxjs": "catalog:",
-    "@openwallet-foundation/askar-nodejs": "catalog:"
+    "@askar-ts/nodejs": "catalog:"
   }
 }

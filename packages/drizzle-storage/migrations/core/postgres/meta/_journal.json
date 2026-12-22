@@ -57,6 +57,13 @@
       "when": 1795093585724,
       "tag": "0007_add_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797425674113,
+      "tag": "0008_add_w3c_v2_expanded_types_tag",
+      "breakpoints": true
     }
   ]
 }

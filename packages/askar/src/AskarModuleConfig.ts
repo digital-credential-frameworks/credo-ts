@@ -1,5 +1,11 @@
-import type { Askar, KdfMethod } from '@openwallet-foundation/askar-shared'
-import type { AskarPostgresStorageConfig, AskarSqliteStorageConfig } from './AskarStorageConfig'
+import type { Askar, KdfMethod } from '@askar-ts/core'
+import {
+  type AskarPostgresCredentials,
+  type AskarPostgresStorageConfig,
+  type AskarSqliteStorageConfig,
+  isAskarPostgresStorageConfig,
+} from './AskarStorageConfig'
+import { AskarStoreError } from './error'
 
 export enum AskarMultiWalletDatabaseScheme {
   /**
@@ -14,9 +20,7 @@ export enum AskarMultiWalletDatabaseScheme {
 }
 
 /**
- * The `NativeAskar` class exported from `@openwallet-foundation/askar-shared` (and re-exported by the platform packages)
- * since version 0.6.0. It is typed structurally so older versions of askar-shared, which don't export `NativeAskar`,
- * remain supported.
+ * The `NativeAskar` class exported from `@askar-ts/core` (and re-exported by the platform packages).
  */
 export interface NativeAskarLike {
   readonly instance: Askar
@@ -65,7 +69,7 @@ export interface AskarModuleConfigOptions {
   store: AskarModuleConfigStoreOptions
 
   /**
-   * The askar instance to use. You can pass either the `NativeAskar` class (askar 0.6.0+), which resolves the registered
+   * The askar instance to use. You can pass either the `NativeAskar` class, which resolves the registered
    * native binding lazily on each access, or an `Askar` instance directly (e.g. the deprecated `askar` export).
    *
    * Passing `NativeAskar` is recommended, as the deprecated `askar` export is only populated after the platform package
@@ -74,7 +78,7 @@ export interface AskarModuleConfigOptions {
    * ## Node.JS
    *
    * ```ts
-   * import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
+   * import { NativeAskar } from '@askar-ts/nodejs'
    *
    * const agent = new Agent({
    *  config: {},
@@ -90,7 +94,7 @@ export interface AskarModuleConfigOptions {
    * ## React Native
    *
    * ```ts
-   * import { NativeAskar } from '@openwallet-foundation/askar-react-native'
+   * import { NativeAskar } from '@askar-ts/react-native'
    *
    * const agent = new Agent({
    *  config: {},
@@ -136,8 +140,23 @@ export interface AskarModuleConfigOptions {
 export class AskarModuleConfig {
   private options: AskarModuleConfigOptions
 
+  /**
+   * The optional callback from the postgres store config that returns the credentials. When Askar returns an
+   * unauthorized error, Credo calls it and retries once with the new credentials. To update the credentials before
+   * that happens, call `setDatabaseCredentials` on the Askar API. Together they handle password rotation, rotation that
+   * alternates between two users (AWS) and AWS IAM tokens, which expire after 15 minutes.
+   *
+   * It stays after the credentials replaced it in the store config.
+   */
+  public readonly databaseCredentialsCallback?: () => Promise<AskarPostgresCredentials>
+
   public constructor(options: AskarModuleConfigOptions) {
     this.options = options
+
+    const { database } = options.store
+    if (isAskarPostgresStorageConfig(database) && typeof database.credentials === 'function') {
+      this.databaseCredentialsCallback = database.credentials
+    }
   }
 
   /** See {@link AskarModuleConfigOptions.askar} */
@@ -155,6 +174,20 @@ export class AskarModuleConfig {
 
   public get store() {
     return this.options.store
+  }
+
+  /**
+   * Replaces the postgres credentials of the store config.
+   *
+   * @throws {AskarStoreError} if the store doesn't use postgres
+   */
+  public setDatabaseCredentials(credentials: AskarPostgresCredentials) {
+    const { store } = this.options
+    if (!isAskarPostgresStorageConfig(store.database)) {
+      throw new AskarStoreError('Setting the database credentials is only supported for postgres')
+    }
+
+    this.options = { ...this.options, store: { ...store, database: { ...store.database, credentials } } }
   }
 
   public get enableKms() {

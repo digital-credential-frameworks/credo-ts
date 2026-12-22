@@ -1,3 +1,4 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import { AskarModule, transformSeedToPrivateJwk } from '@credo-ts/askar'
 import type { DidKey, X509Certificate } from '@credo-ts/core'
 import {
@@ -31,7 +32,6 @@ import {
   OpenId4VcVerifierRecord,
   type VerifiedOpenId4VcCredentialHolderBinding,
 } from '@credo-ts/openid4vc'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { decodeJwt } from 'jose'
 import { BaseAgent } from './BaseAgent'
 import { Output } from './OutputClass'

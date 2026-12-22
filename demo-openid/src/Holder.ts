@@ -1,5 +1,5 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { AskarModuleConfigStoreOptions } from '@credo-ts/askar'
-
 import { AskarModule } from '@credo-ts/askar'
 import {
   DidJwk,
@@ -24,7 +24,6 @@ import {
   OpenId4VcModule,
   preAuthorizedCodeGrantIdentifier,
 } from '@credo-ts/openid4vc'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import type { Express } from 'express'
 import { BaseAgent } from './BaseAgent'
 import { greenText, Output } from './OutputClass'

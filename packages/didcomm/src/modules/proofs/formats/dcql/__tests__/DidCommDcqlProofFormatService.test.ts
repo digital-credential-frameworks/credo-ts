@@ -1,11 +1,26 @@
-import type { DcqlQueryResult, JsonValue } from '@credo-ts/core'
-import { DcqlService } from '@credo-ts/core'
+import type { DcqlQueryResult, JsonObject, JsonValue } from '@credo-ts/core'
+import {
+  CREDENTIALS_CONTEXT_V1_URL,
+  CREDENTIALS_CONTEXT_V2_URL,
+  CredoError,
+  DcqlService,
+  DidResolverService,
+  DidsApi,
+  getEd25519VerificationKey2018,
+  Kms,
+  TrustedIssuerContext,
+  W3cJsonLdVerifiableCredential,
+} from '@credo-ts/core'
 import { getAgentContext } from '../../../../../../../core/tests'
 import { DidCommAttachment, DidCommAttachmentData } from '../../../../../decorators/attachment/DidCommAttachment'
 import { DidCommProofRole, DidCommProofState } from '../../../models'
 import { DidCommRequestPresentationV2Message } from '../../../protocol/v2/messages'
 import { DidCommProofExchangeRecord } from '../../../repository'
-import { DidCommDcqlProofFormatService, withUnsupportedFormatsUnmatched } from '../DidCommDcqlProofFormatService'
+import {
+  DidCommDcqlProofFormatService,
+  getLdpVcHolderDid,
+  withUnsupportedFormatsUnmatched,
+} from '../DidCommDcqlProofFormatService'
 
 const agentContext = getAgentContext()
 const dcqlFormatService = new DidCommDcqlProofFormatService()
@@ -213,6 +228,230 @@ describe('DidCommDcqlProofFormatService', () => {
           proofRecord: proofRecord(),
         })
       ).resolves.toBeUndefined()
+    })
+  })
+
+  describe('getLdpVcHolderDid', () => {
+    const credential = (credentialSubject: Array<{ id?: string }>) =>
+      new W3cJsonLdVerifiableCredential({
+        type: ['VerifiableCredential'],
+        issuer: 'did:example:issuer',
+        issuanceDate: '2026-01-01T00:00:00Z',
+        credentialSubject,
+        proof: {
+          type: 'Ed25519Signature2018',
+          proofPurpose: 'assertionMethod',
+          verificationMethod: 'did:example:issuer#key-1',
+          created: '2026-01-01T00:00:00Z',
+          jws: 'abc',
+        },
+      })
+
+    test.each([
+      ['one subject with a DID', [{ id: 'did:example:holder' }], 'did:example:holder'],
+      [
+        'two subjects with the same DID',
+        [{ id: 'did:example:holder' }, { id: 'did:example:holder' }],
+        'did:example:holder',
+      ],
+      ['a subject whose id is a DID URL', [{ id: 'did:example:holder#key-1' }], undefined],
+      ['a subject whose id is not a DID', [{ id: 'https://example.com/holder' }], undefined],
+      ['subjects with different DIDs', [{ id: 'did:example:a' }, { id: 'did:example:b' }], undefined],
+      ['a subject without id', [{}], undefined],
+    ])('returns the holder DID for %s', (_, credentialSubject, expected) => {
+      expect(getLdpVcHolderDid(credential(credentialSubject))).toBe(expected)
+    })
+  })
+
+  describe('ldp_vc verification', () => {
+    const holderDid = 'did:example:holder'
+    const issuerDid = 'did:example:issuer'
+    const { nonce, audience } = request()
+    const dereferenceVerificationMethod = vi.fn()
+    const ldpAgentContext = getAgentContext({
+      registerInstances: [
+        [DidsApi, { dereferenceVerificationMethod }],
+        [DidResolverService, {}],
+      ],
+    })
+
+    const credential = (overrides: JsonObject = {}): JsonObject => ({
+      '@context': [CREDENTIALS_CONTEXT_V2_URL],
+      type: ['VerifiableCredential', 'ExampleDegreeCredential'],
+      issuer: issuerDid,
+      validFrom: '2026-01-01T00:00:00Z',
+      credentialSubject: { id: holderDid, degree: 'Bachelor of Science and Arts' },
+      proof: {
+        type: 'DataIntegrityProof',
+        cryptosuite: 'eddsa-jcs-2022',
+        verificationMethod: `${issuerDid}#key-1`,
+        proofPurpose: 'assertionMethod',
+        proofValue: 'z3FXQjecWufY46',
+      },
+      ...overrides,
+    })
+    const credentialV11 = (overrides: JsonObject = {}): JsonObject => ({
+      '@context': [CREDENTIALS_CONTEXT_V1_URL],
+      type: ['VerifiableCredential'],
+      issuer: issuerDid,
+      issuanceDate: '2026-01-01T00:00:00Z',
+      credentialSubject: { id: holderDid },
+      proof: {
+        type: 'Ed25519Signature2018',
+        created: '2026-01-01T00:00:00Z',
+        verificationMethod: `${issuerDid}#key-1`,
+        proofPurpose: 'assertionMethod',
+        jws: 'eyJhbGciOiJFZERTQSJ9..c2ln',
+      },
+      ...overrides,
+    })
+    const proof = (overrides: JsonObject = {}): JsonObject => ({
+      type: 'DataIntegrityProof',
+      cryptosuite: 'eddsa-jcs-2022',
+      verificationMethod: `${holderDid}#key-1`,
+      proofPurpose: 'authentication',
+      challenge: nonce,
+      domain: audience,
+      proofValue: 'z5vgFc8GSHKP3S',
+      ...overrides,
+    })
+    const proofV11 = (overrides: JsonObject = {}): JsonObject => ({
+      type: 'Ed25519Signature2018',
+      created: new Date().toISOString(),
+      verificationMethod: `${holderDid}#key-1`,
+      proofPurpose: 'authentication',
+      challenge: nonce,
+      domain: audience,
+      jws: 'eyJhbGciOiJFZERTQSJ9..c2ln',
+      ...overrides,
+    })
+    const presentation = (overrides: JsonObject = {}): JsonObject => ({
+      '@context': [CREDENTIALS_CONTEXT_V2_URL],
+      type: ['VerifiablePresentation'],
+      holder: holderDid,
+      verifiableCredential: [credential()],
+      proof: proof(),
+      ...overrides,
+    })
+    const presentationV11 = (overrides: JsonObject = {}): JsonObject =>
+      presentation({
+        '@context': [CREDENTIALS_CONTEXT_V1_URL],
+        verifiableCredential: [credentialV11()],
+        proof: proofV11(),
+        ...overrides,
+      })
+
+    const processLdpVc = (entry: JsonObject): Promise<boolean> =>
+      dcqlFormatService.processPresentation(ldpAgentContext, {
+        proofRecord: proofRecord(),
+        requestAttachment: attachment(
+          request({
+            dcql_query: {
+              credentials: [
+                {
+                  id: 'degree',
+                  format: 'ldp_vc',
+                  meta: { type_values: [['https://www.w3.org/2018/credentials#VerifiableCredential']] },
+                },
+              ],
+            },
+          })
+        ),
+        attachment: attachment({ vp_token: { degree: [entry] } }),
+      })
+
+    beforeEach(() => {
+      dereferenceVerificationMethod.mockReset()
+      vi.spyOn(TrustedIssuerContext, 'ensureTrustedSigner').mockResolvedValue({ trustedIssuer: undefined })
+      dereferenceVerificationMethod.mockResolvedValue({
+        verificationMethod: getEd25519VerificationKey2018({
+          id: `${holderDid}#key-1`,
+          controller: holderDid,
+          publicJwk: Kms.PublicJwk.fromFingerprint(
+            'z6MkvBpZTRb7tjuUF5AkmhG1JDV928hZbg5KAQJcogvhz9ax'
+          ) as Kms.PublicJwk<Kms.Ed25519PublicJwk>,
+        }),
+      })
+    })
+
+    test('does not offer an AnonCreds credential in the W3C representation', () => {
+      const record = (overrides?: JsonObject) => ({
+        record: { firstCredential: W3cJsonLdVerifiableCredential.fromJson(credentialV11(overrides)) },
+      })
+      const ldpVc = record()
+      const anonCreds = record({
+        proof: {
+          type: 'DataIntegrityProof',
+          cryptosuite: 'anoncreds-2023',
+          verificationMethod: `${issuerDid}#key-1`,
+          proofPurpose: 'assertionMethod',
+          proofValue: 'ueyJzaWduYXR1cmUiOnt9fQ',
+        },
+      })
+      const result = (validCredentials: unknown[]): DcqlQueryResult =>
+        ({
+          credentials: [{ id: 'degree', format: 'ldp_vc' }],
+          credential_matches: {
+            degree: { success: true, credential_query_id: 'degree', valid_credentials: validCredentials },
+          },
+          can_be_satisfied: true,
+        }) as unknown as DcqlQueryResult
+
+      expect(
+        withUnsupportedFormatsUnmatched(result([anonCreds, ldpVc]), [holderDid]).credential_matches.degree
+      ).toEqual(expect.objectContaining({ success: true, valid_credentials: [ldpVc] }))
+      expect(withUnsupportedFormatsUnmatched(result([anonCreds]), [holderDid]).can_be_satisfied).toBe(false)
+    })
+
+    test.each([
+      ['a wrong challenge', presentation({ proof: proof({ challenge: 'other' }) })],
+      ['a wrong challenge in a VCDM 1.1 presentation', presentationV11({ proof: proofV11({ challenge: 'other' }) })],
+      ['no presentation when holder binding is required', credential()],
+      ['no VCDM 1.1 presentation when holder binding is required', credentialV11()],
+    ])('rejects the whole response for %s', async (_, entry) => {
+      await expect(processLdpVc(entry)).rejects.toThrow(/^vp_token entry for 'degree' has a wrong 'nonce' or 'aud'$/)
+    })
+
+    test.each([
+      ['a wrong challenge', presentation({ proof: proof({ challenge: 'other' }) })],
+      ['a wrong challenge in a VCDM 1.1 presentation', presentationV11({ proof: proofV11({ challenge: 'other' }) })],
+      ['no presentation when holder binding is required', credential()],
+      ['no VCDM 1.1 presentation when holder binding is required', credentialV11()],
+    ])('discards %s from an untrusted issuer and does not resolve the holder DID', async (_, entry) => {
+      vi.spyOn(TrustedIssuerContext, 'ensureTrustedSigner').mockRejectedValue(new CredoError('Issuer is not trusted'))
+
+      await expect(processLdpVc(entry)).rejects.toThrow('Discarded presentations: degree: Issuer is not trusted')
+      expect(dereferenceVerificationMethod).not.toHaveBeenCalled()
+    })
+
+    const statusEntry = (type: string): JsonObject => ({ id: 'https://example.com/status#1', type })
+
+    test.each([
+      [
+        'a credentialStatus',
+        presentation({
+          verifiableCredential: [credential({ credentialStatus: statusEntry('BitstringStatusListEntry') })],
+        }),
+        "ldp_vc credential 'credentialStatus' cannot be checked",
+      ],
+      [
+        'a VCDM 1.1 credentialStatus',
+        presentationV11({
+          verifiableCredential: [credentialV11({ credentialStatus: statusEntry('StatusList2021Entry') })],
+        }),
+        "ldp_vc credential 'credentialStatus' cannot be checked",
+      ],
+      [
+        'a VCDM 1.1 credential proof that is expired',
+        presentationV11({
+          verifiableCredential: [
+            credentialV11({ proof: { ...(credentialV11().proof as JsonObject), expires: '2026-01-02T00:00:00Z' } }),
+          ],
+        }),
+        "ldp_vc credential proof 'expires' 2026-01-02T00:00:00Z is in the past",
+      ],
+    ])('discards a presentation with %s', async (_, entry, message) => {
+      await expect(processLdpVc(entry)).rejects.toThrow(`Discarded presentations: degree: ${message}`)
     })
   })
 })
