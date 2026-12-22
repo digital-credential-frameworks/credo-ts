@@ -29,6 +29,7 @@ export const DEFAULT_CONTEXTS = {
   'https://w3id.org/security/suites/jws-2020/v1': JWS_2020_V1,
   'https://w3id.org/security/multikey/v1': MULTIKEY_V1,
   'https://w3id.org/security/jwk/v1': JWK_V1,
+  'https://w3id.org/security/suites/jws-2020/v1': JWS_2020_V1,
   'https://www.w3.org/2018/credentials/v1': CREDENTIALS_V1,
   'https://www.w3.org/ns/credentials/v2': CREDENTIALS_V2,
   'https://www.w3.org/ns/cid/v1': CID_V1,
