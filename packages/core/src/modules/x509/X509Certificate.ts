@@ -5,6 +5,7 @@ import type { AgentContext } from '../../agent'
 import { CredoWebCrypto, CredoWebCryptoKey } from '../../crypto/webcrypto'
 import { publicJwkToCryptoKeyAlgorithm, spkiToPublicJwk } from '../../crypto/webcrypto/utils'
 import { TypedArrayEncoder } from '../../utils'
+import { addSecondsToDate, DEFAULT_SKEW_TIME, subtractSecondsFromDate } from '../../utils/timestamp'
 import { asymmetricPublicJwkMatches, PublicJwk } from '../kms'
 import {
   convertName,
@@ -476,9 +477,11 @@ export class X509Certificate {
       verificationDate = new Date(),
       publicJwk,
       skipSignatureVerification = false,
+      skewSeconds = DEFAULT_SKEW_TIME,
     }: {
       verificationDate: Date
       publicJwk?: PublicJwk
+      skewSeconds?: number
 
       /**
        * Whether to skip the verification of the signature and only perform other checks (such
@@ -495,10 +498,11 @@ export class X509Certificate {
     webCrypto: CredoWebCrypto
   ) {
     const isSignatureValid = skipSignatureVerification ? true : await this.verifySignature(publicJwk, webCrypto)
-    const time = verificationDate.getTime()
 
-    const isNotBeforeValid = this.x509Certificate.notBefore.getTime() <= time
-    const isNotAfterValid = time <= this.x509Certificate.notAfter.getTime()
+    const isNotBeforeValid =
+      this.x509Certificate.notBefore.getTime() <= addSecondsToDate(verificationDate, skewSeconds).getTime()
+    const isNotAfterValid =
+      subtractSecondsFromDate(verificationDate, skewSeconds).getTime() <= this.x509Certificate.notAfter.getTime()
 
     if (!isSignatureValid) {
       throw new X509Error(`Certificate: '${this.x509Certificate.subject}' has an invalid signature`)
