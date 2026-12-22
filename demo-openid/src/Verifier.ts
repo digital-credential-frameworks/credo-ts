@@ -1,8 +1,8 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import { AskarModule } from '@credo-ts/askar'
 import type { DcqlQuery, DifPresentationExchangeDefinitionV2 } from '@credo-ts/core'
 import type { OpenId4VcVerifierModuleConfigOptions, OpenId4VcVerifierRecord } from '@credo-ts/openid4vc'
 import { OpenId4VcModule } from '@credo-ts/openid4vc'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 
 import { BaseAgent } from './BaseAgent'
 import { Output } from './OutputClass'

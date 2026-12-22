@@ -13,7 +13,6 @@ import {
   extractPresentationsWithDescriptorsFromSubmission,
   type GetTrustedIssuersForCredential,
   getDomainFromUrl,
-  Hasher,
   type HashName,
   InjectionSymbols,
   inject,
@@ -283,7 +282,7 @@ export class OpenId4VpVerifierService {
         clientIdPrefix = 'x509_hash'
         clientId = await calculateX509HashClientIdPrefixValue({
           x509Certificate: leafCertificate.rawCertificate,
-          hash: Hasher.hash,
+          hash: getOid4vcCallbacks(agentContext).hash,
         })
       } else {
         if (!leafCertificate.sanDnsNames.includes(getDomainFromUrl(authorizationResponseUrl))) {
@@ -359,7 +358,7 @@ export class OpenId4VpVerifierService {
     const expiresAt = utils.addSecondsToDate(createdAt, expiresInSeconds)
 
     const openid4vpVerifier = this.getOpenid4vpVerifier(agentContext)
-    const authorizationRequest = await openid4vpVerifier.createOpenId4vpAuthorizationRequest({
+    const authorizationRequest = await openid4vpVerifier.createOpenid4vpAuthorizationRequest({
       scheme: options.baseUri,
       jar: jwtIssuer
         ? {
@@ -679,7 +678,11 @@ export class OpenId4VpVerifierService {
               error: Oauth2ErrorCodes.InvalidRequest,
               error_description: 'Presentation submission does not satisfy presentation request.',
             },
-            { cause: error }
+            // The error no longer appends the message of its cause, which the session error message needs
+            {
+              cause: error,
+              internalMessage: `Presentation submission does not satisfy presentation request. ${error instanceof Error ? error.message : ''}`,
+            }
           )
         }
       }
@@ -754,7 +757,11 @@ export class OpenId4VpVerifierService {
               error: Oauth2ErrorCodes.InvalidRequest,
               error_description: 'Presentation submission does not satisfy presentation request.',
             },
-            { cause: error }
+            // The error no longer appends the message of its cause, which the session error message needs
+            {
+              cause: error,
+              internalMessage: `Presentation submission does not satisfy presentation request. ${error instanceof Error ? error.message : ''}`,
+            }
           )
         }
 
