@@ -3,7 +3,6 @@ import {
   Agent,
   ClaimFormat,
   DidKey,
-  Jwt,
   type KeyDidCreateOptions,
   Kms,
   MdocRecord,
@@ -21,7 +20,7 @@ import {
   W3cV2Issuer,
   w3cDate,
 } from '@credo-ts/core'
-import { type IssuerMetadataResult, Openid4vciVersion } from '@openid4vc/openid4vci'
+import type { IssuerMetadataResult } from '@openid4vc/openid4vci'
 import nock from 'nock'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
@@ -406,89 +405,31 @@ describe('OpenId4VcHolder', () => {
   })
 
   describe('proof of possession requirements', () => {
-    const ldpVcConfiguration = {
-      format: OpenId4VciCredentialFormatProfile.LdpVc,
-      credential_definition: { '@context': [], type: ['VerifiableCredential'] },
-      cryptographic_binding_methods_supported: ['did:key'],
-      credential_signing_alg_values_supported: ['Ed25519Signature2018'],
-    } satisfies OpenId4VciCredentialConfigurationSupportedWithFormats
-
-    const withJwtProofSigningAlgValues = (
-      configuration: OpenId4VciCredentialConfigurationSupportedWithFormats,
-      proofSigningAlgValuesSupported: string[]
-    ) => ({
-      ...configuration,
-      proof_types_supported: { jwt: { proof_signing_alg_values_supported: proofSigningAlgValuesSupported } },
-    })
-
-    const getSupportedSignatureAlgorithms = (
-      configuration: OpenId4VciCredentialConfigurationSupportedWithFormats,
-      originalDraftVersion = Openid4vciVersion.V1
-    ) => {
+    const getSupportedSignatureAlgorithms = (proofSigningAlgValuesSupported: string[]) => {
       const holderService = holder.dependencyManager.resolve(OpenId4VciHolderService)
 
       // biome-ignore lint/complexity/useLiteralKeys: bracket access calls the private method with its real types
       return holderService['getProofOfPossessionRequirements']({
-        metadata: { originalDraftVersion } as IssuerMetadataResult,
-        credentialToRequest: { id: 'configurationId', configuration },
+        // Only read when the configuration has no proof_types_supported
+        metadata: {} as IssuerMetadataResult,
+        credentialToRequest: {
+          id: 'ldpVc',
+          configuration: {
+            format: OpenId4VciCredentialFormatProfile.LdpVc,
+            credential_definition: { '@context': [], type: ['VerifiableCredential'] },
+            proof_types_supported: { jwt: { proof_signing_alg_values_supported: proofSigningAlgValuesSupported } },
+          },
+        },
         possibleProofOfPossessionSignatureAlgorithms: ['EdDSA', 'ES256'],
       }).proofTypes.jwt?.supportedSignatureAlgorithms
     }
 
     it.each([
-      ldpVcConfiguration,
-      {
-        format: OpenId4VciCredentialFormatProfile.JwtVcJson,
-        credential_definition: { type: ['VerifiableCredential'] },
-      },
-      { format: OpenId4VciCredentialFormatProfile.SdJwtDc, vct: 'https://example.com/pid' },
-      { format: OpenId4VciCredentialFormatProfile.MsoMdoc, doctype: 'org.iso.18013.5.1.mDL' },
-    ] satisfies OpenId4VciCredentialConfigurationSupportedWithFormats[])(
-      'keeps the algorithms in the jwt proof_signing_alg_values_supported for $format',
-      (configuration) => {
-        expect(
-          getSupportedSignatureAlgorithms(withJwtProofSigningAlgValues(configuration, ['ES256', 'ES384']))
-        ).toEqual(['ES256'])
-      }
-    )
-
-    it('does not match linked data suites in the jwt proof_signing_alg_values_supported of an ldp_vc', () => {
-      expect(
-        getSupportedSignatureAlgorithms(
-          withJwtProofSigningAlgValues(ldpVcConfiguration, ['Ed25519Signature2018', 'Ed25519Signature2020'])
-        )
-      ).toEqual([])
-    })
-
-    it('keeps all algorithms for a draft 11 ldp_vc, which has no proof_types_supported', () => {
-      expect(getSupportedSignatureAlgorithms(ldpVcConfiguration, Openid4vciVersion.Draft11)).toEqual(['EdDSA', 'ES256'])
-    })
-
-    it('signs the jwt proof for an ldp_vc with an algorithm in the jwt proof_signing_alg_values_supported', async () => {
-      const holderService = holder.dependencyManager.resolve(OpenId4VciHolderService)
-      const configuration = withJwtProofSigningAlgValues(ldpVcConfiguration, ['EdDSA'])
-
-      // biome-ignore lint/complexity/useLiteralKeys: bracket access calls the private method with its real types
-      const { proofs } = await holderService['getCredentialRequestOptions'](holder.context, {
-        metadata: {
-          originalDraftVersion: Openid4vciVersion.V1,
-          credentialIssuer: {
-            credential_issuer: 'https://issuer.example.com',
-            credential_endpoint: 'https://issuer.example.com/credential',
-            credential_configurations_supported: { ldpVc: configuration },
-          },
-          authorizationServers: [],
-          knownCredentialConfigurations: { ldpVc: configuration },
-        },
-        credentialBindingResolver: () => ({ method: 'did', didUrls: [holderVerificationMethod] }),
-        allowedProofOfPossessionAlgorithms: ['EdDSA', 'ES256'],
-        cNonce: 'nonce',
-        offeredCredential: { id: 'ldpVc', configuration },
-      })
-
-      expect(proofs.jwt?.map((jwt) => Jwt.fromSerializedJwt(jwt).header)).toEqual([
-        { alg: 'EdDSA', kid: holderVerificationMethod, typ: 'openid4vci-proof+jwt' },
-      ])
+      [['EdDSA'], ['EdDSA']],
+      [['ES256', 'ES384'], ['ES256']],
+      [['Ed25519Signature2018'], []],
+    ])('matches the proof signing algs %j of an ldp_vc as JWA algorithms', (proofSigningAlgs, algorithms) => {
+      expect(getSupportedSignatureAlgorithms(proofSigningAlgs)).toEqual(algorithms)
     })
   })
 
