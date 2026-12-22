@@ -163,7 +163,7 @@ function getPresentableMatch(
     : unmatched
 }
 
-// RFC 0882 makes presenting a dc+sd-jwt without cnf a MAY, and core always adds a KB-JWT
+// RFC 0882 permits a dc+sd-jwt without a KB-JWT when holder binding is not required, but core always adds one
 function isPresentable(format: string, credential: unknown, createdDids: string[]): boolean {
   if (format === 'dc+sd-jwt') return (credential as SdJwtVc).holder !== undefined
   if (format === 'ldp_vc' && !isLdpVcCredential(credential)) return false
@@ -837,8 +837,8 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
   // RFC 0882 ldp_vc: a VerifiablePresentation of one Data Integrity credential, with one proof by the holder DID.
   // The format covers VC Data Model 1.1 and 2.0, which core handles with different services. Core verifies the
   // presentation proof for the request nonce and audience with the authentication purpose, the credential proofs
-  // under the issuer, the trusted issuers and the holder to subject binding. The checks of the RFC that core does
-  // not make are made here.
+  // under the issuer, the trusted issuers and the holder to subject binding. This method adds the structure rules of
+  // the RFC that core does not check, and the Credo policy on status, expiry and age, which the RFC does not define.
   private async verifyLdpVc(
     agentContext: AgentContext,
     credentialQuery: DcqlCredentialQuery,
@@ -852,7 +852,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
       throw new CredoError(`Presentation for Credential Query '${credentialQuery.id}' must be a JSON object`)
     }
     if (!asArray(presentation.type).includes('VerifiablePresentation')) {
-      // RFC 0882 counts the missing challenge and domain of a bare credential as wrong values
+      // Credo policy: a bare credential has no challenge and domain, which counts as a wrong nonce or audience
       const credential = parseLdpVc(presentation)
       await this.assertTrustedIssuer(agentContext, getLdpVcIssuerId(credential), credential)
       throw new WrongNonceOrAudienceError(credentialQuery.id)
@@ -1096,9 +1096,10 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
 
   // Not W3cV2CredentialService.verifyPresentation: RFC 0882 binds through `cnf` only, and core resolves the signer
   // through a DID (fails a `cnf.jwk` signer) and requires it to be a `credentialSubject.id`. Core also accepts what the
-  // RFC rejects: a missing `typ`, several entries, a KB-JWT on the enveloped credential, an array `aud`, a selectively
-  // disclosable `nonce`, a stale `iat`, a missing `cnf`, a header `kid` other than `cnf.kid` and an unchecked
-  // `credentialStatus`. Its flat result also can't reject the whole response on a wrong `nonce` or `aud` (step 6).
+  // RFC does not permit: a missing `typ`, several entries, a KB-JWT on the enveloped credential, an array `aud`, a
+  // selectively disclosable `nonce`, a missing `cnf` and a header `kid` other than `cnf.kid`. Credo policy, which the
+  // RFC does not define, rejects a stale `iat` and a `credentialStatus`, and rejects the whole response on a wrong
+  // `nonce` or `aud`, which the flat result of core can't do.
   private async verifyW3cV2SdJwt(
     agentContext: AgentContext,
     credentialQuery: DcqlCredentialQuery,
@@ -1110,7 +1111,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
     }
 
     if (JsonEncoder.fromBase64Url(presentation.split('.')[0]).typ !== 'vp+sd-jwt') {
-      // RFC 0882 counts the missing vp+sd-jwt nonce and aud of a bare credential as wrong values
+      // Credo policy: a bare credential has no vp+sd-jwt nonce and aud, which counts as a wrong nonce or audience
       const credential = W3cV2SdJwtVerifiableCredential.fromCompact(presentation)
       await this.assertTrustedIssuer(agentContext, credential.resolvedCredential.issuerId, credential)
       throw new WrongNonceOrAudienceError(credentialQuery.id)
@@ -1158,7 +1159,7 @@ export class DidCommDcqlProofFormatService implements DidCommProofFormatService<
         throw new CredoError(`Enveloped credential claim '${claim}' must not be selectively disclosable`)
       }
     }
-    // RFC 0882 requires a status to be checked when present, and Credo has no status mechanism for W3C VC 2.0
+    // Credo policy, not an RFC 0882 rule: Credo has no status mechanism for W3C VC 2.0, so it rejects a status
     if (credential.resolvedCredential.credentialStatus !== undefined) {
       throw new CredoError("Enveloped credential 'credentialStatus' cannot be checked")
     }
@@ -1318,7 +1319,7 @@ function getLdpVcIssuerId(credential: LdpVcCredential): string {
     : credential.resolvedCredential.issuerId
 }
 
-// RFC 0882 requires a status to be checked when present, and Credo has no status mechanism for these credentials
+// Credo policy, not an RFC 0882 rule: Credo has no status mechanism for these credentials, so it rejects a status
 function assertNoLdpVcStatus(credential: LdpVcCredential): void {
   const { credentialStatus } =
     credential instanceof W3cJsonLdVerifiableCredential ? credential : credential.resolvedCredential
