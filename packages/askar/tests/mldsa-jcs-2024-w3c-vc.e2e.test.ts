@@ -1,7 +1,7 @@
+import { NativeAskar } from '@askar-ts/core'
 import { Agent, ClaimFormat, type W3cV2Credential, W3cV2DataIntegrityVerifiableCredential } from '@credo-ts/core'
 import { agentDependencies, getAgentConfig, getAskarStoreConfig } from '../../core/tests'
 import { AskarModule } from '../src/AskarModule'
-import { NativeAskar } from '@askar-ts/core'
 
 const mldsaParameters = [
   { algorithm: 'ML-DSA-44', cryptosuite: 'mldsa44-jcs-2024', idSuffix: '44' },
