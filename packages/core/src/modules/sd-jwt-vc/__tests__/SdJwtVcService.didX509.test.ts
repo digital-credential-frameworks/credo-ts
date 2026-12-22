@@ -278,12 +278,14 @@ describe('SdJwtVcService with did:x509 issuers', () => {
     })
 
     it('rejects a chain whose leaf key is not the key of the did url', async () => {
+      // The did:x509 resolver rejects the chain because it does not match the did's predicates; the
+      // cheap key comparison would also reject it, so either reason is acceptable.
       await expect(
         service().sign(agent.context, {
           payload: { vct: 'urn:example:vct' },
           issuer: { method: 'did', didUrl: `${didA}#0`, x5c: orgB.chain },
         })
-      ).rejects.toThrow(/does not match the key of the did url/)
+      ).rejects.toThrow(/does not match the key of the did url|invalid subject value|Unable to resolve did/)
     })
 
     it('rejects an x5c chain for a did that is not a did:x509', async () => {

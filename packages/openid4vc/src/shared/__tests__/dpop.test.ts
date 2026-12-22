@@ -1,4 +1,5 @@
 import { Jwt, Kms } from '@credo-ts/core'
+import { jwsHeaderFromSigner, signJwt } from '@owf/jose'
 import { getAgentContext } from '../../../../core/tests'
 import { NodeInMemoryKeyManagementStorage, NodeKeyManagementService } from '../../../../node/src'
 import { getOid4vcJwtSignCallback } from '../callbacks'
@@ -22,9 +23,11 @@ describe('getDpopOptions', () => {
 
     const getPublicKey = vi.spyOn(otherBackend, 'getPublicKey')
     const sign = vi.spyOn(otherBackend, 'sign')
-    const { jwt } = await getOid4vcJwtSignCallback(agentContext)(signer, {
-      header: { typ: 'dpop+jwt', alg: signer.alg, jwk: signer.publicJwk },
+    const { jwt } = await signJwt({
+      header: { ...jwsHeaderFromSigner(signer), typ: 'dpop+jwt' },
       payload: { htm: 'POST', htu: 'https://example.com', iat: 0, jti: 'jti' },
+      signer,
+      signJwsCallback: getOid4vcJwtSignCallback(agentContext),
     })
     // The backend is known, so no backend is scanned for the key
     expect(getPublicKey).not.toHaveBeenCalled()

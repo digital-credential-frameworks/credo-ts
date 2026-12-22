@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-
+import { askar } from '@askar-ts/nodejs'
 import { InjectionSymbols, JsonEncoder, JwsService, Kms } from '@credo-ts/core'
-import { askar } from '@openwallet-foundation/askar-nodejs'
 
 import { AskarModuleConfig, AskarMultiWalletDatabaseScheme } from '../../../../askar/src/AskarModuleConfig'
 import { AskarKeyManagementService } from '../../../../askar/src/kms/AskarKeyManagementService'

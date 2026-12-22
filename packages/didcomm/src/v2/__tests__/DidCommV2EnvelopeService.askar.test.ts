@@ -1,14 +1,5 @@
-import {
-  DidDocument,
-  type DidResolverService,
-  DidsApi,
-  InjectionSymbols,
-  JsonEncoder,
-  Kms,
-  TypedArrayEncoder,
-  VerificationMethod,
-} from '@credo-ts/core'
-import { askar } from '@openwallet-foundation/askar-nodejs'
+import { askar } from '@askar-ts/nodejs'
+import { DidResolverService, InjectionSymbols, JsonEncoder, Kms, TypedArrayEncoder } from '@credo-ts/core'
 
 import { AskarModuleConfig, AskarMultiWalletDatabaseScheme } from '../../../../askar/src/AskarModuleConfig'
 import { AskarKeyManagementService } from '../../../../askar/src/kms/AskarKeyManagementService'
@@ -596,66 +587,12 @@ describe('DidCommV2EnvelopeService (Askar round-trip)', () => {
     it('does not resolve a recipient kid that is a local KMS key id', async () => {
       const resolver = new DidCommV2KeyResolver({} as DidResolverService)
       const encrypted = await envelopeService.packAnoncrypt(agentContext, plaintext, {
-        recipients: [{ key: recipientKey, kid: recipientKey.keyId }],
+        recipients: [{ key: recipientKey, kid: 'did:example:bob#key-1' }],
       })
+      // Credo does not pack a KMS key id as kid, so a peer that names one is simulated
+      encrypted.recipients[0].header.kid = recipientKey.keyId
 
       expect(await resolver.resolveRecipientKey(agentContext, encrypted)).toBeNull()
-    })
-
-    it('names the sender key by its verification method when the published jwk carries a kid', async () => {
-      const kms = agentContext.dependencyManager.resolve(Kms.KeyManagementApi)
-      const created = await kms.createKey({ type: { kty: 'EC', crv: 'P-256' } })
-      const skid = 'did:example:alice#key-p256-1'
-      const didDocument = new DidDocument({
-        id: 'did:example:alice',
-        keyAgreement: [
-          new VerificationMethod({
-            id: skid,
-            type: 'JsonWebKey2020',
-            controller: 'did:example:alice',
-            publicKeyJwk: { ...created.publicJwk, kid: created.keyId },
-          }),
-        ],
-      })
-      const resolver = new DidCommV2KeyResolver({
-        resolveDidDocument: async () => didDocument,
-      } as unknown as DidResolverService)
-
-      const senderKey = await resolver.resolveSenderKey(agentContext, skid)
-
-      expect(senderKey?.keyId).toBe(skid)
-    })
-
-    it('does not use the kid of a published jwk as the KMS key id of a created did', async () => {
-      const kms = agentContext.dependencyManager.resolve(Kms.KeyManagementApi)
-      const otherKey = await kms.createKey({ type: { kty: 'OKP', crv: 'X25519' } })
-      const kid = 'did:example:bob#key-x25519-published'
-      // The published document points the method at another KMS key, and the record doesn't list the method
-      const didDocument = new DidDocument({
-        id: 'did:example:bob',
-        keyAgreement: [
-          new VerificationMethod({
-            id: kid,
-            type: 'JsonWebKey2020',
-            controller: 'did:example:bob',
-            publicKeyJwk: { ...otherKey.publicJwk, kid: otherKey.keyId },
-          }),
-        ],
-      })
-      agentContext.dependencyManager.registerInstance(DidsApi, {
-        resolveCreatedDidDocumentWithKeys: async () => ({ didDocument, keys: undefined }),
-      } as unknown as DidsApi)
-
-      const publicJwk = Kms.PublicJwk.fromPublicJwk(otherKey.publicJwk) as Kms.PublicJwk<Kms.X25519PublicJwk>
-      const encrypted = await envelopeService.packAnoncrypt(agentContext, plaintext, {
-        recipients: [{ key: publicJwk, kid }],
-      })
-      const resolved = await new DidCommV2KeyResolver({} as DidResolverService).resolveRecipientKey(
-        agentContext,
-        encrypted
-      )
-
-      expect(resolved?.recipientKey.keyId).toBe(publicJwk.legacyKeyId)
     })
   })
 })

@@ -18,6 +18,7 @@ export const didcommBasicMessage = sqliteTable(
     threadId: text('thread_id'),
     parentThreadId: text('parent_thread_id'),
     protocolVersion: text('protocol_version'),
+    lang: text(),
   },
   (table) => [
     ...sqliteBaseRecordIndexes(table, 'didcommBasicMessage'),

@@ -10,7 +10,7 @@ import { injectable } from '../../plugins'
 import type { Query, QueryOptions } from '../../storage/StorageService'
 import { dateToSeconds, IntegrityVerifier, JsonEncoder, nowInSeconds, TypedArrayEncoder } from '../../utils'
 import { isAllowedHttpUrl } from '../../utils/uri'
-import { getPublicJwkFromVerificationMethod, parseDid } from '../dids'
+import { DidsApi, getPublicJwkFromVerificationMethod, parseDid } from '../dids'
 import { checkKmsKeyReferences, KeyManagementApi, PublicJwk } from '../kms'
 import { getStatusListSignerKeyPurposeOptions } from '../token-status-list/assertStatusListSignerKeyPurpose'
 import { TokenStatusListModuleConfig } from '../token-status-list/TokenStatusListModuleConfig'
@@ -42,7 +42,6 @@ import {
   getSdJwtVerifier,
   isDidX509,
   parseHolderBindingFromCredential,
-  resolveDidUrl,
   resolveSigningPublicJwkFromDidUrl,
   setJwkAlgFromJwtHeader,
 } from './utils'
@@ -523,7 +522,35 @@ export class SdJwtVcService {
 
       let publicJwk: PublicJwk
       if (forSigning) {
-        publicJwk = await resolveSigningPublicJwkFromDidUrl(agentContext, issuer.didUrl)
+        if (didX509 && issuer.x5c) {
+          // did:x509 can only be resolved with its certificate chain as evidence, and its resolver does
+          // not allow using a stored did record. Resolve with the chain to locate the key, then bind the
+          // KMS key id from the created did record so the key can be used for signing.
+          const { verificationMethod } = await agentContext.dependencyManager
+            .resolve(DidsApi)
+            .dereferenceVerificationMethod(issuer.didUrl, {
+              allowedPurposes: ['assertionMethod'],
+              resolutionOptions: getDidX509ResolutionOptions(issuer.x5c),
+            })
+          publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
+
+          const didsApi = agentContext.dependencyManager.resolve(DidsApi)
+          const did = parseDid(issuer.didUrl).did
+          const [didRecord] = await didsApi.getCreatedDids({ did })
+          if (!didRecord) {
+            throw new SdJwtVcError(`Created did '${did}' not found for signing`)
+          }
+          // Match the key from the stored record to get the KMS key id for signing.
+          const fragment = parseDid(issuer.didUrl).fragment
+          const matchingKey = didRecord.keys?.find(
+            (recordKey) =>
+              recordKey.didDocumentRelativeKeyId === `#${fragment}` || recordKey.didDocumentRelativeKeyId === fragment
+          )
+          publicJwk.keyId = matchingKey?.kmsKeyId ?? publicJwk.legacyKeyId
+          publicJwk.kmsBackend = matchingKey?.kmsBackend
+        } else {
+          publicJwk = await resolveSigningPublicJwkFromDidUrl(agentContext, issuer.didUrl)
+        }
 
         // Cheap consistency check, so we don't issue a credential no verifier will be able to resolve. The did
         // is fully validated against the chain by the did resolver at verification time.
@@ -534,12 +561,12 @@ export class SdJwtVcService {
         }
       } else {
         // For did:x509 the did can only be resolved (and thus verified) with the certificate chain
-        const { verificationMethod } = await resolveDidUrl(
-          agentContext,
-          issuer.didUrl,
-          undefined,
-          issuer.x5c ? getDidX509ResolutionOptions(issuer.x5c) : undefined
-        )
+        const { verificationMethod } = await agentContext.dependencyManager
+          .resolve(DidsApi)
+          .dereferenceVerificationMethod(issuer.didUrl, {
+            allowedPurposes: ['assertionMethod'],
+            resolutionOptions: issuer.x5c ? getDidX509ResolutionOptions(issuer.x5c) : undefined,
+          })
         publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
       }
 
@@ -852,7 +879,9 @@ export class SdJwtVcService {
       }
 
       const didUrl = getIssuerDidUrl(statusListIssuerDid, header.kid)
-      const { verificationMethod } = await resolveDidUrl(agentContext, didUrl)
+      const { verificationMethod } = await agentContext.dependencyManager
+        .resolve(DidsApi)
+        .dereferenceVerificationMethod(didUrl, { allowedPurposes: ['assertionMethod'] })
       const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
       setJwkAlgFromJwtHeader(publicJwk, header.alg)
       return getSdJwtVerifier(agentContext, publicJwk)(data, signatureBase64Url)

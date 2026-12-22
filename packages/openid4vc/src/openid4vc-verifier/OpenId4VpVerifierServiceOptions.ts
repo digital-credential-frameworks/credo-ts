@@ -85,6 +85,11 @@ export interface OpenId4VpCreateAuthorizationRequestOptions {
   responseMode?: ResponseMode
 
   /**
+   * Custom scheme including `://` or https url the authorization request uri starts with, `openid4vp://` by default.
+   */
+  baseUri?: string
+
+  /**
    * Redirect uri that should be used in the authorization response. This will be included in both error and success
    * responses. It can prevent session fixation, and allows to continue the flow in the browser after redirect.
    *
@@ -147,7 +152,10 @@ export interface OpenId4VpVerifyAuthorizationResponseOptions {
 }
 
 export interface OpenId4VpCreateAuthorizationRequestReturn {
-  authorizationRequest: string
+  /**
+   * The URI to pass to the wallet. For a DC API or IAE request, the JSON object to pass to the wallet instead.
+   */
+  authorizationRequest: Awaited<ReturnType<typeof createOpenid4vpAuthorizationRequest>>['authorizationRequest']
   verificationSession: OpenId4VcVerificationSessionRecord
   // TODO: type needs to be exported. It can also be a JAR object, so we use
   // return value for now

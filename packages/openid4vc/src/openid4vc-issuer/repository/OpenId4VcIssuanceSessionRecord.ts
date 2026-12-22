@@ -49,6 +49,11 @@ export interface OpenId4VcIssuanceSessionWalletAttestation {
    * must match in later requests as well.
    */
   confirmationJwkThumbprint?: string
+
+  /**
+   * The latest wallet attestation JWT that Credo verified for this session.
+   */
+  clientAttestationJwt?: string
 }
 
 export interface OpenId4VcIssuanceSessionAuthorization {
@@ -234,11 +239,11 @@ export interface OpenId4VcIssuanceSessionRecordTransaction {
 
   /**
    * The holder binding that should be used for the credentials in this
-   * transaction.
+   * transaction. The key attestation `jwt` is not stored on transactions created before 0.8.
    *
    * @since 0.6.3
    */
-  holderBinding?: VerifiedOpenId4VcCredentialHolderBinding
+  holderBinding?: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>
 
   /**
    * The time until which this transaction is deferred. This is based on

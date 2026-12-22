@@ -5,6 +5,7 @@ import {
   AgentConfig,
   DidDocumentBuilder,
   didDocumentToNumAlgo2Did,
+  didToNumAlgo2DidDocument,
   getEd25519VerificationKey2018,
   getX25519KeyAgreementKey2019,
   Kms,
@@ -12,7 +13,7 @@ import {
   NewDidCommV2ServiceEndpoint,
   TypedArrayEncoder,
 } from '../../../core/src/index'
-import type { DidDocumentService, IndyAgentService } from '../../../core/src/modules/dids'
+import type { DidDocumentService, DidResolverService, IndyAgentService } from '../../../core/src/modules/dids'
 import { DidDocument, VerificationMethod } from '../../../core/src/modules/dids'
 import { DidsApi } from '../../../core/src/modules/dids/DidsApi'
 import { DidCommV1Service } from '../../../core/src/modules/dids/domain/service/DidCommV1Service'
@@ -881,6 +882,40 @@ describe('DidCommMessageSender', () => {
 
         expect(transportServiceFindSessionMock).toHaveBeenCalledWith(connection.id, { includeSingleResponse: false })
       })
+
+      test('queues the message under the did:key of a verkey recipient', async () => {
+        didResolverServiceResolveDidServicesMock.mockResolvedValue([queueService])
+        const addMessageSpy = vi.spyOn(didCommModuleConfig.queueTransportRepository, 'addMessage')
+
+        await messageSender.sendPackage(agentContext, {
+          connection,
+          encryptedMessage,
+          recipientKey: '8HH5gYEeNc3z7PYXmd54d4x6qAfCNrqQqEB3nS7Zfu7K',
+        })
+
+        expect(addMessageSpy).toHaveBeenCalledWith(
+          agentContext,
+          expect.objectContaining({ recipientDids: [`did:key:${recipientKey.fingerprint}`] })
+        )
+      })
+
+      test('queues the message under the recipient DID that a v2 forward names in next', async () => {
+        // A mediator passes the `next` DID of a v2 forward as the recipient. It is not a verkey.
+        const recipientDid = 'did:peer:2.Ez6LSbysY2xFMRpGMhb7tFTLMpeuPRaqaWM1yECx2AtzE3KCc'
+        didResolverServiceResolveDidServicesMock.mockResolvedValue([queueService])
+        const addMessageSpy = vi.spyOn(didCommModuleConfig.queueTransportRepository, 'addMessage')
+
+        await messageSender.sendPackage(agentContext, { connection, encryptedMessage, recipientKey: recipientDid })
+
+        expect(addMessageSpy).toHaveBeenCalledWith(
+          agentContext,
+          expect.objectContaining({
+            connectionId: connection.id,
+            recipientDids: [recipientDid],
+            payload: encryptedMessage,
+          })
+        )
+      })
     })
 
     test('prioritizes services whose scheme is listed in transportPriority over ones that are not', async () => {
@@ -1147,8 +1182,12 @@ describe('DidCommMessageSender', () => {
       const actual = await vi.importActual<typeof import('../services/DidCommDocumentService')>(
         '../services/DidCommDocumentService'
       )
-      mockFunction(didCommDocumentService.expandV2EndpointIfRoutingDid).mockImplementation(
-        actual.DidCommDocumentService.prototype.expandV2EndpointIfRoutingDid
+      // The mediator DID of the endpoint is resolved, here by decoding it as the did:peer resolver does
+      const endpointDocumentService = new actual.DidCommDocumentService({
+        resolveDidDocument: async (_: unknown, did: string) => didToNumAlgo2DidDocument(did),
+      } as unknown as DidResolverService)
+      mockFunction(didCommDocumentService.expandV2EndpointIfRoutingDid).mockImplementation((...args) =>
+        endpointDocumentService.expandV2EndpointIfRoutingDid(...args)
       )
       const didCommModuleConfig = new DidCommModuleConfig({
         queueTransportRepository: new InMemoryQueueTransportRepository(),

@@ -12,7 +12,6 @@ import {
   extractPresentationsWithDescriptorsFromSubmission,
   type GetTrustedIssuersForCredential,
   getDomainFromUrl,
-  Hasher,
   type HashName,
   InjectionSymbols,
   inject,
@@ -62,7 +61,6 @@ import {
   Openid4vpVerifier,
   type ParsedOpenid4vpAuthorizationResponse,
   type TransactionDataHashesCredentials,
-  zOpenid4vpAuthorizationResponse,
 } from '@openid4vc/openid4vp'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import type {
@@ -180,6 +178,14 @@ export class OpenId4VpVerifierService {
       )
     }
 
+    if (options.dcql) {
+      try {
+        agentContext.dependencyManager.resolve(DcqlService).validateDcqlQuery(options.dcql.query)
+      } catch (error) {
+        throw new CredoError(`Invalid DCQL query: ${error.message}`, { cause: error })
+      }
+    }
+
     // For now we only support presentations with holder binding.
     if (options.dcql?.query.credentials.some((c) => c.require_cryptographic_holder_binding === false)) {
       throw new CredoError(
@@ -191,6 +197,10 @@ export class OpenId4VpVerifierService {
       throw new CredoError(
         "'authorizationResponseRedirectUri' cannot be be used with response mode 'dc_api' and 'dc_api.jwt'."
       )
+    }
+
+    if (isDcApiRequest && options.baseUri) {
+      throw new CredoError("'baseUri' cannot be used with response mode 'dc_api' and 'dc_api.jwt'.")
     }
 
     if (typeof options.expirationInSeconds !== 'undefined' && options.expirationInSeconds <= 0) {
@@ -269,7 +279,7 @@ export class OpenId4VpVerifierService {
         clientIdPrefix = 'x509_hash'
         clientId = await calculateX509HashClientIdPrefixValue({
           x509Certificate: leafCertificate.rawCertificate,
-          hash: Hasher.hash,
+          hash: getOid4vcCallbacks(agentContext).hash,
         })
       } else {
         if (!leafCertificate.sanDnsNames.includes(getDomainFromUrl(authorizationResponseUrl))) {
@@ -326,8 +336,6 @@ export class OpenId4VpVerifierService {
       verifier: options.verifier,
       authorizationResponseUrl,
       version,
-
-      // TODO: we don't validate the DCQL query when creating a request i think?
       dcqlQuery: options.dcql?.query,
     })
 
@@ -347,7 +355,8 @@ export class OpenId4VpVerifierService {
     const expiresAt = utils.addSecondsToDate(createdAt, expiresInSeconds)
 
     const openid4vpVerifier = this.getOpenid4vpVerifier(agentContext)
-    const authorizationRequest = await openid4vpVerifier.createOpenId4vpAuthorizationRequest({
+    const authorizationRequest = await openid4vpVerifier.createOpenid4vpAuthorizationRequest({
+      scheme: options.baseUri,
       jar: jwtIssuer
         ? {
             jwtSigner: jwtIssuer,
@@ -491,11 +500,8 @@ export class OpenId4VpVerifierService {
         verificationSession,
       }
     } catch (error) {
-      const parsed = zOpenid4vpAuthorizationResponse.safeParse(
-        parsedAuthorizationResponse?.authorizationResponsePayload
-      )
-
-      verificationSession.authorizationResponsePayload = parsed.success ? parsed.data : undefined
+      verificationSession.rawInvalidAuthorizationResponsePayload =
+        parsedAuthorizationResponse?.authorizationResponsePayload ?? authorizationResponse
       verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
 
@@ -669,7 +675,11 @@ export class OpenId4VpVerifierService {
               error: Oauth2ErrorCodes.InvalidRequest,
               error_description: 'Presentation submission does not satisfy presentation request.',
             },
-            { cause: error }
+            // The error no longer appends the message of its cause, which the session error message needs
+            {
+              cause: error,
+              internalMessage: `Presentation submission does not satisfy presentation request. ${error instanceof Error ? error.message : ''}`,
+            }
           )
         }
       }
@@ -744,7 +754,11 @@ export class OpenId4VpVerifierService {
               error: Oauth2ErrorCodes.InvalidRequest,
               error_description: 'Presentation submission does not satisfy presentation request.',
             },
-            { cause: error }
+            // The error no longer appends the message of its cause, which the session error message needs
+            {
+              cause: error,
+              internalMessage: `Presentation submission does not satisfy presentation request. ${error instanceof Error ? error.message : ''}`,
+            }
           )
         }
 
@@ -769,6 +783,7 @@ export class OpenId4VpVerifierService {
         presentationExchange: pexResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error
@@ -787,6 +802,7 @@ export class OpenId4VpVerifierService {
         verifiedAuthorizationResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
       await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error

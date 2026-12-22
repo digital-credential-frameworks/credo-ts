@@ -4,25 +4,22 @@ import {
   CredoError,
   DidsApi,
   JweService,
-  JwsService,
   Jwt,
-  JwtPayload,
   Kms,
   TypedArrayEncoder,
   X509Certificate,
   X509Module,
 } from '@credo-ts/core'
-import type { AuthorizationServerMetadata, Jwk } from '@openid4vc/oauth2'
+import type { AuthorizationServerMetadata } from '@openid4vc/oauth2'
 import {
-  calculateJwkThumbprint,
   createDpopHeadersForRequest,
-  HashAlgorithm,
   Oauth2AuthorizationServer,
   Oauth2Error,
   Oauth2ResourceServer,
   preAuthorizedCodeGrantIdentifier,
 } from '@openid4vc/oauth2'
 import { AuthorizationFlow, Openid4vciClient } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, type Jwk } from '@owf/jose'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
 import { setupNockToExpress } from '../../../tests/nockToExpress'
@@ -255,12 +252,15 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(signedMetadata.payload.additionalClaims.issuer_info).toEqual(issuerInfo)
 
     const issuerUrl = `${issuanceBaseUrl}/${created.issuerId}`
-    await expect(holder.agent.openid4vc.holder.resolveIssuerMetadata(issuerUrl)).rejects.toThrow(
-      'No trusted certificate was found'
+    const untrustedCertificateError = {
+      cause: expect.objectContaining({ message: expect.stringContaining('No trusted certificate was found') }),
+    }
+    await expect(holder.agent.openid4vc.holder.resolveIssuerMetadata(issuerUrl)).rejects.toMatchObject(
+      untrustedCertificateError
     )
     await expect(
       holder.agent.openid4vc.holder.resolveIssuerMetadata(issuerUrl, { signedMetadata: 'required' })
-    ).rejects.toThrow('No trusted certificate was found')
+    ).rejects.toMatchObject(untrustedCertificateError)
     const unsignedMetadata = await holder.agent.openid4vc.holder.resolveIssuerMetadata(issuerUrl, {
       signedMetadata: 'disallowed',
     })
@@ -357,21 +357,16 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       callbacks: {
         ...getOid4vcCallbacks(issuer.agent.context),
 
-        signJwt: async (_signer, { header, payload }) => {
-          const jwsService = issuer.agent.dependencyManager.resolve(JwsService)
-          const compact = await jwsService.createJwsCompact(issuer.agent.context, {
-            key: { keyId: authorizationServerKey.keyId },
-            payload: JwtPayload.fromJson(payload),
-            protectedHeaderOptions: {
-              ...header,
-              jwk: undefined,
-              alg: 'ES256',
-              kid: 'first',
-            },
+        signJws: async (_signer, { signingInputBytes }) => {
+          const { signature } = await issuer.agent.kms.sign({
+            keyId: authorizationServerKey.keyId,
+            algorithm: 'ES256',
+            data: signingInputBytes,
+            expectedPublicJwk: authorizationServerKey.publicJwk,
           })
 
           return {
-            jwt: compact,
+            signature: TypedArrayEncoder.toBase64Url(signature),
             signerJwk: authorizationServerKey.publicJwk as Jwk,
           }
         },
@@ -405,11 +400,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
           additionalAccessTokenPayload: {
             issuer_state: 'dbf99eea-0131-48b0-9022-17f7ebe25ea7',
           },
-          signer: {
-            method: 'jwk',
-            publicJwk: authorizationServerJwk.toJson() as Jwk,
-            alg: 'ES256',
-          },
+          signer: { method: 'custom', alg: 'ES256', kid: 'first' },
         })
       )
     )
@@ -836,7 +827,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       typ: 'at+jwt',
       alg: 'EdDSA',
       kid: await calculateJwkThumbprint({
-        hashAlgorithm: HashAlgorithm.Sha256,
+        hashAlgorithm: 'sha-256',
         hashCallback: getOid4vcCallbacks(holderTenant1.context).hash,
         jwk: openIdIssuerTenant1.accessTokenKey?.publicJwk as Jwk,
       }),
@@ -845,7 +836,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(payload.toJson()).toEqual({
       cnf: {
         jkt: await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(holderTenant1.context).hash,
           jwk: tokenResponseTenant1.dpop?.jwk.toJson() as Jwk,
         }),
@@ -925,7 +916,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     const advertisedRequestEncryptionJwk = {
       ...requestEncryptionPublicJwk,
       kid: await calculateJwkThumbprint({
-        hashAlgorithm: HashAlgorithm.Sha256,
+        hashAlgorithm: 'sha-256',
         hashCallback: getOid4vcCallbacks(holderTenant.context).hash,
         jwk: requestEncryptionPublicJwk as Jwk,
       }),
@@ -959,7 +950,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       'credential',
       await encrypt(advertisedRequestEncryptionJwk as Jwk, {
         credential_identifier: 'never-granted',
-        proofs: { jwt: ['ey.ey.S'] },
+        proofs: { jwt: ['eyJhbGciOiJFUzI1NiJ9.e30.c2ln'] },
       })
     )
     expect(decryptedResponse.status).toBe(400)
@@ -1101,7 +1092,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     )
     expect(jweHeader.kid).toEqual(
       await calculateJwkThumbprint({
-        hashAlgorithm: HashAlgorithm.Sha256,
+        hashAlgorithm: 'sha-256',
         hashCallback: getOid4vcCallbacks(holderTenant.context).hash,
         jwk: publicJwk as Jwk,
       })
@@ -1191,7 +1182,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       },
       body: JSON.stringify({
         credential_identifier: 'never-granted',
-        proofs: { jwt: ['ey.ey.S'] },
+        proofs: { jwt: ['eyJhbGciOiJFUzI1NiJ9.e30.c2ln'] },
       }),
     })
 

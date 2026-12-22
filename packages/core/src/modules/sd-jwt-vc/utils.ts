@@ -4,10 +4,8 @@ import type { HashName } from '../../crypto'
 import { CredoError } from '../../error'
 import { TypedArrayEncoder } from '../../utils'
 import {
-  type DidDocument,
   type DidPurpose,
   type DidResolutionOptions,
-  DidResolverService,
   DidsApi,
   getPublicJwkFromVerificationMethod,
   parseDid,
@@ -50,38 +48,6 @@ export function getDidX509ResolutionOptions(x5c: X509Certificate[]): DidResoluti
     useLocalCreatedDidRecord: false,
   }
 }
-
-export async function resolveDidUrl(
-  agentContext: AgentContext,
-  didUrl: string,
-  purposes: DidPurpose[] = ['assertionMethod'],
-  resolutionOptions?: DidResolutionOptions
-) {
-  const didResolver = agentContext.dependencyManager.resolve(DidResolverService)
-
-  let didDocument: DidDocument
-  if (resolutionOptions) {
-    const { didDocument: resolvedDidDocument, didResolutionMetadata } = await didResolver.resolve(
-      agentContext,
-      didUrl,
-      resolutionOptions
-    )
-    if (!resolvedDidDocument) {
-      throw new CredoError(
-        `Unable to resolve did document for did '${didUrl}': ${didResolutionMetadata.error} ${didResolutionMetadata.message}`
-      )
-    }
-    didDocument = resolvedDidDocument
-  } else {
-    didDocument = await didResolver.resolveDidDocument(agentContext, didUrl)
-  }
-
-  return {
-    verificationMethod: didDocument.dereferenceKey(didUrl, purposes),
-    didDocument,
-  }
-}
-
 /**
  * The KMS key id of the holder key of a stored credential. Records stored before the key id was stored use the legacy key id.
  */
@@ -110,7 +76,9 @@ export async function extractKeyFromHolderBinding(
     if (forSigning) {
       publicJwk = await resolveSigningPublicJwkFromDidUrl(agentContext, holder.didUrl)
     } else {
-      const { verificationMethod, didDocument } = await resolveDidUrl(agentContext, holder.didUrl, didPurposes)
+      const { verificationMethod, didDocument } = await agentContext.dependencyManager
+        .resolve(DidsApi)
+        .dereferenceVerificationMethod(holder.didUrl, { allowedPurposes: didPurposes ?? ['assertionMethod'] })
       publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
       did = didDocument.id
     }

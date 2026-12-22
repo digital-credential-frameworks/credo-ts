@@ -1,6 +1,6 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { X509Certificate } from '@credo-ts/core'
-import { CredoError, X509ModuleConfig, X509Service } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
+import { CredoError, JwsMalformedError, X509Error, X509ModuleConfig, X509Service } from '@credo-ts/core'
 import { AskarKeyManagementService, AskarModuleConfig, transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
 import { AskarStoreManager } from '../../../../askar/src/AskarStoreManager'
 import { NodeFileSystem } from '../../../../node/src/NodeFileSystem'
@@ -394,6 +394,29 @@ describe('JwsService', () => {
       ).rejects.toThrow('Unable to verify JWS, no signatures present in JWS.')
     })
 
+    it.each([
+      { failure: 'a value that is not a compact JWS', jws: '<html><body>leaked page</body></html>' },
+      {
+        failure: 'a protected header that is not JSON',
+        jws: `${TypedArrayEncoder.toBase64Url(TypedArrayEncoder.fromUtf8String('leaked header'))}.e30.c2ln`,
+      },
+      { failure: 'a protected header without alg', jws: `${JsonEncoder.toBase64Url({ typ: 'leaked' })}.e30.c2ln` },
+      {
+        failure: 'an x5c header that is not an array',
+        jws: `${JsonEncoder.toBase64Url({ alg: 'ES256', x5c: 'leaked' })}.e30.c2ln`,
+      },
+      {
+        failure: 'a jwk header that is not an object',
+        jws: `${JsonEncoder.toBase64Url({ alg: 'ES256', jwk: 'leaked' })}.e30.c2ln`,
+      },
+    ])('throws a JwsMalformedError without the JWS for $failure', async ({ jws }) => {
+      const error = await jwsService.verifyJws(agentContext, { jws }).catch((error) => error)
+
+      expect(error).toBeInstanceOf(JwsMalformedError)
+      // The message and the causes.
+      expect(error.inspect()).not.toContain('leaked')
+    })
+
     it('throws an error if provided jws signer is of different method than allowed jws signer', async () => {
       await expect(
         jwsService.verifyJws(agentContext, {
@@ -454,18 +477,18 @@ describe('JwsService', () => {
       ).rejects.toThrow('Error during parsing of x509 certificate')
 
       // No trusted cert
-      await expect(
-        jwsService.verifyJws(agentContext, {
-          jws: signed,
-          allowedJwsSignerMethods: ['x5c'],
-          jwsSigner: {
-            method: 'x5c',
-            x5c: [didJwsz6MkfCertificate.toString('base64url')],
-            jwk: didJwsz6MkfKey,
-          },
-          trustedCertificates: [didJwsz6MkvCertificate.toString('base64url')],
-        })
-      ).rejects.toThrow('No trusted certificate was found while validating the X.509 chain')
+      const untrustedChain = jwsService.verifyJws(agentContext, {
+        jws: signed,
+        allowedJwsSignerMethods: ['x5c'],
+        jwsSigner: {
+          method: 'x5c',
+          x5c: [didJwsz6MkfCertificate.toString('base64url')],
+          jwk: didJwsz6MkfKey,
+        },
+        trustedCertificates: [didJwsz6MkvCertificate.toString('base64url')],
+      })
+      await expect(untrustedChain).rejects.toBeInstanceOf(X509Error)
+      await expect(untrustedChain).rejects.toThrow('No trusted certificate was found while validating the X.509 chain')
     })
   })
 })

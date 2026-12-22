@@ -9,6 +9,7 @@ import {
   InjectionSymbols,
   inject,
   injectable,
+  isShortFormDidPeer4,
   JsonEncoder,
   JsonTransformer,
   Kms,
@@ -37,7 +38,9 @@ import {
   supportsIncomingMessageType,
 } from '../../util/messageType'
 import { parseInvitationShortUrl } from '../../util/parseInvitation'
+import { recordFormDid } from '../../util/recordForm'
 import { buildV2PlaintextFromMessage } from '../../v2/plaintextBuilder'
+import { DidCommV2KeyResolver } from '../../v2/resolveV2Keys'
 import type { DidCommV2Attachment, DidCommV2KeyAgreementJwk } from '../../v2/types'
 import { DidCommConnectionRecord, DidCommDidExchangeState, DidCommHandshakeProtocol } from '../connections'
 import { DidCommConnectionsApi } from '../connections/DidCommConnectionsApi'
@@ -369,7 +372,8 @@ export class DidCommOutOfBandApi {
       // Reuse existing DID (e.g. from first connection in bidirectional setup)
       const didsApi = this.agentContext.dependencyManager.resolve(DidsApi)
       const { didDocument } = await didsApi.resolveCreatedDidDocumentWithKeys(config.ourDid)
-      did = config.ourDid
+      // A did:peer:4 given in its short form is sent in its long form, as the peer can only resolve that
+      did = recordFormDid(didDocument)
       // Collect fingerprints for all recipient keys (Ed25519 + X25519) without
       // requiring birational derivation. With independent keys the X25519 key is
       // not derived from the Ed25519 key, so mapX25519ToEd25519 would fail.
@@ -635,6 +639,18 @@ export class DidCommOutOfBandApi {
     const messages = outOfBandInvitation.getRequests()
     const isV2Invitation = !!outOfBandInvitation.v2Invitation
 
+    // A did:peer:4 named by its short form only resolves once its long form is stored
+    const v2From = outOfBandInvitation.v2Invitation?.from
+    if (
+      v2From &&
+      isShortFormDidPeer4(v2From) &&
+      (await this.agentContext.resolve(DidCommV2KeyResolver).toRecordFormDid(this.agentContext, v2From)) === v2From
+    ) {
+      throw new CredoError(
+        `The DIDComm v2 invitation is from the short form of a did:peer:4 whose long form is not known: '${v2From}'`
+      )
+    }
+
     const isConnectionless = handshakeProtocols === undefined || handshakeProtocols.length === 0
 
     if (
@@ -813,9 +829,15 @@ export class DidCommOutOfBandApi {
 
     // V2 OOB: reuse or create a connection with protocol None, no handshake messages sent
     if (outOfBandInvitation.v2Invitation) {
+      // Connections name the inviter by the long form of a known short form did:peer:4
+      const invitationDid = reuseConnection
+        ? await this.agentContext
+            .resolve(DidCommV2KeyResolver)
+            .toRecordFormDid(this.agentContext, outOfBandInvitation.v2Invitation.from)
+        : undefined
       // A hung-up or v1 connection keeps its invitationDid but cannot carry the v2 pthid
-      const existingConnection = reuseConnection
-        ? (await this.connectionsApi.findByInvitationDid(outOfBandInvitation.v2Invitation.from)).find(
+      const existingConnection = invitationDid
+        ? (await this.connectionsApi.findByInvitationDid(invitationDid)).find(
             ({ didcommVersion, did, theirDid }) => didcommVersion === 'v2' && did && theirDid
           )
         : undefined

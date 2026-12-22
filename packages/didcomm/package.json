@@ -18,10 +18,10 @@
       "./package.json": "./package.json"
     }
   },
-  "homepage": "https://github.com/openwallet-foundation/credo-ts/tree/main/packages/didcomm",
+  "homepage": "https://github.com/digital-credential-frameworks/credo-ts/tree/main/packages/didcomm",
   "repository": {
     "type": "git",
-    "url": "https://github.com/openwallet-foundation/credo-ts",
+    "url": "https://github.com/digital-credential-frameworks/credo-ts",
     "directory": "packages/didcomm"
   },
   "scripts": {
@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@animo-id/pex": "catalog:",
-    "@openwallet-foundation/askar-nodejs": "catalog:",
+    "@askar-ts/nodejs": "catalog:",
     "@sphereon/pex-models": "catalog:",
     "@types/luxon": "^3.7.6",
     "reflect-metadata": "catalog:",

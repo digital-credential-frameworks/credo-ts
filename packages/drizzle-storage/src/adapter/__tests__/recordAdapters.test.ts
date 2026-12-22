@@ -324,6 +324,8 @@ const testCases: AdapterTestCase[] = [
         sentTime: '2026-01-01T00:00:00.000Z',
         threadId: 'thread-id',
         parentThreadId: 'parent-thread-id',
+        protocolVersion: 'v2',
+        lang: 'en',
       }),
   },
   {
