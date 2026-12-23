@@ -579,6 +579,24 @@ export class OpenId4VciHolderService {
         return [id, offeredCredentialConfigurations[id]] as const
       }) ?? Object.entries(offeredCredentialConfigurations)
 
+    // Checked for all credentials before the first request, so an unsupported one doesn't leave the earlier ones issued but lost
+    for (const [id, configuration] of credentialConfigurationsToRequest) {
+      if (
+        !openId4VciSupportedCredentialFormats.includes(configuration.format as OpenId4VciSupportedCredentialFormats)
+      ) {
+        throw new CredoError(
+          `Requested credential with id '${id}' has format '${configuration.format}', but the wallet only supports the formats '${openId4VciSupportedCredentialFormats.join(', ')}'`
+        )
+      }
+
+      // TODO: remove once @openid4vc/openid4vci no longer accepts the legacy SD-JWT VC format 'vc+sd-jwt' with a 'vct'
+      if (configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
+        throw new CredoError(
+          `Requested credential with id '${id}' has format 'vc+sd-jwt' with a 'vct'. An SD-JWT VC must use format 'dc+sd-jwt'.`
+        )
+      }
+    }
+
     const responseEncryptionEnc = this.getCredentialResponseEncryptionEnc(
       agentContext,
       metadata,
@@ -1152,23 +1170,6 @@ export class OpenId4VciHolderService {
   ): OpenId4VciProofOfPossessionRequirements {
     const { credentialToRequest } = options
     const { configuration, id: configurationId } = credentialToRequest
-
-    if (!openId4VciSupportedCredentialFormats.includes(configuration.format as OpenId4VciSupportedCredentialFormats)) {
-      throw new CredoError(
-        [
-          `Requested credential with format '${credentialToRequest.configuration.format}',`,
-          `for the credential with id '${credentialToRequest.id},`,
-          `but the wallet only supports the following formats '${openId4VciSupportedCredentialFormats.join(', ')}'`,
-        ].join('\n')
-      )
-    }
-
-    // Before OpenID4VCI 1.0 an SD-JWT VC was issued with 'vc+sd-jwt', which is now only a W3C VC secured with SD-JWT
-    if (configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
-      throw new CredoError(
-        `Requested credential with id '${configurationId}' has format 'vc+sd-jwt' with a 'vct'. An SD-JWT VC must use format 'dc+sd-jwt'.`
-      )
-    }
 
     // For each of the supported algs, find the key types, then find the proof types
     const signatureSuiteRegistry = agentContext.dependencyManager.resolve(SignatureSuiteRegistry)

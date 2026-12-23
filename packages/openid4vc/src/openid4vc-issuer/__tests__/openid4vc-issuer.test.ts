@@ -2079,6 +2079,29 @@ describe('OpenId4VcIssuer', () => {
         preAuthorizedCodeFlowConfig: {},
       })
     ).resolves.toMatchObject({ credentialOffer: expect.any(String) })
+
+    // A credential deferred before Credo 0.8 can't be issued either
+    const { issuanceSession } = await issuer.openid4vc.issuer.createCredentialOffer({
+      issuerId: openId4VcIssuer.issuerId,
+      credentialConfigurationIds: [universityDegreeCredentialSdJwt.id],
+      preAuthorizedCodeFlowConfig: {},
+    })
+    issuanceSession.state = OpenId4VcIssuanceSessionState.CredentialRequestReceived
+    issuanceSession.transactions = [
+      { transactionId: 'tx', numberOfCredentials: 1, credentialConfigurationId: legacySdJwtVc.id },
+    ]
+    await expect(
+      issuer.context.dependencyManager
+        .resolve(OpenId4VcIssuerService)
+        .createDeferredCredentialResponse(issuer.context, {
+          issuanceSession,
+          deferredCredentialRequest: { transaction_id: 'tx' },
+          authorization: {
+            authorizationServer: 'https://authorization.com',
+            accessToken: { payload: { active: true, sub: 'something' }, value: 'the-access-token' },
+          },
+        })
+    ).rejects.toMatchObject({ errorResponse: { error: 'credential_request_denied' } })
   })
 
   it('re-signs the metadata with a stored x5c signer', async () => {

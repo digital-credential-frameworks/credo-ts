@@ -18,6 +18,7 @@ import {
   W3cV2Issuer,
   w3cDate,
 } from '@credo-ts/core'
+import { Openid4vciVersion } from '@openid4vc/openid4vci'
 import nock from 'nock'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
@@ -118,23 +119,48 @@ describe('OpenId4VcHolder', () => {
       }).proofTypes.jwt?.supportedSignatureAlgorithms
     }
 
-    it('rejects an SD-JWT VC credential configuration with format vc+sd-jwt', () => {
-      const holderService = holder.dependencyManager.resolve(OpenId4VciHolderService)
+    it('rejects an SD-JWT VC credential configuration with format vc+sd-jwt before requesting any credential', async () => {
+      const proofTypesSupported = { jwt: { proof_signing_alg_values_supported: ['EdDSA'] } }
+      const credentialConfigurationsSupported = {
+        pid: {
+          format: OpenId4VcCredentialFormatProfile.SdJwtDc,
+          vct: 'Pid',
+          proof_types_supported: proofTypesSupported,
+        },
+        legacySdJwtVc: {
+          format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
+          vct: 'UniversityDegreeCredential',
+          proof_types_supported: proofTypesSupported,
+        },
+      } satisfies Record<string, OpenId4VciCredentialConfigurationSupportedWithFormats>
+      const credentialBindingResolver = vi.fn()
 
-      expect(() =>
-        // biome-ignore lint/complexity/useLiteralKeys: bracket access calls the private method with its real types
-        holderService['getProofOfPossessionRequirements'](holder.context, {
-          credentialToRequest: {
-            id: 'legacySdJwtVc',
-            configuration: {
-              format: OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
-              vct: 'UniversityDegreeCredential',
-              proof_types_supported: { jwt: { proof_signing_alg_values_supported: ['EdDSA'] } },
+      await expect(
+        holder.openid4vc.holder.requestCredentials({
+          resolvedCredentialOffer: {
+            metadata: {
+              credentialIssuer: {
+                credential_issuer: 'https://issuer.example.com',
+                credential_endpoint: 'https://issuer.example.com/credential',
+                credential_configurations_supported: credentialConfigurationsSupported,
+              },
+              authorizationServers: [],
+              knownCredentialConfigurations: credentialConfigurationsSupported,
+              originalDraftVersion: Openid4vciVersion.V1,
             },
+            credentialOfferPayload: {
+              credential_issuer: 'https://issuer.example.com',
+              credential_configuration_ids: Object.keys(credentialConfigurationsSupported),
+            },
+            offeredCredentialConfigurations: credentialConfigurationsSupported,
           },
-          possibleProofOfPossessionSignatureAlgorithms: ['EdDSA'],
+          accessToken: 'access-token',
+          cNonce: 'c-nonce',
+          credentialBindingResolver,
         })
-      ).toThrow("Requested credential with id 'legacySdJwtVc' has format 'vc+sd-jwt' with a 'vct'.")
+      ).rejects.toThrow("Requested credential with id 'legacySdJwtVc' has format 'vc+sd-jwt' with a 'vct'.")
+      // The 'dc+sd-jwt' credential, which comes first, is not requested
+      expect(credentialBindingResolver).not.toHaveBeenCalled()
     })
 
     it.each([

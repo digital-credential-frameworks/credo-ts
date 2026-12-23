@@ -1338,6 +1338,64 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     })
   })
 
+  // TODO: remove when a storage migration updates verification sessions that requested an SD-JWT VC with 'vc+sd-jwt'
+  it('reads a verification session from before Credo 0.8 that requested an SD-JWT VC with vc+sd-jwt', async () => {
+    const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+    const signedSdJwtVc = await verifier.agent.sdJwtVc.sign({
+      holder: { method: 'did', didUrl: holder.kid },
+      issuer: { method: 'did', didUrl: verifier.kid },
+      payload: { vct: 'OpenBadgeCredential', university: 'innsbruck' },
+      disclosureFrame: { _sd: ['university'] },
+    })
+    await holder.agent.sdJwtVc.store({ record: SdJwtVcRecord.fromSdJwtVc(signedSdJwtVc) })
+
+    const credentialQuery = { id: 'OpenBadgeCredentialDescriptor', meta: { vct_values: ['OpenBadgeCredential'] } }
+    const { authorizationRequest, verificationSession } =
+      await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+        verifierId: openIdVerifier.verifierId,
+        requestSigner: { method: 'none' },
+        responseMode: 'direct_post',
+        dcql: { query: { credentials: [{ ...credentialQuery, format: 'dc+sd-jwt' }] } },
+      })
+
+    const resolvedAuthorizationRequest =
+      await holder.agent.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(authorizationRequest)
+    await holder.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
+      authorizationRequestPayload: resolvedAuthorizationRequest.authorizationRequestPayload,
+      dcql: {
+        credentials: holder.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
+          resolvedAuthorizationRequest.dcql.queryResult
+        ),
+      },
+    })
+    await waitForVerificationSessionRecordSubject(verifier.replaySubject, {
+      contextCorrelationId: verifier.agent.context.contextCorrelationId,
+      state: OpenId4VcVerificationSessionState.ResponseVerified,
+      verificationSessionId: verificationSession.id,
+    })
+
+    // Before Credo 0.8 the session could have requested the SD-JWT VC with 'vc+sd-jwt'
+    const verificationSessionRepository = verifier.agent.dependencyManager.resolve(
+      OpenId4VcVerificationSessionRepository
+    )
+    const storedVerificationSession = await verificationSessionRepository.getById(
+      verifier.agent.context,
+      verificationSession.id
+    )
+    storedVerificationSession.authorizationRequestPayload = {
+      ...storedVerificationSession.requestPayload,
+      dcql_query: { credentials: [{ ...credentialQuery, format: 'vc+sd-jwt' }] },
+    }
+    await verificationSessionRepository.update(verifier.agent.context, storedVerificationSession)
+
+    const { dcql } = await verifier.agent.openid4vc.verifier.getVerifiedAuthorizationResponse(verificationSession.id)
+    expect(dcql.presentations.OpenBadgeCredentialDescriptor[0]).toMatchObject({
+      claimFormat: ClaimFormat.SdJwtDc,
+      payload: { vct: 'OpenBadgeCredential' },
+    })
+  })
+
   it('e2e flow verifying a sd-jwt-vc whose vct extends the requested vct', async () => {
     const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
 
@@ -4581,6 +4639,63 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     await holder.agent.openid4vc.holder.declineOpenId4VpAuthorizationRequest({ authorizationRequestError: error })
     expect(await verifier.agent.openid4vc.verifier.getVerificationSessionById(verificationSession.id)).toMatchObject({
       state: OpenId4VcVerificationSessionState.Error,
+    })
+  })
+
+  // TODO: remove once @openid4vc/openid4vp only accepts OpenID4VP 1.0 requests, as it then rejects this request itself
+  it.each([
+    ['no typ', {}],
+    ['typ jwt', { typ: 'jwt' }],
+  ])('holder does not authenticate the client of a signed draft request without the JAR typ (%s)', async (_, typ) => {
+    const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
+
+    const { authorizationRequestObject } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
+      verifierId: openIdVerifier.verifierId,
+      requestSigner: { method: 'none' },
+      responseMode: 'direct_post',
+      dcql: { query: openBadgeDcqlQuery },
+      authorizationResponseRedirectUri: 'https://example.com/redirect',
+    })
+
+    // A draft 21 request, signed by the verifier's did without the 'oauth-authz-req+jwt' typ
+    const { dcql_query: _dcqlQuery, ...authorizationRequestWithoutDcql } = authorizationRequestObject as Record<
+      string,
+      unknown
+    >
+    const { jwt } = await signJwt({
+      signer: { method: 'did', didUrl: verifier.kid, alg: 'EdDSA', kid: verifier.publicJwk.keyId },
+      signJwsCallback: getOid4vcCallbacks(verifier.agent.context).signJws,
+      header: { alg: 'EdDSA', kid: verifier.kid, ...typ },
+      payload: {
+        ...authorizationRequestWithoutDcql,
+        client_id: verifier.did,
+        client_id_scheme: 'did',
+        client_metadata: { vp_formats: { jwt_vc_json: { alg: ['EdDSA'] } } },
+        presentation_definition: openBadgePresentationDefinition,
+      },
+    })
+
+    const error = await holder.agent.openid4vc.holder
+      .resolveOpenId4VpAuthorizationRequest({ client_id: verifier.did, request: jwt })
+      .catch((error) => error)
+
+    expect(error).toBeInstanceOf(Openid4vpAuthorizationRequestError)
+    expect(error).toMatchObject({
+      isClientAuthenticated: false,
+      errorResponse: {
+        error: 'invalid_request_object',
+        error_description: "Signed authorization request must have typ 'oauth-authz-req+jwt'",
+      },
+    })
+
+    // Declining doesn't follow the redirect of a client that isn't authenticated
+    const result = await holder.agent.openid4vc.holder.declineOpenId4VpAuthorizationRequest({
+      authorizationRequestError: error,
+    })
+    expect(result).toMatchObject({
+      serverResponse: { status: 200, body: { redirect_uri: 'https://example.com/redirect' } },
+      authorizationResponsePayload: { error: 'invalid_request_object' },
+      redirectUri: undefined,
     })
   })
 })

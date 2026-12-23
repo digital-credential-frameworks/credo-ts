@@ -3,6 +3,7 @@ import {
   ClaimFormat,
   CredoError,
   DidsApi,
+  JsonEncoder,
   JweService,
   Jwt,
   Kms,
@@ -639,11 +640,16 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       },
       body: JSON.stringify({
         credential_configuration_id: 'not-offered',
-        proofs: { jwt: ['ey.ey.S'] },
+        // Well-formed, so the request isn't rejected as malformed before the credential configuration is looked up
+        proofs: {
+          jwt: [
+            `${JsonEncoder.toBase64Url({ alg: 'ES256', typ: 'openid4vci-proof+jwt' })}.${JsonEncoder.toBase64Url({})}.c2ln`,
+          ],
+        },
       }),
     })
     expect(unknownConfigurationResponse.status).toBe(400)
-    expect(await unknownConfigurationResponse.json()).toMatchObject({ error: expect.any(String) })
+    expect(await unknownConfigurationResponse.json()).toMatchObject({ error: 'unknown_credential_configuration' })
 
     clearNock()
   })

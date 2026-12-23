@@ -31,6 +31,7 @@ import {
   Openid4vpClient,
   parseTransactionData,
 } from '@openid4vc/openid4vp'
+import { isJwtTyp } from '@owf/identity-common'
 import type { Jwk } from '@owf/jose'
 import type { OpenId4VpAuthorizationRequestPayload } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
@@ -167,6 +168,22 @@ export class OpenId4VpHolderService {
         new Oauth2ServerErrorResponseError({
           error: Oauth2ErrorCodes.InvalidRequest,
           error_description: `Client id prefix '${client.prefix}' is not supported`,
+        }),
+        { authorizationRequestPayload: verifiedAuthorizationRequest.authorizationRequestPayload }
+      )
+    }
+
+    // TODO: remove once @openid4vc/openid4vp only accepts OpenID4VP 1.0 requests, as it then requires the JAR typ. Until
+    // then it accepts a signed draft request without it, which skips the trusted issuer check in `getOid4vcJwtVerifyCallback`,
+    // so this rejects it without `client`, as the signer is not authenticated.
+    if (
+      verifiedAuthorizationRequest.jar &&
+      !isJwtTyp(verifiedAuthorizationRequest.jar.jwt.header.typ, 'oauth-authz-req+jwt')
+    ) {
+      throw new Openid4vpAuthorizationRequestError(
+        new Oauth2ServerErrorResponseError({
+          error: Oauth2ErrorCodes.InvalidRequestObject,
+          error_description: `Signed authorization request must have typ 'oauth-authz-req+jwt'`,
         }),
         { authorizationRequestPayload: verifiedAuthorizationRequest.authorizationRequestPayload }
       )

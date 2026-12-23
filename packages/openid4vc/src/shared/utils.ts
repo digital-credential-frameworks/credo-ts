@@ -275,7 +275,13 @@ export function dcqlCredentialQueryToPresentationFormat(credential: DcqlQuery['c
     case 'dc+sd-jwt':
       return ClaimFormat.SdJwtDc
     case 'vc+sd-jwt':
-      return ClaimFormat.SdJwtW3cVp
+      // An SD-JWT VC requested with 'vc+sd-jwt' and 'vct_values' is rejected before it is verified, but a
+      // verification session from before Credo 0.8 can still have one, and has to stay readable.
+      // TODO: remove when a storage migration updates these verification sessions
+      if (credential.meta && 'type_values' in credential.meta) {
+        return ClaimFormat.SdJwtW3cVp
+      }
+      return ClaimFormat.SdJwtDc
     case 'jwt_vc_json':
       return ClaimFormat.JwtVp
     case 'ldp_vc':

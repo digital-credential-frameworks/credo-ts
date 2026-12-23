@@ -938,11 +938,15 @@ export class OpenId4VcIssuerService {
     }
 
     const credentialConfigurationId = transaction.credentialConfigurationId
-    const credentialConfiguration = issuer.credentialConfigurationsSupported[transaction.credentialConfigurationId]
+    // The served metadata leaves out configurations that can no longer be issued, such as an SD-JWT VC with 'vc+sd-jwt'
+    // deferred before Credo 0.8
+    const { credentialIssuer } = await this.getIssuerMetadata(agentContext, issuer)
+    const credentialConfiguration = credentialIssuer.credential_configurations_supported[credentialConfigurationId]
     if (!credentialConfiguration) {
-      throw new CredoError(
-        'Issuer does not contain credential configuration for the given credential configuration id.'
-      )
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
+        error_description: `Credential configuration '${credentialConfigurationId}' can no longer be issued`,
+      })
     }
 
     const mapper =
