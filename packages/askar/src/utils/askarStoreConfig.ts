@@ -1,4 +1,4 @@
-import { KdfMethod, StoreKeyMethod } from '@openwallet-foundation/askar-shared'
+import { KdfMethod, StoreKeyMethod } from '@askar-ts/core'
 import type { AskarModuleConfigStoreOptions } from '../AskarModuleConfig'
 
 import { isAskarPostgresStorageConfig, isAskarSqliteStorageConfig } from '../AskarStorageConfig'
@@ -48,7 +48,7 @@ export const uriFromStoreConfig = (
       uri = `sqlite://${path}`
     }
   } else if (isAskarPostgresStorageConfig(database)) {
-    if (!database.config || !database.credentials) {
+    if (!database.config || !database.credentials || typeof database.credentials === 'function') {
       throw new AskarError('Invalid storage configuration for postgres wallet')
     }
 

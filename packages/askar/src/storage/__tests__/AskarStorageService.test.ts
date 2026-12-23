@@ -1,5 +1,5 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { AgentContext, TagsBase } from '@credo-ts/core'
-
 import {
   GenericRecord,
   RecordDecodingError,
@@ -7,7 +7,6 @@ import {
   RecordNotFoundError,
   TypedArrayEncoder,
 } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 
 import { TestRecord } from '../../../../core/src/storage/__tests__/TestRecord'
 import { getAgentConfig, getAgentContext, getAskarStoreConfig } from '../../../../core/tests/helpers'

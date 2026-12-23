@@ -24,6 +24,9 @@ export const w3cV2Credential = sqliteTable(
     cryptosuites: text({ mode: 'json' }).$type<string[]>(),
     algs: text({ mode: 'json' }).$type<string[]>(),
 
+    // Custom Tags
+    expandedTypes: text('expanded_types', { mode: 'json' }).$type<string[]>(),
+
     multiInstanceState: text('multi_instance_state')
       .$type<CredentialMultiInstanceState>()
       .notNull()
