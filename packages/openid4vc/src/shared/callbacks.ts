@@ -367,7 +367,9 @@ export function getOid4vcDecryptJweCallback(
 
       decryptedPayload = TypedArrayEncoder.toUtf8String(decrypted.data)
     } catch (error) {
-      agentContext.config.logger.warn('Error decrypting JWE', {
+      // A failed decryption is mostly caused by the sender, but the key is ours, so a missing key is our failure
+      const logLevel = error instanceof Kms.KeyManagementKeyNotFoundError ? 'error' : 'warn'
+      agentContext.config.logger[logLevel]('Error decrypting JWE', {
         error,
       })
       return {

@@ -1050,6 +1050,22 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
     const tokenResponse = await holderTenant.openid4vc.holder.requestToken({ resolvedCredentialOffer })
+
+    // Before the credential request the session has no transactions
+    await expect(
+      holderTenant.openid4vc.holder.requestDeferredCredentials({
+        ...tokenResponse,
+        transactionId: 'unknown-transaction-id',
+        credentialConfigurationId: 'universityDegree',
+        credentialConfiguration: universityDegreeCredentialConfigurationSupported,
+        issuerMetadata: resolvedCredentialOffer.metadata,
+      })
+    ).rejects.toThrow('invalid_transaction_id')
+    const sessionBeforeCredentialRequest = await issuerTenant.openid4vc.issuer.getIssuanceSessionById(
+      issuanceSession.id
+    )
+    expect(sessionBeforeCredentialRequest.state).toBe(OpenId4VcIssuanceSessionState.AccessTokenCreated)
+
     const credentialResponse = await holderTenant.openid4vc.holder.requestCredentials({
       resolvedCredentialOffer,
       ...tokenResponse,
