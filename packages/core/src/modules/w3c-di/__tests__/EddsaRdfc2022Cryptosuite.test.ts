@@ -1,5 +1,5 @@
 import { getAgentConfig, getAgentContext } from '../../../../tests/helpers'
-import type { AgentContext } from '../../../agent/context'
+import { AgentContext } from '../../../agent/context'
 import { Hasher } from '../../../crypto'
 import { MultiBaseEncoder, TypedArrayEncoder } from '../../../utils'
 import { DidKey, DidResolverService, DidsApi } from '../../dids'
@@ -196,7 +196,13 @@ describe('EddsaRdfc2022Cryptosuite', () => {
         [
           JsonLdModuleConfig,
           new JsonLdModuleConfig({
-            documentLoader: (agentContext) => defaultDocumentLoader(agentContext, RDFC_SPEC_VECTOR_CONTEXTS),
+            documentLoader: (agentContext) =>
+              defaultDocumentLoader(agentContext, {
+                ...RDFC_SPEC_VECTOR_CONTEXTS,
+                'https://only-in-the-configured-loader.example/v1': {
+                  '@context': { TenantCredential: 'https://only-in-the-configured-loader.example#TenantCredential' },
+                },
+              }),
           }),
         ],
       ],
@@ -433,6 +439,24 @@ describe('EddsaRdfc2022Cryptosuite', () => {
       expect(canonicalDocument).toBe(
         '<urn:example:escaping> <https://schema.org/name> "tab\\tform feed\\fbell\\u0007" .\n'
       )
+    })
+
+    // A tenant's agent context has a child container, and the JSON-LD module is registered in the parent.
+    it('uses the document loader of the JSON-LD module in a child container', async () => {
+      const tenantContext = new AgentContext({
+        contextCorrelationId: 'tenant',
+        dependencyManager: agentContext.dependencyManager.createChild(),
+      })
+
+      const canonicalDocument = await new EddsaRdfc2022Cryptosuite(tenantContext).transformation(
+        {
+          '@context': ['https://www.w3.org/ns/credentials/v2', 'https://only-in-the-configured-loader.example/v1'],
+          type: 'TenantCredential',
+        },
+        specProofOptions
+      )
+
+      expect(canonicalDocument).toContain('<https://only-in-the-configured-loader.example#TenantCredential>')
     })
 
     it('throws PROOF_TRANSFORMATION_ERROR when a context cannot be loaded', async () => {

@@ -28,8 +28,9 @@ export async function canonicalizeRdfc(
   document: Record<string, unknown>,
   errorCode: W3cDataIntegrityProcessingErrorCode
 ): Promise<string> {
-  // Registered by the W3C credentials modules. Without them, the default document loader is used.
-  const jsonLdModuleConfig = agentContext.dependencyManager.isRegistered(JsonLdModuleConfig)
+  // Registered by the W3C credentials modules, in a parent container for a tenant. Without them, the default document
+  // loader is used.
+  const jsonLdModuleConfig = agentContext.dependencyManager.isRegistered(JsonLdModuleConfig, true)
     ? agentContext.dependencyManager.resolve(JsonLdModuleConfig)
     : new JsonLdModuleConfig()
   const documentLoader = jsonLdModuleConfig.documentLoader(agentContext)
