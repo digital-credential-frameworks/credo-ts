@@ -103,6 +103,20 @@ export class TenantRecordService {
     return this.tenantRoutingRepository.findByRecipientKey(agentContext, recipientKey)
   }
 
+  public async findTenantRoutingRecordByRecipientKeyFingerprint(
+    agentContext: AgentContext,
+    recipientKeyFingerprint: string
+  ): Promise<TenantRoutingRecord | null> {
+    return this.tenantRoutingRepository.findByRecipientKeyFingerprint(agentContext, recipientKeyFingerprint)
+  }
+
+  public async findTenantRoutingRecordByRecipientDid(
+    agentContext: AgentContext,
+    recipientDid: string
+  ): Promise<TenantRoutingRecord | null> {
+    return this.tenantRoutingRepository.findByRecipientDid(agentContext, recipientDid)
+  }
+
   public async addTenantRoutingRecord(
     agentContext: AgentContext,
     tenantId: string,
@@ -112,6 +126,18 @@ export class TenantRecordService {
       tenantId,
       recipientKeyFingerprint: recipientKey.fingerprint,
     })
+
+    await this.tenantRoutingRepository.save(agentContext, tenantRoutingRecord)
+
+    return tenantRoutingRecord
+  }
+
+  public async addTenantRoutingRecordForRecipientDid(
+    agentContext: AgentContext,
+    tenantId: string,
+    recipientDid: string
+  ): Promise<TenantRoutingRecord> {
+    const tenantRoutingRecord = new TenantRoutingRecord({ tenantId, recipientDid })
 
     await this.tenantRoutingRepository.save(agentContext, tenantRoutingRecord)
 

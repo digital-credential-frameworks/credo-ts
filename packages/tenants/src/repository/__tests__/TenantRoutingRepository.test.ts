@@ -48,4 +48,30 @@ describe('TenantRoutingRepository', () => {
       expect(returnedRecord).toBe(tenantRoutingRecord)
     })
   })
+
+  describe('findByRecipientDid', () => {
+    const recipientDid = 'did:peer:4zQmXU3HDFaMvdiuUh7eC2hUzFxZHgaKUJpiCAkSDfRE6qSn'
+
+    test('it should return the first routing record, also when there is a duplicate', async () => {
+      const tenantRoutingRecord = new TenantRoutingRecord({ recipientDid, tenantId: 'tenant-id' })
+      const duplicate = new TenantRoutingRecord({ recipientDid, tenantId: 'other-tenant-id' })
+
+      mockFunction(storageServiceMock.findByQuery).mockResolvedValue([tenantRoutingRecord, duplicate])
+      const returnedRecord = await tenantRoutingRepository.findByRecipientDid(agentContext, recipientDid)
+
+      expect(storageServiceMock.findByQuery).toHaveBeenCalledWith(
+        agentContext,
+        TenantRoutingRecord,
+        { recipientDid },
+        { limit: 1 }
+      )
+      expect(returnedRecord).toBe(tenantRoutingRecord)
+    })
+
+    test('it should return null when there is no routing record', async () => {
+      mockFunction(storageServiceMock.findByQuery).mockResolvedValue([])
+
+      expect(await tenantRoutingRepository.findByRecipientDid(agentContext, recipientDid)).toBeNull()
+    })
+  })
 })

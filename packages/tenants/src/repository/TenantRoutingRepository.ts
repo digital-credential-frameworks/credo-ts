@@ -14,8 +14,16 @@ export class TenantRoutingRepository extends Repository<TenantRoutingRecord> {
   }
 
   public findByRecipientKey(agentContext: AgentContext, publicJwk: Kms.PublicJwk) {
-    return this.findSingleByQuery(agentContext, {
-      recipientKeyFingerprint: publicJwk.fingerprint,
-    })
+    return this.findByRecipientKeyFingerprint(agentContext, publicJwk.fingerprint)
+  }
+
+  public findByRecipientKeyFingerprint(agentContext: AgentContext, recipientKeyFingerprint: string) {
+    return this.findSingleByQuery(agentContext, { recipientKeyFingerprint })
+  }
+
+  public async findByRecipientDid(agentContext: AgentContext, recipientDid: string) {
+    // Two tenants can announce the same DID at the same time, and a duplicate must not block the inbound message
+    const [tenantRoutingRecord] = await this.findByQuery(agentContext, { recipientDid }, { limit: 1 })
+    return tenantRoutingRecord ?? null
   }
 }

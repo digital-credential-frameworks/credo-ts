@@ -33,6 +33,18 @@ testRecordEncoding(path.join(__dirname, '__fixtures__/records'), {
     record.metadata.set('meta', { key: 'value' })
     return record
   },
+  TenantRoutingRecordRecipientDid: () => {
+    const record = new TenantRoutingRecord({
+      id: 'tenant-routing-record-id',
+      createdAt,
+      tags: { custom: 'tag' },
+      tenantId: 'tenant-record-id',
+      recipientDid: 'did:peer:4zQmXU3HDFaMvdiuUh7eC2hUzFxZHgaKUJpiCAkSDfRE6qSn',
+    })
+    record.updatedAt = updatedAt
+    record.metadata.set('meta', { key: 'value' })
+    return record
+  },
 })
 
 describe('TenantRecord legacy format', () => {
