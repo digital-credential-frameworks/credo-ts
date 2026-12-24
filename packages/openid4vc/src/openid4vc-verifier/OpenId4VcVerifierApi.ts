@@ -92,8 +92,8 @@ export class OpenId4VcVerifierApi {
   /**
    * Verifies an authorization response, acting as a Relying Party (RP).
    *
-   * It validates the ID Token, VP Token and the signature(s) of the received Verifiable Presentation(s)
-   * as well as that the structure of the Verifiable Presentation matches the provided presentation definition.
+   * It validates the VP Token and the signature(s) of the received Verifiable Presentation(s)
+   * as well as that the Verifiable Presentations satisfy the DCQL query of the request.
    */
   public async verifyAuthorizationResponse({
     verificationSessionId,

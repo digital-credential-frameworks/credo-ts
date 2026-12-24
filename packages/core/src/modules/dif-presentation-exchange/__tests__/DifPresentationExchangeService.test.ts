@@ -17,8 +17,6 @@ import {
   VerificationMethod,
 } from '../../dids'
 import { Ed25519PublicJwk, KeyManagementApi, PublicJwk } from '../../kms'
-import { MdocDeviceResponse, MdocRecord, MdocRepository } from '../../mdoc'
-import { sprindFunkeTestVectorBase64Url } from '../../mdoc/__tests__/mdoc.fixtures'
 import { SdJwtVcRecord, SdJwtVcRepository } from '../../sd-jwt-vc'
 import {
   ClaimFormat,
@@ -38,11 +36,7 @@ import {
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../../vc/linked-data-proofs/signature-suites'
 import { DifPresentationExchangeError } from '../DifPresentationExchangeError'
 import { DifPresentationExchangeService } from '../DifPresentationExchangeService'
-import {
-  type DifPresentationExchangeDefinitionV2,
-  type DifPresentationExchangeSubmission,
-  DifPresentationExchangeSubmissionLocation,
-} from '../models'
+import { type DifPresentationExchangeDefinitionV2, type DifPresentationExchangeSubmission } from '../models'
 import { extractPresentationsWithDescriptorsFromSubmission } from '../utils'
 
 const agentContext = getAgentContext({
@@ -55,7 +49,7 @@ const agentContext = getAgentContext({
   ],
 })
 
-const kms = agentContext.resolve(KeyManagementApi)
+const _kms = agentContext.resolve(KeyManagementApi)
 
 const sdJwtVcRecord = new SdJwtVcRecord({
   credentialInstances: [
@@ -65,25 +59,7 @@ const sdJwtVcRecord = new SdJwtVcRecord({
     },
   ],
 })
-const mdocRecord = new MdocRecord({
-  credentialInstances: [
-    {
-      issuerSignedBase64Url: sprindFunkeTestVectorBase64Url,
-    },
-  ],
-})
-
-const randomMdoc = new MdocRecord({
-  credentialInstances: [
-    {
-      issuerSignedBase64Url:
-        'uQACam5hbWVTcGFjZXOhZWhlbGxvg9gYWGOkaGRpZ2VzdElEAHFlbGVtZW50SWRlbnRpZmllcmV3b3JsZGxlbGVtZW50VmFsdWVpZnJvbS1tZG9jZnJhbmRvbVgg-8edSGZ4_YYWy4zTRYy_R2_-env6K0QPZV6bx5VrIvfYGFhgpGhkaWdlc3RJRAFxZWxlbWVudElkZW50aWZpZXJmc2VjcmV0bGVsZW1lbnRWYWx1ZWV2YWx1ZWZyYW5kb21YIFeRZQch_uztS3BgwZU1lOy1HnvbtisuakBr4dut_Q1e2BhYX6RoZGlnZXN0SUQCcWVsZW1lbnRJZGVudGlmaWVyZW5pY2VybGVsZW1lbnRWYWx1ZWVkaWNlcmZyYW5kb21YICeD0ZWG4LX7SgTdsaXHbs-zbkOdZ2pGAHr0Ki-YT-ugamlzc3VlckF1dGiEQ6EBJqIEWDF6RG5hZVQ2SGZWTGVqSmpYRTU4Wnd6ejlVUDVGNVNHWjE4b0hWZlpFTUhVTjRFcXRqGCFZASQwggEgMIHGoAMCAQICEERn7erWTVemixMortrLsmcwCgYIKoZIzj0EAwIwEDEOMAwGA1UEAxMFY3JlZG8wHhcNMjUwMzIwMTc1MjUxWhcNMjUwMzIyMTc1MjUxWjAQMQ4wDAYDVQQDEwVjcmVkbzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCeIfw1uOR6lHNOnTHUmDCCOoEUiV-8CD_XlkFm7R0qQRblyGCRyPASBQTkMDSBRutyU51-guQc8o2Ows8T5B4qjAjAAMAoGCCqGSM49BAMCA0kAMEYCIQDISRFJVg_c57Zeya_7ET8lZboClKEs3Ah2w9yTICP2awIhAOE1U5l6_siMKc3XoFtSSZNEaJL4L5j3cfaRt35mzNWyWQGc2BhZAZe5AAZndmVyc2lvbmMxLjBvZGlnZXN0QWxnb3JpdGhtZ1NIQS0yNTZsdmFsdWVEaWdlc3RzoWVoZWxsb6MAWCAqyMbsL2ne4fnZR-9F4ljmVALkkEO3ldc-3wR3FJfy1AFYIErI8BMR8z_mn8TnxaAGlnXCO7UsMuRWryEeGqd7KveOAlggGHwP3C0oNTFjnE5Y8d9NfWqAylZC5_bY4TFmATRwpqFtZGV2aWNlS2V5SW5mb7kAAWlkZXZpY2VLZXmkAQIgASFYIJZf9Yt9eS7hVbR956b8n21Cb83jn4AYLfH6s40uT1FLIlggWA6ogfJFJiOhH8j0-XNaLrr_Z2ALnt-nwzK0HTbiTjpnZG9jVHlwZXVvcmcuaXNvLjE4MDEzLjUuMS5tRExsdmFsaWRpdHlJbmZvuQADZnNpZ25lZMB0MjAyNS0wMy0yMVQxNzo1Mjo1MVppdmFsaWRGcm9twHQyMDI1LTAzLTIxVDE3OjUyOjUxWmp2YWxpZFVudGlswHQyMDI2LTAzLTIxVDE3OjUyOjUxWlhAMZsBgn9Pxs_0V-1X23zskwQgBcw20UxOHZBXlPQAUhwMIc9EnG2IPoSkHDsJMw3kNIEXrzJd5avegle2Pv4nTQ',
-    },
-  ],
-})
-
 const sdJwtVcRepository = agentContext.dependencyManager.resolve(SdJwtVcRepository)
-const mdocRepository = agentContext.dependencyManager.resolve(MdocRepository)
 const pexService = new DifPresentationExchangeService(agentContext.dependencyManager.resolve(W3cCredentialService))
 
 const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
@@ -156,49 +132,12 @@ const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
         ],
       },
     },
-    {
-      id: 'eu.europa.ec.eudi.pid.1',
-      format: {
-        mso_mdoc: {
-          alg: ['ES256'],
-        },
-      },
-      group: ['C'],
-      constraints: {
-        limit_disclosure: 'required',
-        fields: [
-          {
-            intent_to_retain: false,
-            path: ["$['eu.europa.ec.eudi.pid.1']['birth_date']"],
-          },
-        ],
-      },
-    },
-    {
-      id: 'org.iso.18013.5.1.mDL',
-      format: {
-        mso_mdoc: {
-          alg: ['ES256'],
-        },
-      },
-      group: ['D'],
-      constraints: {
-        limit_disclosure: 'required',
-        fields: [
-          {
-            intent_to_retain: false,
-            path: ["$['hello']['world']"],
-          },
-        ],
-      },
-    },
   ],
 }
 
 describe('DifPresentationExchangeService', () => {
   beforeAll(async () => {
     await sdJwtVcRepository.save(agentContext, sdJwtVcRecord)
-    await mdocRepository.save(agentContext, mdocRecord)
   })
 
   test('handles request where two credentials are requested but only one available', async () => {
@@ -258,42 +197,6 @@ describe('DifPresentationExchangeService', () => {
           ],
           isRequirementSatisfied: true,
         },
-        {
-          isRequirementSatisfied: true,
-          needsCount: 1,
-          rule: 'pick',
-          submissionEntry: [
-            {
-              inputDescriptorId: 'eu.europa.ec.eudi.pid.1',
-              name: undefined,
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, mdocRecord.id),
-                  disclosedPayload: {
-                    'eu.europa.ec.eudi.pid.1': {
-                      birth_date: '1984-01-26',
-                    },
-                  },
-                  claimFormat: 'mso_mdoc',
-                },
-              ],
-            },
-          ],
-        },
-        {
-          rule: 'pick',
-          needsCount: 1,
-          submissionEntry: [
-            {
-              inputDescriptorId: 'org.iso.18013.5.1.mDL',
-              name: undefined,
-              purpose: undefined,
-              verifiableCredentials: [],
-            },
-          ],
-          isRequirementSatisfied: false,
-        },
       ],
       areRequirementsSatisfied: false,
       name: 'PID and MDL - Rent a Car (vc+sd-jwt)',
@@ -313,15 +216,6 @@ describe('DifPresentationExchangeService', () => {
         {
           rule: 'all',
           from: 'B',
-        },
-        {
-          rule: 'pick',
-          count: 1,
-          from: 'C',
-        },
-        {
-          rule: 'all',
-          from: 'D',
         },
       ],
     })
@@ -380,172 +274,11 @@ describe('DifPresentationExchangeService', () => {
           ],
           isRequirementSatisfied: true,
         },
-        {
-          isRequirementSatisfied: true,
-          needsCount: 1,
-          rule: 'pick',
-          submissionEntry: [
-            {
-              inputDescriptorId: 'eu.europa.ec.eudi.pid.1',
-              name: undefined,
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, mdocRecord.id),
-                  disclosedPayload: {
-                    'eu.europa.ec.eudi.pid.1': {
-                      birth_date: '1984-01-26',
-                    },
-                  },
-                  claimFormat: 'mso_mdoc',
-                },
-              ],
-            },
-          ],
-        },
-        {
-          rule: 'all',
-          needsCount: 1,
-          submissionEntry: [
-            {
-              inputDescriptorId: 'org.iso.18013.5.1.mDL',
-              name: undefined,
-              purpose: undefined,
-              verifiableCredentials: [],
-            },
-          ],
-          isRequirementSatisfied: false,
-        },
       ],
       areRequirementsSatisfied: false,
       name: 'PID and MDL - Rent a Car (vc+sd-jwt)',
       purpose: 'To secure your car reservations and finalize the transaction, we require the following attributes',
     })
-  })
-
-  test('handles request with request for one of two mdocs with submission requirements', async () => {
-    await mdocRepository.save(agentContext, randomMdoc)
-    const presentationDefinition = {
-      id: 'OverAgeCheck',
-      purpose: 'Age check',
-      submission_requirements: [
-        {
-          name: 'Proof of age and photo',
-          rule: 'pick',
-          count: 1,
-          from: 'validAgeCheckInputDescriptor',
-        },
-      ],
-      input_descriptors: [
-        {
-          name: 'Mdoc proof of age and photo',
-          id: 'eu.europa.ec.eudi.pid.1',
-          group: ['validAgeCheckInputDescriptor'],
-          format: { mso_mdoc: { alg: ['EdDSA', 'ES256'] } },
-          constraints: {
-            limit_disclosure: 'required',
-            fields: [
-              {
-                path: [`$['eu.europa.ec.eudi.pid.1']['age_in_years']`],
-                intent_to_retain: false,
-              },
-            ],
-          },
-        },
-        {
-          name: 'Driving licence Mdoc date of birth and photo',
-          id: 'org.iso.18013.5.1.mDL',
-          group: ['validAgeCheckInputDescriptor'],
-          format: { mso_mdoc: { alg: ['EdDSA', 'ES256'] } },
-          constraints: {
-            limit_disclosure: 'required',
-            fields: [
-              {
-                path: [`$['hello']['world']`],
-                intent_to_retain: false,
-              },
-            ],
-          },
-        },
-      ],
-    } satisfies DifPresentationExchangeDefinitionV2
-
-    const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, presentationDefinition)
-    expect(credentialsForRequest).toEqual({
-      requirements: [
-        {
-          rule: 'pick',
-          needsCount: 1,
-          purpose: undefined,
-          name: 'Proof of age and photo',
-          submissionEntry: [
-            {
-              inputDescriptorId: 'eu.europa.ec.eudi.pid.1',
-              name: 'Mdoc proof of age and photo',
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, mdocRecord.id),
-                  claimFormat: 'mso_mdoc',
-                  disclosedPayload: {
-                    'eu.europa.ec.eudi.pid.1': {
-                      age_in_years: 40,
-                    },
-                  },
-                },
-              ],
-            },
-            {
-              inputDescriptorId: 'org.iso.18013.5.1.mDL',
-              name: 'Driving licence Mdoc date of birth and photo',
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, randomMdoc.id),
-                  claimFormat: 'mso_mdoc',
-                  disclosedPayload: {
-                    hello: {
-                      world: 'from-mdoc',
-                    },
-                  },
-                },
-              ],
-            },
-          ],
-          isRequirementSatisfied: true,
-        },
-      ],
-      areRequirementsSatisfied: true,
-      name: undefined,
-      purpose: 'Age check',
-    })
-
-    const selectedCredentials = pexService.selectCredentialsForRequest(credentialsForRequest)
-
-    vi.spyOn(kms, 'sign').mockResolvedValue({ signature: new Uint8Array([1]), backend: 'node' })
-    const presentation = await pexService.createPresentation(agentContext, {
-      credentialsForInputDescriptor: selectedCredentials,
-      challenge: 'something',
-      presentationDefinition,
-      domain: 'hello',
-      presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
-      mdocSessionTranscript: {
-        type: 'openId4VpDraft18',
-        clientId: 'hello',
-        mdocGeneratedNonce: 'something',
-        verifierGeneratedNonce: 'something',
-        responseUri: 'https://response.com',
-      },
-    })
-
-    expect(presentation).toMatchObject({
-      presentationSubmission: {
-        id: expect.stringContaining('MdocPresentationSubmission'),
-        definition_id: 'OverAgeCheck',
-        descriptor_map: [{ id: 'eu.europa.ec.eudi.pid.1', format: 'mso_mdoc', path: '$' }],
-      },
-    })
-    await mdocRepository.deleteById(agentContext, randomMdoc.id)
   })
 
   test('selects the anoncreds W3C credential only for LDP presentations', () => {
@@ -603,421 +336,6 @@ describe('DifPresentationExchangeService', () => {
         claimFormat: ClaimFormat.DiVp,
       })
     ).toBeUndefined()
-  })
-
-  test('handles request with request containing optional properties', async () => {
-    await mdocRepository.save(agentContext, randomMdoc)
-    const presentationDefinition = {
-      id: 'OverAgeCheck',
-      purpose: 'Age check',
-      submission_requirements: [
-        {
-          name: 'Proof of age and photo',
-          rule: 'pick',
-          count: 1,
-          from: 'validAgeCheckInputDescriptor',
-        },
-      ],
-      input_descriptors: [
-        {
-          name: 'Mdoc proof of age and photo',
-          id: 'eu.europa.ec.eudi.pid.1',
-          group: ['validAgeCheckInputDescriptor'],
-          format: { mso_mdoc: { alg: ['EdDSA', 'ES256'] } },
-          constraints: {
-            limit_disclosure: 'required',
-            fields: [
-              {
-                path: [`$['eu.europa.ec.eudi.pid.1']['age_in_years']`],
-                optional: false,
-                intent_to_retain: false,
-              },
-            ],
-          },
-        },
-        {
-          name: 'Driving licence Mdoc date of birth and photo',
-          id: 'org.iso.18013.5.1.mDL',
-          group: ['validAgeCheckInputDescriptor'],
-          format: { mso_mdoc: { alg: ['EdDSA', 'ES256'] } },
-          constraints: {
-            limit_disclosure: 'required',
-            fields: [
-              {
-                optional: true,
-                path: [`$['hello']['not_available']`],
-                intent_to_retain: false,
-              },
-              {
-                optional: false,
-                path: [`$['hello']['world']`],
-                intent_to_retain: false,
-              },
-            ],
-          },
-        },
-      ],
-    } satisfies DifPresentationExchangeDefinitionV2
-
-    const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, presentationDefinition)
-    expect(credentialsForRequest).toEqual({
-      requirements: [
-        {
-          rule: 'pick',
-          needsCount: 1,
-          purpose: undefined,
-          name: 'Proof of age and photo',
-          submissionEntry: [
-            {
-              inputDescriptorId: 'eu.europa.ec.eudi.pid.1',
-              name: 'Mdoc proof of age and photo',
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, mdocRecord.id),
-                  claimFormat: 'mso_mdoc',
-                  disclosedPayload: {
-                    'eu.europa.ec.eudi.pid.1': {
-                      age_in_years: 40,
-                    },
-                  },
-                },
-              ],
-            },
-            {
-              inputDescriptorId: 'org.iso.18013.5.1.mDL',
-              name: 'Driving licence Mdoc date of birth and photo',
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, randomMdoc.id),
-                  claimFormat: 'mso_mdoc',
-                  disclosedPayload: {
-                    hello: {
-                      world: 'from-mdoc',
-                    },
-                  },
-                },
-              ],
-            },
-          ],
-          isRequirementSatisfied: true,
-        },
-      ],
-      areRequirementsSatisfied: true,
-      name: undefined,
-      purpose: 'Age check',
-    })
-
-    const selectedCredentials = pexService.selectCredentialsForRequest(credentialsForRequest)
-
-    vi.spyOn(kms, 'sign').mockResolvedValue({ signature: new Uint8Array([1]), backend: 'node' })
-
-    const presentation = await pexService.createPresentation(agentContext, {
-      credentialsForInputDescriptor: selectedCredentials,
-      challenge: 'something',
-      presentationDefinition,
-      domain: 'hello',
-      presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
-      mdocSessionTranscript: {
-        type: 'openId4VpDraft18',
-        clientId: 'hello',
-        mdocGeneratedNonce: 'something',
-        verifierGeneratedNonce: 'something',
-        responseUri: 'https://response.com',
-      },
-    })
-
-    expect(presentation).toMatchObject({
-      presentationSubmission: {
-        id: expect.stringContaining('MdocPresentationSubmission'),
-        definition_id: 'OverAgeCheck',
-        descriptor_map: [{ id: 'eu.europa.ec.eudi.pid.1', format: 'mso_mdoc', path: '$' }],
-      },
-    })
-    await mdocRepository.deleteById(agentContext, randomMdoc.id)
-  })
-
-  test('handles request with request for two mdocs with submission requirements', async () => {
-    await mdocRepository.save(agentContext, randomMdoc)
-
-    const presentationDefinition = {
-      id: 'OverAgeCheck',
-      purpose: 'Age check',
-      submission_requirements: [
-        {
-          name: 'Proof of age and photo',
-          rule: 'pick',
-          count: 1,
-          from: 'validAgeCheckInputDescriptor',
-        },
-        {
-          name: 'Proof of age and photo 2',
-          rule: 'pick',
-          count: 1,
-          from: 'validAgeCheckInputDescriptor2',
-        },
-      ],
-      input_descriptors: [
-        {
-          name: 'Mdoc proof of age and photo',
-          id: 'eu.europa.ec.eudi.pid.1',
-          group: ['validAgeCheckInputDescriptor'],
-          format: { mso_mdoc: { alg: ['EdDSA', 'ES256'] } },
-          constraints: {
-            limit_disclosure: 'required',
-            fields: [
-              {
-                path: [`$['eu.europa.ec.eudi.pid.1']['age_in_years']`],
-                intent_to_retain: false,
-              },
-            ],
-          },
-        },
-        {
-          name: 'Driving licence Mdoc date of birth and photo',
-          id: 'org.iso.18013.5.1.mDL',
-          group: ['validAgeCheckInputDescriptor2'],
-          format: { mso_mdoc: { alg: ['EdDSA', 'ES256'] } },
-          constraints: {
-            limit_disclosure: 'required',
-            fields: [
-              {
-                path: [`$['hello']['world']`],
-                intent_to_retain: false,
-              },
-            ],
-          },
-        },
-      ],
-    } satisfies DifPresentationExchangeDefinitionV2
-
-    const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, presentationDefinition)
-    expect(credentialsForRequest).toEqual({
-      requirements: [
-        {
-          rule: 'pick',
-          needsCount: 1,
-          purpose: undefined,
-          name: 'Proof of age and photo',
-          submissionEntry: [
-            {
-              inputDescriptorId: 'eu.europa.ec.eudi.pid.1',
-              name: 'Mdoc proof of age and photo',
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, mdocRecord.id),
-                  claimFormat: 'mso_mdoc',
-                  disclosedPayload: {
-                    'eu.europa.ec.eudi.pid.1': {
-                      age_in_years: 40,
-                    },
-                  },
-                },
-              ],
-            },
-          ],
-          isRequirementSatisfied: true,
-        },
-        {
-          rule: 'pick',
-          needsCount: 1,
-          purpose: undefined,
-          name: 'Proof of age and photo 2',
-          submissionEntry: [
-            {
-              inputDescriptorId: 'org.iso.18013.5.1.mDL',
-              name: 'Driving licence Mdoc date of birth and photo',
-              purpose: undefined,
-              verifiableCredentials: [
-                {
-                  credentialRecord: await mdocRepository.getById(agentContext, randomMdoc.id),
-                  claimFormat: 'mso_mdoc',
-                  disclosedPayload: {
-                    hello: {
-                      world: 'from-mdoc',
-                    },
-                  },
-                },
-              ],
-            },
-          ],
-          isRequirementSatisfied: true,
-        },
-      ],
-      areRequirementsSatisfied: true,
-      name: undefined,
-      purpose: 'Age check',
-    })
-
-    const selectedCredentials = pexService.selectCredentialsForRequest(credentialsForRequest)
-
-    vi.spyOn(kms, 'sign').mockResolvedValue({ signature: new Uint8Array([1]), backend: 'node' })
-
-    const presentation = await pexService.createPresentation(agentContext, {
-      credentialsForInputDescriptor: selectedCredentials,
-      challenge: 'something',
-      presentationDefinition,
-      domain: 'hello',
-      presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.EXTERNAL,
-      mdocSessionTranscript: {
-        type: 'openId4VpDraft18',
-        clientId: 'hello',
-        verifierGeneratedNonce: 'something',
-        mdocGeneratedNonce: 'something',
-        responseUri: 'https://response.com',
-      },
-    })
-
-    expect(presentation).toMatchObject({
-      presentationSubmission: {
-        id: expect.stringContaining('MdocPresentationSubmission'),
-        definition_id: 'OverAgeCheck',
-        descriptor_map: [
-          {
-            id: 'eu.europa.ec.eudi.pid.1',
-            format: 'mso_mdoc',
-            path: '$[0]',
-          },
-          {
-            format: 'mso_mdoc',
-            id: 'org.iso.18013.5.1.mDL',
-            path: '$[1]',
-          },
-        ],
-      },
-    })
-    await mdocRepository.deleteById(agentContext, randomMdoc.id)
-  })
-
-  test('handles response with multiple mdocs in a single device response', async () => {
-    pexService.validatePresentation(
-      {
-        id: 'random',
-        input_descriptors: [
-          {
-            id: 'org.iso.18013.5.1.mDL',
-            format: {
-              mso_mdoc: {
-                alg: ['ES256'],
-              },
-            },
-            constraints: {
-              fields: [
-                {
-                  path: ["$['org.iso.18013.5.1']['given_name']"],
-                  intent_to_retain: false,
-                },
-              ],
-              limit_disclosure: 'required',
-            },
-          },
-          {
-            id: 'eu.europa.ec.eudi.pid.1',
-            format: {
-              mso_mdoc: {
-                alg: ['ES256'],
-              },
-            },
-            constraints: {
-              fields: [
-                {
-                  path: ["$['eu.europa.ec.eudi.pid.1']['family_name']"],
-                  intent_to_retain: false,
-                },
-              ],
-              limit_disclosure: 'required',
-            },
-          },
-        ],
-      },
-      MdocDeviceResponse.fromBase64Url(
-        'o2d2ZXJzaW9uYzEuMGlkb2N1bWVudHOCo2dkb2NUeXBldW9yZy5pc28uMTgwMTMuNS4xLm1ETGxpc3N1ZXJTaWduZWSiam5hbWVTcGFjZXOhcW9yZy5pc28uMTgwMTMuNS4xgtgYWFOkaGRpZ2VzdElEE2ZyYW5kb21Q4UfVHznACC2C95ORlY-G23FlbGVtZW50SWRlbnRpZmllcmpnaXZlbl9uYW1lbGVsZW1lbnRWYWx1ZWVFcmlrYdgYWFqkaGRpZ2VzdElEGCdmcmFuZG9tUJWFQuwvUIV2n8J8njlewT9xZWxlbWVudElkZW50aWZpZXJrZmFtaWx5X25hbWVsZWxlbWVudFZhbHVlak11c3Rlcm1hbm5qaXNzdWVyQXV0aIRDoQEmoRghWQJDMIICPzCCAcSgAwIBAgIUDFLxB8mHnMFjy_IGSQH-yXzZ8UUwCgYIKoZIzj0EAwMwJjEXMBUGA1UEAwwOUGFuYXNvbmljIElBQ0ExCzAJBgNVBAYTAkpQMB4XDTI1MDIxNTAyMzgzOVoXDTI1MDYxNzAyMzgzOFowJDEVMBMGA1UEAwwMUGFuYXNvbmljIERTMQswCQYDVQQGEwJKUDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABIKTkv6Cg6Z8WkEnBx3o6tcMaW7Tr9KHEfwclneUKT7pqCcEu4PjGaB8nvEp8SbbEgXLq4FWdFbpbQoSvT3d3mqjgdEwgc4wHwYDVR0jBBgwFoAUhfPpHuV4jk-ko8iG6U03USkGLzAwFQYDVR0lAQH_BAswCQYHKIGMXQUBAjA5BgNVHR8EMjAwMC6gLKAqhihodHRwczovL21kb2MucGFuYXNvbmljLmdvdi9DUkxzL21kb2MuY3JsMB0GA1UdDgQWBBSGkfSUDkZ4U4BjZUYX1S9SrxmBnTAOBgNVHQ8BAf8EBAMCB4AwKgYDVR0SBCMwIYYfaHR0cHM6Ly9tZG9jLnBhbmFzb25pYy5nb3YvbWRvYzAKBggqhkjOPQQDAwNpADBmAjEArspBUJqejhoIVYZu-H8XaVpkiXXlVjlefLBnzLgZm6-4Pb8yCCFt-l0sCjvHO0UUAjEAvvK76jTWNZYX_p1smPXtGeGVt5oRiZ3f-S2wvEDQpSGzjaZX4zI9Etq2FbFLvHuZWQzU2BhZDM-nZ3ZlcnNpb25jMS4wb2RpZ2VzdEFsZ29yaXRobWdTSEEtMjU2Z2RvY1R5cGV1b3JnLmlzby4xODAxMy41LjEubURMbHZhbHVlRGlnZXN0c6Jxb3JnLmlzby4xODAxMy41LjG4LBgnWCB6saB7hlK2EeykYwjZGmyZsbdi5El6gh0gHL2YDezDAxNYIIKn9I9zTq9V8BOGb9N7DscNj534Gd8qseZVYLVYz4drGCxYINVQxuaQuzPN-DYGnb8v4a-4YXU3CcPZ-sgZYj2PxfHhDVgg9AxPlVfbmoeQXJOpU4SmVc1w27XMxborcpsHohpDslwAWCBwK_m_a0mIG8x8efhS3UNmWFG7gKDeyy-SlK_PA5CUVRJYIDpsOCtM-lP72Bbz19ERDqibf356ftB5jAKmFiCd4vrPGC5YIPF4uWsnZwRYzGsPn2oUZLsVraecQSPbpSWzx5JdVxz1GDtYIJs610ro1jUN5X5TZHI1PwGo050OFmw-x4eGfJxeo-WAD1gg31NhmF3nyWGnoW3hSOTCrLh1bfjirYyAlhCxTz5HbrgYG1gg6SzB16Th8-rRgaM5jArWOFDB_eVvC3v6Bh5mEJZeC-kYH1ggXypmMFtYpjKCnA5OVRztyxfQV1Nz7T9kvSugBY-KR44OWCBhi3ZNcZF2Q-hWIYismtEu-j-KrywqXeLe5n-l4mOlvRgqWCBAxW0XyWXAg5v6N7ZVYWsQPFwGMhD6kLRGO93K6tpOKhVYICazH32afpmDNGDNQH5iJes0gN67mQqVP7Ko5j1ehvTeGC9YIL7CuUPZt71T0JZnALPLrzdRSzKNrierzBEGJgGCm64XDFgga8iElmC8dqeucT0FIVFCuS4eGMAtwCMUWGsWfgN8KpIYHFggX4EYOnP28xJtaJCz5qcEfZhcMx3WpKpVnuhCnxtWVNoIWCC-plqpjzCq-71Ovy3BpqdqQ6GwJNXHg8iB0rolKOuEbRgdWCC8baoAP7csHk3222_PlURDDK6L7GAWOcDXB1fqz0z2cQpYILX_GTVUyeVgcAerf7CsWvSPjkXzibmyXVHBi1Ovyva7EVggYcDim6qvlq_g7073r_UsN0SYLJLjSiro0K4qBZik0WYYMlggOEylD7okqt6RTW8JT0-oSF6DhWj_X1Rrpl4VJfhagPUYNlgg_MEm1PVnYAINigvP6t9-IW-D8p0tzJNd4tAg-gXvHVwYJlgg17sc9ZGMsizR8m-r9eie0th_59WvSpDRZs4Xd3wv-yoYLVggKtrNGpXZ3lZ2f5TbUKsg_I6UcKFVu_LPUmI0oAsaaN4YGVggTK0MC7h3_ks2gde6ZCo31rFXLY8syyhEZ3giaWm3qMILWCBduv8FuJVrwYyS3tnYybqQOt3p-vNjE4oroL--qMGzeBdYIAbOjSU-LslPy0L2QEXT2CmxLcL8vU9wJeIBolgtcKoPGB5YIDGsgmliLTlkl0IZyLMMk8siFr1oVxw6ztmOT1EhisGTGDNYIClO5x0QDZ99Ss9ZNVQd4EueLQEc8g4rXLJ0ZNdsd9lhGCRYIDk4GaNf8EiZrTxN5sfJll-EV8I-8Iios3rqH96cXXe9FFgg6rD_L4VPk-LsZBFAHgxgiawN9LQ-A1jUckYvi5jATKoYPVggOW7Xmsv8rhNOVS9wmCKp2-KOI0W39LTU1OQshcBBaq0YMFggCN-g2RcrlHkbbX9cJO5ivkc2Odyd7gPp3pDOSp3QKD8YK1gg8lX4aTc65OpTceQvZjOLcqGK1-FCp2KA4r8MQ9AQDgwYI1ggpGXcJLMh4PZD7x6dHxXEvYU8xWdYSIE4TMu8qxWHfOsYMVggxuqRPatXWacS3z-I0A-0mM2t7MYmEae7vnrhqOY6Lw4YGlggtfi_zYUi3IpP-UliESnUn99W724Dd1GKDWm8o-98ND0HWCAmbtsNzfSant4AC6TCBtS1kz3pFsCArSAcd7PJiRZUIRgiWCBE-bAQ357qRW5gLX96wzXPfB7edhPZIz-O18753o_p5gFYIA2mZSXR2tIrIaQCMN3x7kQL41aad93gmXQW8k3B26a3GDVYILDSmFT55xF5295NSoJ0eLp6CQvsLtL2oM3ccno4a7riGD5YIHdPsX_8oWkA99oyXmVeE8ZLIVZ1YQQwjWPyhS3TgpLVGBhYIDE5202b_1yOSBvKt06nsXaDCKsz6c2M2CAYa_W3CeGxd29yZy5pc28uMTgwMTMuNS4xLmFhbXZhswVYIA6cntt603dG-w91OSsv-j7z_Y4-JQANB85np9qAJdOPGClYIB5HnT6GvzsIotPPovUGEG48Zap4C1ecEGoTr6FLqmcCGDhYIEbEwf07GrRyd_a6Uph3rICMwoYqTchSlTcBcaoNy8uSGDxYIEl_56EYAUKgKd4RV8let7P5MQwDQ09KNAdkhJbIpfCQCVggsKK_ysVODzOyrUwRF15OenIFt622oUieCuDbXeeCJ3EWWCDrf_oKvuXuzJ8jcZo_67rZW2fphfpKAc9Tfzu2xwxdeBggWCBaTwR_K3vLUwezXWi54xNVAEbuUpmEo3-BE3gf6Y6wwBg3WCBkqBFWNStfElNNkscqIcc11lABlutHWNgwfF8dCixDJQZYINeqesfYofU5NHBqgL8b92dY4BxX1IAcKboJUQLDgjqlGChYILwZn-_93OybOROl2V2ArfcwERaSVQXju_Rl2Wps-qOBA1gg4ehfNKqnuRYJ1gW-1D5gOF9rYLlPR1kGpBRhH4tZQacYIVggL2xWR964Dyp1rgYSVhb8XPeH9V41T3DcG8vFj8mpyMUEWCC1H53yNkBNRujdChlNvcdGarPFIa9TkeFadwyO3wYRsBg6WCCe9XbS07jad-QnUx4ET_z2afSIPPycJ4qhQUn28Q3izBg0WCCWOiwEyVYTMe6quGkTBNv1ULfh3Ymkq2fUKwtdrKvWVgJYIMzirj9xLIzRVBBd6m2S_D4djAOJvfgEkbGuT3a5Vy7lGCVYIA7NpE_RLoHArQEgS10Oxyb66q6fVYzCfnaK8hq4_XROGDlYINjnDBwlHFpd2jUQcN9gvF1x7wUTJ6o0sV6zSIPNMR99EFgg7gPO4i3qK_6Knqk8pGunyK9peWZ8dWoy3RAW5I_VNoltZGV2aWNlS2V5SW5mb6FpZGV2aWNlS2V5pAECIAEhWCD3Po2C1fy6lR42h5pgc3fpLkQ_0SjE3ut-Bf1HDA9hvSJYIFqsA8JUONmJo81dBTBq4YiEqw9yz_-ayiW9GUazOePLbHZhbGlkaXR5SW5mb6Nmc2lnbmVkwHQyMDI1LTA0LTA5VDA5OjE2OjE0Wml2YWxpZEZyb23AdDIwMjUtMDQtMDlUMDk6MTY6MTRaanZhbGlkVW50aWzAdDIwMjUtMDUtMDlUMDk6MTY6MTRaZnN0YXR1c6Frc3RhdHVzX2xpc3SjY2lkeAxjdXJpeFFodHRwczovL3ByZGN2LW1zb3Jldm9jYXRpb24tc3RhdHVzbGlzdHMuczMuZXUtY2VudHJhbC0xLmFtYXpvbmF3cy5jb20vc3RhdHVzMS5jd3RrY2VydGlmaWNhdGVZAj0wggI5MIIBv6ADAgECAhQSZemtJ-Kjc9gCk9N25XcHI1xnpDAKBggqhkjOPQQDAzAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwHhcNMjUwMjE1MDIwOTQyWhcNMzAwNjE4MDIwOTQxWjAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAAQ6ImCd4mrop3EHskDxaOTID5OZkUv3Kv3EbCyfVrhudJ7GA0HB-J2qNbjvoZSWbiKF992WzLwmSvB2U0fEonIvTPQi2aN-FT74QscslWGaBeeIjtPG1dh4BNjXSjLAKiCjga0wgaowEgYDVR0TAQH_BAgwBgEB_wIBADAqBgNVHRIEIzAhhh9odHRwczovL21kb2MucGFuYXNvbmljLmdvdi9tZG9jMDkGA1UdHwQyMDAwLqAsoCqGKGh0dHBzOi8vbWRvYy5wYW5hc29uaWMuZ292L0NSTHMvbWRvYy5jcmwwHQYDVR0OBBYEFIXz6R7leI5PpKPIhulNN1EpBi8wMA4GA1UdDwEB_wQEAwIBBjAKBggqhkjOPQQDAwNoADBlAjAMZzPMrON0hPLnL_LsLdSgUiF8swVgg_8iOvs6YD01sSqK9dtxuHruAItpxk_F828CMQCJ2uzzf0M3Qmj-lQJ_4W8IiqBTud2jYr6uUEB81s5xXXUKSDVGhJv89-1_DTicByJYQPjIJvRz-3lsEeqyVAh_05W7H7ovOSAcusDIQcuQq0wO11KEU7Cz_6pQ49hKiZOmpU38Mfk3ee6EbwI1WAvU4lVsZGV2aWNlU2lnbmVkompuYW1lU3BhY2Vz2BhBoGpkZXZpY2VBdXRooW9kZXZpY2VTaWduYXR1cmWEQ6EBJqD2WECIQA1r9B6cqQOVnDl9fVJwk5oRIZ62p7EoLWoKlyJDlZEDwjBt10y95K2OkW3mzNF2KLpBknRyX0KwZNRW_x_Go2dkb2NUeXBld2V1LmV1cm9wYS5lYy5ldWRpLnBpZC4xbGlzc3VlclNpZ25lZKJqbmFtZVNwYWNlc6F3ZXUuZXVyb3BhLmVjLmV1ZGkucGlkLjGC2BhYWqRoZGlnZXN0SUQYGmZyYW5kb21Q1YSWDmsS79W2Wc4yJWlZ3HFlbGVtZW50SWRlbnRpZmllcmtmYW1pbHlfbmFtZWxlbGVtZW50VmFsdWVqTXVzdGVybWFubtgYWFOkaGRpZ2VzdElECmZyYW5kb21QsrbGD64sRwj7_g_2g6fGVnFlbGVtZW50SWRlbnRpZmllcmpnaXZlbl9uYW1lbGVsZW1lbnRWYWx1ZWVFcmlrYWppc3N1ZXJBdXRohEOhASahGCFZAkMwggI_MIIBxKADAgECAhQMUvEHyYecwWPL8gZJAf7JfNnxRTAKBggqhkjOPQQDAzAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwHhcNMjUwMjE1MDIzODM5WhcNMjUwNjE3MDIzODM4WjAkMRUwEwYDVQQDDAxQYW5hc29uaWMgRFMxCzAJBgNVBAYTAkpQMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgpOS_oKDpnxaQScHHejq1wxpbtOv0ocR_ByWd5QpPumoJwS7g-MZoHye8SnxJtsSBcurgVZ0VultChK9Pd3eaqOB0TCBzjAfBgNVHSMEGDAWgBSF8-ke5XiOT6SjyIbpTTdRKQYvMDAVBgNVHSUBAf8ECzAJBgcogYxdBQECMDkGA1UdHwQyMDAwLqAsoCqGKGh0dHBzOi8vbWRvYy5wYW5hc29uaWMuZ292L0NSTHMvbWRvYy5jcmwwHQYDVR0OBBYEFIaR9JQORnhTgGNlRhfVL1KvGYGdMA4GA1UdDwEB_wQEAwIHgDAqBgNVHRIEIzAhhh9odHRwczovL21kb2MucGFuYXNvbmljLmdvdi9tZG9jMAoGCCqGSM49BAMDA2kAMGYCMQCuykFQmp6OGghVhm74fxdpWmSJdeVWOV58sGfMuBmbr7g9vzIIIW36XSwKO8c7RRQCMQC-8rvqNNY1lhf-nWyY9e0Z4ZW3mhGJnd_5LbC8QNClIbONplfjMj0S2rYVsUu8e5lZB7PYGFkHrqdndmVyc2lvbmMxLjBvZGlnZXN0QWxnb3JpdGhtZ1NIQS0yNTZnZG9jVHlwZXdldS5ldXJvcGEuZWMuZXVkaS5waWQuMWx2YWx1ZURpZ2VzdHOhd2V1LmV1cm9wYS5lYy5ldWRpLnBpZC4xuBsYGlggpMCxCPLrqGLVEOvYM0IQHu6-rNwHfZwXGNLOIT0hlasKWCBaqh4DdCQ6qxSRZG79jmsheukZ77t-5hd9q7om6lZvqBgYWCDlbxr826w78LujTnFHCv-6B7OsOpPzvH-L--f3z81oRhFYIFqvcccf8kDiuByS0vvvuAj5Nsf7Zs-EOiUjjSWE9rp9GBlYIOYMba1OBnqKF8YALj3fnfKTP1qPt7lYPi1luwD-MquRFVggswNmRoOVnAoKBv6J2vLk27PYFIM3FzkRXHJJ2AUOjqIFWCBuaMIWwBqUJfCTsJce4rIYwRwozqrYXTI3jLkD-47itQFYIGKi0ZtMLhiUFfghwO8V4Z9UpaNFLpbmIzT4WQtPNuzRFlggesM-LYdOipSWHOjF13XhJums8c8McPZNf_xd8TJSUj8TWCBLIl1Ym8OAD_BLZKerpFwow391z-v75m7yfj2j5TUvRAdYILjg_INbPVxje4ZxeRFjROaIb_SJZDN44z4DQFZ5vB-9CFggo4SZsazSEAYGV6qvdjyCHyIrwo6EvSSdjPDeg3PCyWYOWCC723cUlQkKRgnEtGPqtLpQvWc9Latbn-DI77vblmIvRBdYIFUBLC0JDTbhcNzZgufFkKKwxSkib2z1spSbwPp5lCsqC1ggbg4a-ENrKt1_OCH8b49Bbu6Bk873VxD4G9Ct7dZI5HEPWCDvH91FS5Ue2V5b8N4w6-D1XV5WkbshtW_oCOckj5YwDAZYIPgG6o78Fg6_g3BuLoDA32yM1Z6lgVzOWZB1xuX3mv4SDVggnRpMJNGRuHAIDJMBgQCPoHON3ZTwtYy9zhbvDZ2bdvIMWCA32wgoYuiv6lSmWQFGBmF2UcgXusJCtZDMYxoEdbtVdgJYIFcRIfPZ5lyBAwpV5I6FOoTbQlatHgvYMGOaKMPyiSlAA1gg29GgABR8vXwjp6Z1EJaGUH5pQNOkVJXGdTGXJJLfEx8QWCCitLkmm1zVOL4dRKmZGZMcCemj8t-pP5jpiJ_g2XLdtglYIIUHgvXvZkGSn6cRxJbVAF4UlXO_lzD3DMtNwlBSuBWpBFggGSB9uF6Jd41SQtBb2N0AOwjKNqkelh8dmjX5--7X3f0AWCC2JfDKnjCG4kV7HYlKIfa1dsV65bZ7C8qEWl_jw13jXhJYIEVymRECA89Vrp1RDz8B2LtL__733vK7_TFlxy_pkZ2gFFggaV5smOmzn8nxXKdOJOZ_vDlnelzIA30TDyjsc7GcC4ttZGV2aWNlS2V5SW5mb6FpZGV2aWNlS2V5pAECIAEhWCBsGaolq6lxU1spYc6-9GuI-QxxTk8p0Y0kAPhxSKMF7iJYIBZ4LDxFG1GK1vI4DN8Or0wVOv--v3hvgJeWvXglS3fvbHZhbGlkaXR5SW5mb6Nmc2lnbmVkwHQyMDI1LTA0LTA5VDA5OjE2OjI0Wml2YWxpZEZyb23AdDIwMjUtMDQtMDlUMDk6MTY6MjRaanZhbGlkVW50aWzAdDIwMjUtMDUtMDlUMDk6MTY6MjRaZnN0YXR1c6Frc3RhdHVzX2xpc3SjY2lkeAxjdXJpeFFodHRwczovL3ByZGN2LW1zb3Jldm9jYXRpb24tc3RhdHVzbGlzdHMuczMuZXUtY2VudHJhbC0xLmFtYXpvbmF3cy5jb20vc3RhdHVzMS5jd3RrY2VydGlmaWNhdGVZAj0wggI5MIIBv6ADAgECAhQSZemtJ-Kjc9gCk9N25XcHI1xnpDAKBggqhkjOPQQDAzAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwHhcNMjUwMjE1MDIwOTQyWhcNMzAwNjE4MDIwOTQxWjAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAAQ6ImCd4mrop3EHskDxaOTID5OZkUv3Kv3EbCyfVrhudJ7GA0HB-J2qNbjvoZSWbiKF992WzLwmSvB2U0fEonIvTPQi2aN-FT74QscslWGaBeeIjtPG1dh4BNjXSjLAKiCjga0wgaowEgYDVR0TAQH_BAgwBgEB_wIBADAqBgNVHRIEIzAhhh9odHRwczovL21kb2MucGFuYXNvbmljLmdvdi9tZG9jMDkGA1UdHwQyMDAwLqAsoCqGKGh0dHBzOi8vbWRvYy5wYW5hc29uaWMuZ292L0NSTHMvbWRvYy5jcmwwHQYDVR0OBBYEFIXz6R7leI5PpKPIhulNN1EpBi8wMA4GA1UdDwEB_wQEAwIBBjAKBggqhkjOPQQDAwNoADBlAjAMZzPMrON0hPLnL_LsLdSgUiF8swVgg_8iOvs6YD01sSqK9dtxuHruAItpxk_F828CMQCJ2uzzf0M3Qmj-lQJ_4W8IiqBTud2jYr6uUEB81s5xXXUKSDVGhJv89-1_DTicByJYQAD9O_jyPB16JTnfHzmcL9avHP2SE3aiZXNLhkMAtxtwsNhrewkLPyz7hxWpbdW8KmbUI19Z_K8bRbQRanxYzaRsZGV2aWNlU2lnbmVkompuYW1lU3BhY2Vz2BhBoGpkZXZpY2VBdXRooW9kZXZpY2VTaWduYXR1cmWEQ6EBJqD2WEAbIUKrOTg0hHon6NklvLaIKeEZfCLf5NfGBeyPE4CTXbqxvUL4iPjCbdWWXli-QrKaTjiJgQLb-TlNuf-YVVTmZnN0YXR1cwA'
-      ),
-      {
-        definition_id: 'random',
-        descriptor_map: [
-          {
-            format: 'mso_mdoc',
-            id: 'eu.europa.ec.eudi.pid.1',
-            path: '$',
-          },
-          {
-            format: 'mso_mdoc',
-            id: 'org.iso.18013.5.1.mDL',
-            path: '$',
-          },
-        ],
-        id: 'something',
-      }
-    )
-  })
-
-  test('handles invalid response with multiple mdocs in a single device response', async () => {
-    expect(() =>
-      pexService.validatePresentation(
-        {
-          id: 'random',
-          input_descriptors: [
-            {
-              id: 'org.iso.18013.5.1.mDL',
-              format: {
-                mso_mdoc: {
-                  alg: ['ES256'],
-                },
-              },
-              constraints: {
-                fields: [
-                  {
-                    path: ["$['org.iso.18013.5.1']['given_name']"],
-                    intent_to_retain: false,
-                  },
-                ],
-                limit_disclosure: 'required',
-              },
-            },
-            {
-              id: 'eu.europa.ec.eudi.pid.1',
-              format: {
-                mso_mdoc: {
-                  alg: ['ES256'],
-                },
-              },
-              constraints: {
-                fields: [
-                  {
-                    // Key name does not match
-                    path: ["$['eu.europa.ec.eudi.pid.1']['family_name22']"],
-                    intent_to_retain: false,
-                  },
-                ],
-                limit_disclosure: 'required',
-              },
-            },
-          ],
-        },
-        MdocDeviceResponse.fromBase64Url(
-          'o2d2ZXJzaW9uYzEuMGlkb2N1bWVudHOCo2dkb2NUeXBldW9yZy5pc28uMTgwMTMuNS4xLm1ETGxpc3N1ZXJTaWduZWSiam5hbWVTcGFjZXOhcW9yZy5pc28uMTgwMTMuNS4xgtgYWFOkaGRpZ2VzdElEE2ZyYW5kb21Q4UfVHznACC2C95ORlY-G23FlbGVtZW50SWRlbnRpZmllcmpnaXZlbl9uYW1lbGVsZW1lbnRWYWx1ZWVFcmlrYdgYWFqkaGRpZ2VzdElEGCdmcmFuZG9tUJWFQuwvUIV2n8J8njlewT9xZWxlbWVudElkZW50aWZpZXJrZmFtaWx5X25hbWVsZWxlbWVudFZhbHVlak11c3Rlcm1hbm5qaXNzdWVyQXV0aIRDoQEmoRghWQJDMIICPzCCAcSgAwIBAgIUDFLxB8mHnMFjy_IGSQH-yXzZ8UUwCgYIKoZIzj0EAwMwJjEXMBUGA1UEAwwOUGFuYXNvbmljIElBQ0ExCzAJBgNVBAYTAkpQMB4XDTI1MDIxNTAyMzgzOVoXDTI1MDYxNzAyMzgzOFowJDEVMBMGA1UEAwwMUGFuYXNvbmljIERTMQswCQYDVQQGEwJKUDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABIKTkv6Cg6Z8WkEnBx3o6tcMaW7Tr9KHEfwclneUKT7pqCcEu4PjGaB8nvEp8SbbEgXLq4FWdFbpbQoSvT3d3mqjgdEwgc4wHwYDVR0jBBgwFoAUhfPpHuV4jk-ko8iG6U03USkGLzAwFQYDVR0lAQH_BAswCQYHKIGMXQUBAjA5BgNVHR8EMjAwMC6gLKAqhihodHRwczovL21kb2MucGFuYXNvbmljLmdvdi9DUkxzL21kb2MuY3JsMB0GA1UdDgQWBBSGkfSUDkZ4U4BjZUYX1S9SrxmBnTAOBgNVHQ8BAf8EBAMCB4AwKgYDVR0SBCMwIYYfaHR0cHM6Ly9tZG9jLnBhbmFzb25pYy5nb3YvbWRvYzAKBggqhkjOPQQDAwNpADBmAjEArspBUJqejhoIVYZu-H8XaVpkiXXlVjlefLBnzLgZm6-4Pb8yCCFt-l0sCjvHO0UUAjEAvvK76jTWNZYX_p1smPXtGeGVt5oRiZ3f-S2wvEDQpSGzjaZX4zI9Etq2FbFLvHuZWQzU2BhZDM-nZ3ZlcnNpb25jMS4wb2RpZ2VzdEFsZ29yaXRobWdTSEEtMjU2Z2RvY1R5cGV1b3JnLmlzby4xODAxMy41LjEubURMbHZhbHVlRGlnZXN0c6Jxb3JnLmlzby4xODAxMy41LjG4LBgnWCB6saB7hlK2EeykYwjZGmyZsbdi5El6gh0gHL2YDezDAxNYIIKn9I9zTq9V8BOGb9N7DscNj534Gd8qseZVYLVYz4drGCxYINVQxuaQuzPN-DYGnb8v4a-4YXU3CcPZ-sgZYj2PxfHhDVgg9AxPlVfbmoeQXJOpU4SmVc1w27XMxborcpsHohpDslwAWCBwK_m_a0mIG8x8efhS3UNmWFG7gKDeyy-SlK_PA5CUVRJYIDpsOCtM-lP72Bbz19ERDqibf356ftB5jAKmFiCd4vrPGC5YIPF4uWsnZwRYzGsPn2oUZLsVraecQSPbpSWzx5JdVxz1GDtYIJs610ro1jUN5X5TZHI1PwGo050OFmw-x4eGfJxeo-WAD1gg31NhmF3nyWGnoW3hSOTCrLh1bfjirYyAlhCxTz5HbrgYG1gg6SzB16Th8-rRgaM5jArWOFDB_eVvC3v6Bh5mEJZeC-kYH1ggXypmMFtYpjKCnA5OVRztyxfQV1Nz7T9kvSugBY-KR44OWCBhi3ZNcZF2Q-hWIYismtEu-j-KrywqXeLe5n-l4mOlvRgqWCBAxW0XyWXAg5v6N7ZVYWsQPFwGMhD6kLRGO93K6tpOKhVYICazH32afpmDNGDNQH5iJes0gN67mQqVP7Ko5j1ehvTeGC9YIL7CuUPZt71T0JZnALPLrzdRSzKNrierzBEGJgGCm64XDFgga8iElmC8dqeucT0FIVFCuS4eGMAtwCMUWGsWfgN8KpIYHFggX4EYOnP28xJtaJCz5qcEfZhcMx3WpKpVnuhCnxtWVNoIWCC-plqpjzCq-71Ovy3BpqdqQ6GwJNXHg8iB0rolKOuEbRgdWCC8baoAP7csHk3222_PlURDDK6L7GAWOcDXB1fqz0z2cQpYILX_GTVUyeVgcAerf7CsWvSPjkXzibmyXVHBi1Ovyva7EVggYcDim6qvlq_g7073r_UsN0SYLJLjSiro0K4qBZik0WYYMlggOEylD7okqt6RTW8JT0-oSF6DhWj_X1Rrpl4VJfhagPUYNlgg_MEm1PVnYAINigvP6t9-IW-D8p0tzJNd4tAg-gXvHVwYJlgg17sc9ZGMsizR8m-r9eie0th_59WvSpDRZs4Xd3wv-yoYLVggKtrNGpXZ3lZ2f5TbUKsg_I6UcKFVu_LPUmI0oAsaaN4YGVggTK0MC7h3_ks2gde6ZCo31rFXLY8syyhEZ3giaWm3qMILWCBduv8FuJVrwYyS3tnYybqQOt3p-vNjE4oroL--qMGzeBdYIAbOjSU-LslPy0L2QEXT2CmxLcL8vU9wJeIBolgtcKoPGB5YIDGsgmliLTlkl0IZyLMMk8siFr1oVxw6ztmOT1EhisGTGDNYIClO5x0QDZ99Ss9ZNVQd4EueLQEc8g4rXLJ0ZNdsd9lhGCRYIDk4GaNf8EiZrTxN5sfJll-EV8I-8Iios3rqH96cXXe9FFgg6rD_L4VPk-LsZBFAHgxgiawN9LQ-A1jUckYvi5jATKoYPVggOW7Xmsv8rhNOVS9wmCKp2-KOI0W39LTU1OQshcBBaq0YMFggCN-g2RcrlHkbbX9cJO5ivkc2Odyd7gPp3pDOSp3QKD8YK1gg8lX4aTc65OpTceQvZjOLcqGK1-FCp2KA4r8MQ9AQDgwYI1ggpGXcJLMh4PZD7x6dHxXEvYU8xWdYSIE4TMu8qxWHfOsYMVggxuqRPatXWacS3z-I0A-0mM2t7MYmEae7vnrhqOY6Lw4YGlggtfi_zYUi3IpP-UliESnUn99W724Dd1GKDWm8o-98ND0HWCAmbtsNzfSant4AC6TCBtS1kz3pFsCArSAcd7PJiRZUIRgiWCBE-bAQ357qRW5gLX96wzXPfB7edhPZIz-O18753o_p5gFYIA2mZSXR2tIrIaQCMN3x7kQL41aad93gmXQW8k3B26a3GDVYILDSmFT55xF5295NSoJ0eLp6CQvsLtL2oM3ccno4a7riGD5YIHdPsX_8oWkA99oyXmVeE8ZLIVZ1YQQwjWPyhS3TgpLVGBhYIDE5202b_1yOSBvKt06nsXaDCKsz6c2M2CAYa_W3CeGxd29yZy5pc28uMTgwMTMuNS4xLmFhbXZhswVYIA6cntt603dG-w91OSsv-j7z_Y4-JQANB85np9qAJdOPGClYIB5HnT6GvzsIotPPovUGEG48Zap4C1ecEGoTr6FLqmcCGDhYIEbEwf07GrRyd_a6Uph3rICMwoYqTchSlTcBcaoNy8uSGDxYIEl_56EYAUKgKd4RV8let7P5MQwDQ09KNAdkhJbIpfCQCVggsKK_ysVODzOyrUwRF15OenIFt622oUieCuDbXeeCJ3EWWCDrf_oKvuXuzJ8jcZo_67rZW2fphfpKAc9Tfzu2xwxdeBggWCBaTwR_K3vLUwezXWi54xNVAEbuUpmEo3-BE3gf6Y6wwBg3WCBkqBFWNStfElNNkscqIcc11lABlutHWNgwfF8dCixDJQZYINeqesfYofU5NHBqgL8b92dY4BxX1IAcKboJUQLDgjqlGChYILwZn-_93OybOROl2V2ArfcwERaSVQXju_Rl2Wps-qOBA1gg4ehfNKqnuRYJ1gW-1D5gOF9rYLlPR1kGpBRhH4tZQacYIVggL2xWR964Dyp1rgYSVhb8XPeH9V41T3DcG8vFj8mpyMUEWCC1H53yNkBNRujdChlNvcdGarPFIa9TkeFadwyO3wYRsBg6WCCe9XbS07jad-QnUx4ET_z2afSIPPycJ4qhQUn28Q3izBg0WCCWOiwEyVYTMe6quGkTBNv1ULfh3Ymkq2fUKwtdrKvWVgJYIMzirj9xLIzRVBBd6m2S_D4djAOJvfgEkbGuT3a5Vy7lGCVYIA7NpE_RLoHArQEgS10Oxyb66q6fVYzCfnaK8hq4_XROGDlYINjnDBwlHFpd2jUQcN9gvF1x7wUTJ6o0sV6zSIPNMR99EFgg7gPO4i3qK_6Knqk8pGunyK9peWZ8dWoy3RAW5I_VNoltZGV2aWNlS2V5SW5mb6FpZGV2aWNlS2V5pAECIAEhWCD3Po2C1fy6lR42h5pgc3fpLkQ_0SjE3ut-Bf1HDA9hvSJYIFqsA8JUONmJo81dBTBq4YiEqw9yz_-ayiW9GUazOePLbHZhbGlkaXR5SW5mb6Nmc2lnbmVkwHQyMDI1LTA0LTA5VDA5OjE2OjE0Wml2YWxpZEZyb23AdDIwMjUtMDQtMDlUMDk6MTY6MTRaanZhbGlkVW50aWzAdDIwMjUtMDUtMDlUMDk6MTY6MTRaZnN0YXR1c6Frc3RhdHVzX2xpc3SjY2lkeAxjdXJpeFFodHRwczovL3ByZGN2LW1zb3Jldm9jYXRpb24tc3RhdHVzbGlzdHMuczMuZXUtY2VudHJhbC0xLmFtYXpvbmF3cy5jb20vc3RhdHVzMS5jd3RrY2VydGlmaWNhdGVZAj0wggI5MIIBv6ADAgECAhQSZemtJ-Kjc9gCk9N25XcHI1xnpDAKBggqhkjOPQQDAzAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwHhcNMjUwMjE1MDIwOTQyWhcNMzAwNjE4MDIwOTQxWjAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAAQ6ImCd4mrop3EHskDxaOTID5OZkUv3Kv3EbCyfVrhudJ7GA0HB-J2qNbjvoZSWbiKF992WzLwmSvB2U0fEonIvTPQi2aN-FT74QscslWGaBeeIjtPG1dh4BNjXSjLAKiCjga0wgaowEgYDVR0TAQH_BAgwBgEB_wIBADAqBgNVHRIEIzAhhh9odHRwczovL21kb2MucGFuYXNvbmljLmdvdi9tZG9jMDkGA1UdHwQyMDAwLqAsoCqGKGh0dHBzOi8vbWRvYy5wYW5hc29uaWMuZ292L0NSTHMvbWRvYy5jcmwwHQYDVR0OBBYEFIXz6R7leI5PpKPIhulNN1EpBi8wMA4GA1UdDwEB_wQEAwIBBjAKBggqhkjOPQQDAwNoADBlAjAMZzPMrON0hPLnL_LsLdSgUiF8swVgg_8iOvs6YD01sSqK9dtxuHruAItpxk_F828CMQCJ2uzzf0M3Qmj-lQJ_4W8IiqBTud2jYr6uUEB81s5xXXUKSDVGhJv89-1_DTicByJYQPjIJvRz-3lsEeqyVAh_05W7H7ovOSAcusDIQcuQq0wO11KEU7Cz_6pQ49hKiZOmpU38Mfk3ee6EbwI1WAvU4lVsZGV2aWNlU2lnbmVkompuYW1lU3BhY2Vz2BhBoGpkZXZpY2VBdXRooW9kZXZpY2VTaWduYXR1cmWEQ6EBJqD2WECIQA1r9B6cqQOVnDl9fVJwk5oRIZ62p7EoLWoKlyJDlZEDwjBt10y95K2OkW3mzNF2KLpBknRyX0KwZNRW_x_Go2dkb2NUeXBld2V1LmV1cm9wYS5lYy5ldWRpLnBpZC4xbGlzc3VlclNpZ25lZKJqbmFtZVNwYWNlc6F3ZXUuZXVyb3BhLmVjLmV1ZGkucGlkLjGC2BhYWqRoZGlnZXN0SUQYGmZyYW5kb21Q1YSWDmsS79W2Wc4yJWlZ3HFlbGVtZW50SWRlbnRpZmllcmtmYW1pbHlfbmFtZWxlbGVtZW50VmFsdWVqTXVzdGVybWFubtgYWFOkaGRpZ2VzdElECmZyYW5kb21QsrbGD64sRwj7_g_2g6fGVnFlbGVtZW50SWRlbnRpZmllcmpnaXZlbl9uYW1lbGVsZW1lbnRWYWx1ZWVFcmlrYWppc3N1ZXJBdXRohEOhASahGCFZAkMwggI_MIIBxKADAgECAhQMUvEHyYecwWPL8gZJAf7JfNnxRTAKBggqhkjOPQQDAzAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwHhcNMjUwMjE1MDIzODM5WhcNMjUwNjE3MDIzODM4WjAkMRUwEwYDVQQDDAxQYW5hc29uaWMgRFMxCzAJBgNVBAYTAkpQMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgpOS_oKDpnxaQScHHejq1wxpbtOv0ocR_ByWd5QpPumoJwS7g-MZoHye8SnxJtsSBcurgVZ0VultChK9Pd3eaqOB0TCBzjAfBgNVHSMEGDAWgBSF8-ke5XiOT6SjyIbpTTdRKQYvMDAVBgNVHSUBAf8ECzAJBgcogYxdBQECMDkGA1UdHwQyMDAwLqAsoCqGKGh0dHBzOi8vbWRvYy5wYW5hc29uaWMuZ292L0NSTHMvbWRvYy5jcmwwHQYDVR0OBBYEFIaR9JQORnhTgGNlRhfVL1KvGYGdMA4GA1UdDwEB_wQEAwIHgDAqBgNVHRIEIzAhhh9odHRwczovL21kb2MucGFuYXNvbmljLmdvdi9tZG9jMAoGCCqGSM49BAMDA2kAMGYCMQCuykFQmp6OGghVhm74fxdpWmSJdeVWOV58sGfMuBmbr7g9vzIIIW36XSwKO8c7RRQCMQC-8rvqNNY1lhf-nWyY9e0Z4ZW3mhGJnd_5LbC8QNClIbONplfjMj0S2rYVsUu8e5lZB7PYGFkHrqdndmVyc2lvbmMxLjBvZGlnZXN0QWxnb3JpdGhtZ1NIQS0yNTZnZG9jVHlwZXdldS5ldXJvcGEuZWMuZXVkaS5waWQuMWx2YWx1ZURpZ2VzdHOhd2V1LmV1cm9wYS5lYy5ldWRpLnBpZC4xuBsYGlggpMCxCPLrqGLVEOvYM0IQHu6-rNwHfZwXGNLOIT0hlasKWCBaqh4DdCQ6qxSRZG79jmsheukZ77t-5hd9q7om6lZvqBgYWCDlbxr826w78LujTnFHCv-6B7OsOpPzvH-L--f3z81oRhFYIFqvcccf8kDiuByS0vvvuAj5Nsf7Zs-EOiUjjSWE9rp9GBlYIOYMba1OBnqKF8YALj3fnfKTP1qPt7lYPi1luwD-MquRFVggswNmRoOVnAoKBv6J2vLk27PYFIM3FzkRXHJJ2AUOjqIFWCBuaMIWwBqUJfCTsJce4rIYwRwozqrYXTI3jLkD-47itQFYIGKi0ZtMLhiUFfghwO8V4Z9UpaNFLpbmIzT4WQtPNuzRFlggesM-LYdOipSWHOjF13XhJums8c8McPZNf_xd8TJSUj8TWCBLIl1Ym8OAD_BLZKerpFwow391z-v75m7yfj2j5TUvRAdYILjg_INbPVxje4ZxeRFjROaIb_SJZDN44z4DQFZ5vB-9CFggo4SZsazSEAYGV6qvdjyCHyIrwo6EvSSdjPDeg3PCyWYOWCC723cUlQkKRgnEtGPqtLpQvWc9Latbn-DI77vblmIvRBdYIFUBLC0JDTbhcNzZgufFkKKwxSkib2z1spSbwPp5lCsqC1ggbg4a-ENrKt1_OCH8b49Bbu6Bk873VxD4G9Ct7dZI5HEPWCDvH91FS5Ue2V5b8N4w6-D1XV5WkbshtW_oCOckj5YwDAZYIPgG6o78Fg6_g3BuLoDA32yM1Z6lgVzOWZB1xuX3mv4SDVggnRpMJNGRuHAIDJMBgQCPoHON3ZTwtYy9zhbvDZ2bdvIMWCA32wgoYuiv6lSmWQFGBmF2UcgXusJCtZDMYxoEdbtVdgJYIFcRIfPZ5lyBAwpV5I6FOoTbQlatHgvYMGOaKMPyiSlAA1gg29GgABR8vXwjp6Z1EJaGUH5pQNOkVJXGdTGXJJLfEx8QWCCitLkmm1zVOL4dRKmZGZMcCemj8t-pP5jpiJ_g2XLdtglYIIUHgvXvZkGSn6cRxJbVAF4UlXO_lzD3DMtNwlBSuBWpBFggGSB9uF6Jd41SQtBb2N0AOwjKNqkelh8dmjX5--7X3f0AWCC2JfDKnjCG4kV7HYlKIfa1dsV65bZ7C8qEWl_jw13jXhJYIEVymRECA89Vrp1RDz8B2LtL__733vK7_TFlxy_pkZ2gFFggaV5smOmzn8nxXKdOJOZ_vDlnelzIA30TDyjsc7GcC4ttZGV2aWNlS2V5SW5mb6FpZGV2aWNlS2V5pAECIAEhWCBsGaolq6lxU1spYc6-9GuI-QxxTk8p0Y0kAPhxSKMF7iJYIBZ4LDxFG1GK1vI4DN8Or0wVOv--v3hvgJeWvXglS3fvbHZhbGlkaXR5SW5mb6Nmc2lnbmVkwHQyMDI1LTA0LTA5VDA5OjE2OjI0Wml2YWxpZEZyb23AdDIwMjUtMDQtMDlUMDk6MTY6MjRaanZhbGlkVW50aWzAdDIwMjUtMDUtMDlUMDk6MTY6MjRaZnN0YXR1c6Frc3RhdHVzX2xpc3SjY2lkeAxjdXJpeFFodHRwczovL3ByZGN2LW1zb3Jldm9jYXRpb24tc3RhdHVzbGlzdHMuczMuZXUtY2VudHJhbC0xLmFtYXpvbmF3cy5jb20vc3RhdHVzMS5jd3RrY2VydGlmaWNhdGVZAj0wggI5MIIBv6ADAgECAhQSZemtJ-Kjc9gCk9N25XcHI1xnpDAKBggqhkjOPQQDAzAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwHhcNMjUwMjE1MDIwOTQyWhcNMzAwNjE4MDIwOTQxWjAmMRcwFQYDVQQDDA5QYW5hc29uaWMgSUFDQTELMAkGA1UEBhMCSlAwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAAQ6ImCd4mrop3EHskDxaOTID5OZkUv3Kv3EbCyfVrhudJ7GA0HB-J2qNbjvoZSWbiKF992WzLwmSvB2U0fEonIvTPQi2aN-FT74QscslWGaBeeIjtPG1dh4BNjXSjLAKiCjga0wgaowEgYDVR0TAQH_BAgwBgEB_wIBADAqBgNVHRIEIzAhhh9odHRwczovL21kb2MucGFuYXNvbmljLmdvdi9tZG9jMDkGA1UdHwQyMDAwLqAsoCqGKGh0dHBzOi8vbWRvYy5wYW5hc29uaWMuZ292L0NSTHMvbWRvYy5jcmwwHQYDVR0OBBYEFIXz6R7leI5PpKPIhulNN1EpBi8wMA4GA1UdDwEB_wQEAwIBBjAKBggqhkjOPQQDAwNoADBlAjAMZzPMrON0hPLnL_LsLdSgUiF8swVgg_8iOvs6YD01sSqK9dtxuHruAItpxk_F828CMQCJ2uzzf0M3Qmj-lQJ_4W8IiqBTud2jYr6uUEB81s5xXXUKSDVGhJv89-1_DTicByJYQAD9O_jyPB16JTnfHzmcL9avHP2SE3aiZXNLhkMAtxtwsNhrewkLPyz7hxWpbdW8KmbUI19Z_K8bRbQRanxYzaRsZGV2aWNlU2lnbmVkompuYW1lU3BhY2Vz2BhBoGpkZXZpY2VBdXRooW9kZXZpY2VTaWduYXR1cmWEQ6EBJqD2WEAbIUKrOTg0hHon6NklvLaIKeEZfCLf5NfGBeyPE4CTXbqxvUL4iPjCbdWWXli-QrKaTjiJgQLb-TlNuf-YVVTmZnN0YXR1cwA'
-        ),
-        {
-          definition_id: 'random',
-          descriptor_map: [
-            {
-              format: 'mso_mdoc',
-              id: 'eu.europa.ec.eudi.pid.1',
-              path: '$',
-            },
-            {
-              format: 'mso_mdoc',
-              id: 'org.iso.18013.5.1.mDL',
-              path: '$',
-            },
-          ],
-          id: 'something',
-        }
-      )
-    ).toThrow('Invalid presentation')
   })
 
   test('validate w3c presentation', () => {

@@ -20,7 +20,6 @@ import { OpenId4VcIssuanceSessionState } from '../OpenId4VcIssuanceSessionState'
 import type { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig'
 import { OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuanceSessionRepository } from '../repository'
-import { getOpenId4VciVersion } from '../util/openId4VciVersion'
 import { getClientAttestationToVerify, getVerifiedClientAttestation } from '../util/walletAttestation'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
@@ -361,12 +360,6 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
         })
       }
 
-      // Before draft 15 the token response has a c_nonce, after that a wallet uses the nonce endpoint
-      const nonce =
-        getOpenId4VciVersion(issuanceSession) === 'v1.draft11-14'
-          ? await openId4VcIssuerService.createNonce(agentContext, issuer)
-          : undefined
-
       // for authorization code flow we take the authorization scopes. For pre-auth we don't use scopes (we just
       // use the offered credential configuration ids so a scope is not required)
       const scopes =
@@ -411,9 +404,6 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
         subject,
 
         refreshToken,
-
-        cNonce: nonce?.cNonce,
-        cNonceExpiresIn: nonce?.cNonceExpiresInSeconds,
       })
 
       // Under a lock, so a refresh doesn't overwrite the progress of a concurrent credential request, and a new

@@ -181,7 +181,9 @@ export async function handlePushedAuthorizationRequest(
 
   const offeredCredentialConfigurations = getOfferedCredentials(
     issuanceSession.credentialOfferPayload.credential_configuration_ids,
-    issuerMetadata.credentialIssuer.credential_configurations_supported
+    issuerMetadata.credentialIssuer.credential_configurations_supported,
+    // An offer created before Credo 0.8 can include a 'vc+sd-jwt' SD-JWT VC configuration left out of the metadata
+    { ignoreNotFoundIds: true }
   )
   const allowedScopes = getScopesFromCredentialConfigurationsSupported(offeredCredentialConfigurations)
   const requestedScopes = getAllowedAndRequestedScopeValues({

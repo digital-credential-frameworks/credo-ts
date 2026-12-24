@@ -226,26 +226,13 @@ export class Holder extends BaseAgent<ReturnType<ReturnType<typeof getOpenIdHold
   }
 
   public async acceptPresentationRequest(resolvedPresentationRequest: OpenId4VpResolvedAuthorizationRequest) {
-    if (!resolvedPresentationRequest.presentationExchange && !resolvedPresentationRequest.dcql) {
-      throw new Error('Missing presentation exchange or dcql on resolved authorization request')
-    }
-
     const submissionResult = await this.agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
       authorizationRequestPayload: resolvedPresentationRequest.authorizationRequestPayload,
-      presentationExchange: resolvedPresentationRequest.presentationExchange
-        ? {
-            credentials: this.agent.openid4vc.holder.selectCredentialsForPresentationExchangeRequest(
-              resolvedPresentationRequest.presentationExchange.credentialsForRequest
-            ),
-          }
-        : undefined,
-      dcql: resolvedPresentationRequest.dcql
-        ? {
-            credentials: this.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
-              resolvedPresentationRequest.dcql.queryResult
-            ),
-          }
-        : undefined,
+      dcql: {
+        credentials: this.agent.openid4vc.holder.selectCredentialsForDcqlRequest(
+          resolvedPresentationRequest.dcql.queryResult
+        ),
+      },
     })
     return submissionResult
   }

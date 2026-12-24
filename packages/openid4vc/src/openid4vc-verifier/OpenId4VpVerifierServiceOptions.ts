@@ -4,12 +4,7 @@ import type {
   DcqlPresentation,
   DcqlPresentationResult,
   DcqlQuery,
-  DifPexPresentationWithDescriptor,
-  DifPresentationExchangeDefinition,
-  DifPresentationExchangeDefinitionV2,
-  DifPresentationExchangeSubmission,
   HashName,
-  VerifiablePresentation,
 } from '@credo-ts/core'
 import type {
   createOpenid4vpAuthorizationRequest,
@@ -57,18 +52,9 @@ export interface OpenId4VpCreateAuthorizationRequestOptions {
   verifierInfo?: VerifierAttestations
 
   /**
-   * A DIF Presentation Definition (v2) can be provided to request a Verifiable Presentation using OpenID4VP.
-   *
-   * NOTE: when using version `v1` it is not allowed to use presentation exchange.
+   * The Digital Credentials Query Language (DCQL) query for the presentation of Verifiable Credentials.
    */
-  presentationExchange?: {
-    definition: DifPresentationExchangeDefinitionV2
-  }
-
-  /**
-   * A Digital Credentials Query Language (DCQL) can be provided to request the presentation of a Verifiable Credentials.
-   */
-  dcql?: {
+  dcql: {
     query: DcqlQuery
   }
 
@@ -108,14 +94,7 @@ export interface OpenId4VpCreateAuthorizationRequestOptions {
   expectedOrigins?: string[]
 
   /**
-   * The draft version of OpenID4VP to use for the authorization request.
-   *
-   * It is recommended to use `v1`, as previous drafts will be deprecated and
-   * removed in future versions.
-   *
-   * - For alignment with ISO 18013-7 (remote mDOC) `v1.draft21` should be used.
-   * - When responseMode is `dc_api` or `dc_api.jwt` version `v1.draft21` is not supported.
-   * - When `verifierInfo` is provided, version `v1.draft21` and 'v1.draft24' are not supported.
+   * The version of OpenID4VP to use for the authorization request.
    *
    * @default `v1`
    */
@@ -137,7 +116,7 @@ export interface OpenId4VpCreateAuthorizationRequestOptions {
   recordMetadata?: Record<string, Record<string, unknown>>
 }
 
-export type OpenId4VpVersion = 'v1' | 'v1.draft21' | 'v1.draft24'
+export type OpenId4VpVersion = 'v1'
 
 export interface OpenId4VpVerifyAuthorizationResponseOptions {
   /**
@@ -164,16 +143,6 @@ export interface OpenId4VpCreateAuthorizationRequestReturn {
   >['authorizationRequestObject']
 }
 
-export interface OpenId4VpVerifiedAuthorizationResponsePresentationExchange {
-  submission: DifPresentationExchangeSubmission
-  definition: DifPresentationExchangeDefinition
-  // TODO: we can also make this an object, where the keys are the input descriptors?
-  // Might not work as well with PEX. Or at least the object apporach is moslty focused on
-  // 1 credential 1 presentation
-  presentations: Array<VerifiablePresentation>
-  descriptors: DifPexPresentationWithDescriptor[]
-}
-
 export interface OpenId4VpVerifiedAuthorizationResponseTransactionData {
   /**
    * The index of the transaction data entry in the openid4vp authorization request
@@ -191,9 +160,7 @@ export interface OpenId4VpVerifiedAuthorizationResponseTransactionData {
   decoded: TransactionDataEntry
 
   /**
-   * The credential id to which the hash applies.
-   * - Matches with an input descriptor id for PEX
-   * - Matches with a credential query id for DCQL
+   * The id of the DCQL credential query to which the hash applies.
    */
   credentialId: string
 
@@ -228,8 +195,7 @@ export interface OpenId4VpVerifiedAuthorizationResponseDcql {
 }
 
 export interface OpenId4VpVerifiedAuthorizationResponse {
-  presentationExchange?: OpenId4VpVerifiedAuthorizationResponsePresentationExchange
-  dcql?: OpenId4VpVerifiedAuthorizationResponseDcql
+  dcql: OpenId4VpVerifiedAuthorizationResponseDcql
 
   /**
    * The verified transaction data entries from the request

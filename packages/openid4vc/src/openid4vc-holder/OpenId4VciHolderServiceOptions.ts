@@ -16,7 +16,7 @@ import type {
   OpenId4VciKeyAttestationLevel,
   OpenId4VciMetadata,
 } from '../shared'
-import { OpenId4VciCredentialFormatProfile } from '../shared/models/OpenId4VciCredentialFormatProfile'
+import { OpenId4VcCredentialFormatProfile } from '../shared/models/OpenId4VcCredentialFormatProfile'
 import type { OpenId4VciNotificationEvent } from '../shared/models/OpenId4VciNotificationEvent'
 
 /**
@@ -27,20 +27,20 @@ export type OpenId4VciKmsKeyIdMappingValue = string | { kmsKeyId: string; kmsBac
 export { OpenId4VciAuthorizationFlow }
 
 export type OpenId4VciSupportedCredentialFormats =
-  | OpenId4VciCredentialFormatProfile.JwtVcJson
-  | OpenId4VciCredentialFormatProfile.JwtVcJsonLd
-  | OpenId4VciCredentialFormatProfile.SdJwtVc
-  | OpenId4VciCredentialFormatProfile.SdJwtDc
-  | OpenId4VciCredentialFormatProfile.LdpVc
-  | OpenId4VciCredentialFormatProfile.MsoMdoc
+  | OpenId4VcCredentialFormatProfile.JwtVcJson
+  | OpenId4VcCredentialFormatProfile.JwtVcJsonLd
+  | OpenId4VcCredentialFormatProfile.SdJwtW3cVc
+  | OpenId4VcCredentialFormatProfile.SdJwtDc
+  | OpenId4VcCredentialFormatProfile.LdpVc
+  | OpenId4VcCredentialFormatProfile.MsoMdoc
 
 export const openId4VciSupportedCredentialFormats: OpenId4VciSupportedCredentialFormats[] = [
-  OpenId4VciCredentialFormatProfile.JwtVcJson,
-  OpenId4VciCredentialFormatProfile.JwtVcJsonLd,
-  OpenId4VciCredentialFormatProfile.SdJwtVc,
-  OpenId4VciCredentialFormatProfile.SdJwtDc,
-  OpenId4VciCredentialFormatProfile.LdpVc,
-  OpenId4VciCredentialFormatProfile.MsoMdoc,
+  OpenId4VcCredentialFormatProfile.JwtVcJson,
+  OpenId4VcCredentialFormatProfile.JwtVcJsonLd,
+  OpenId4VcCredentialFormatProfile.SdJwtW3cVc,
+  OpenId4VcCredentialFormatProfile.SdJwtDc,
+  OpenId4VcCredentialFormatProfile.LdpVc,
+  OpenId4VcCredentialFormatProfile.MsoMdoc,
 ]
 
 export type OpenId4VciSignedMetadataPolicy = 'required' | 'preferred' | 'disallowed'
@@ -61,7 +61,6 @@ export interface OpenId4VciDpopRequestOptions {
 export type OpenId4VciRequestTokenResponse = {
   accessToken: string
   refreshToken?: string
-  cNonce?: string
   dpop?: OpenId4VciDpopRequestOptions
   authorizationServer?: string
 
@@ -316,6 +315,11 @@ export interface OpenId4VciRetrieveAuthorizationCodeUsingPresentationOptions {
 export interface OpenId4VciCredentialRequestOptions extends Omit<OpenId4VciAcceptCredentialOfferOptions, 'userPin'> {
   resolvedCredentialOffer: OpenId4VciResolvedCredentialOffer
   accessToken: string
+
+  /**
+   * A nonce from the nonce endpoint of the credential issuer, used for the first credential request. Without it,
+   * a nonce is requested from the nonce endpoint for each credential request.
+   */
   cNonce?: string
   dpop?: OpenId4VciDpopRequestOptions
 
@@ -438,8 +442,7 @@ export interface OpenId4VciCredentialBindingOptions {
   agentContext: AgentContext
 
   /**
-   * The OpenID4VCI metadata, consisting of the draft version used,
-   * the issuer metadata and the authorization server metadata
+   * The OpenID4VCI metadata, consisting of the issuer metadata and the authorization server metadata
    */
   metadata: OpenId4VciMetadata
 

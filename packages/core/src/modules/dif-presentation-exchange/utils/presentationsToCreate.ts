@@ -1,5 +1,4 @@
 import type { JsonObject } from '../../../types'
-import { MdocRecord } from '../../mdoc'
 import { SdJwtVcRecord } from '../../sd-jwt-vc'
 import { ClaimFormat, W3cCredentialRecord } from '../../vc'
 import type { DifPexInputDescriptorToCredentials } from '../models'
@@ -41,22 +40,7 @@ export interface LdpVpPresentationToCreate {
   }> // multiple credentials supported for LDP VP
 }
 
-export interface MdocPresentationToCreate {
-  claimFormat: ClaimFormat.MsoMdoc
-  subjectIds: []
-  verifiableCredentials: [
-    {
-      credential: MdocRecord
-      inputDescriptorId: string
-    },
-  ] // only one credential supported for MDOC
-}
-
-export type PresentationToCreate =
-  | SdJwtVcPresentationToCreate
-  | JwtVpPresentationToCreate
-  | LdpVpPresentationToCreate
-  | MdocPresentationToCreate
+export type PresentationToCreate = SdJwtVcPresentationToCreate | JwtVpPresentationToCreate | LdpVpPresentationToCreate
 
 // FIXME: we should extract supported format form top-level presentation definition, and input_descriptor as well
 // to make sure the presentation we are going to create is a presentation format supported by the verifier.
@@ -82,12 +66,6 @@ export function getPresentationsToCreate(credentialsForInputDescriptor: DifPexIn
               additionalPayload: credential.additionalPayload,
             },
           ],
-        })
-      } else if (credential.credentialRecord instanceof MdocRecord) {
-        presentationsToCreate.push({
-          claimFormat: ClaimFormat.MsoMdoc,
-          verifiableCredentials: [{ inputDescriptorId, credential: credential.credentialRecord }],
-          subjectIds: [],
         })
       } else {
         const subjectId = credential.credentialRecord.firstCredential.credentialSubjectIds[0]
