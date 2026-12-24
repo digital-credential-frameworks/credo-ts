@@ -342,6 +342,55 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     await vi.waitFor(() => expect(sessionCoordinator.getSessionCountForTenant(issuer1.tenantId)).toBe(0))
   })
 
+  it('holder resolves credential issuer metadata signed with a did', async () => {
+    const created = await issuer.agent.openid4vc.issuer.createIssuer({
+      credentialConfigurationsSupported: { universityDegree: universityDegreeCredentialConfigurationSupported },
+      metadataSigner: { method: 'did', didUrl: issuer.kid },
+    })
+    const { credentialOffer } = await issuer.agent.openid4vc.issuer.createCredentialOffer({
+      issuerId: created.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      preAuthorizedCodeFlowConfig: {},
+      version: 'v1',
+    })
+
+    const resolved = await holder.agent.openid4vc.holder.resolveCredentialOffer(credentialOffer, {
+      signedMetadata: 'required',
+    })
+    expect(resolved.metadata.signedCredentialIssuer?.signer).toMatchObject({ method: 'did', didUrl: issuer.kid })
+  })
+
+  it('holder refuses credential issuer metadata signed with a did that is not a trusted issuer', async () => {
+    const created = await issuer.agent.openid4vc.issuer.createIssuer({
+      credentialConfigurationsSupported: { universityDegree: universityDegreeCredentialConfigurationSupported },
+      metadataSigner: { method: 'did', didUrl: issuer.kid },
+    })
+    const { credentialOffer } = await issuer.agent.openid4vc.issuer.createCredentialOffer({
+      issuerId: created.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      preAuthorizedCodeFlowConfig: {},
+      version: 'v1',
+    })
+
+    const getTrustedIssuersForVerification = vi.fn().mockResolvedValue({
+      trustedIssuers: [{ method: 'did', issuance: holder.did }],
+    })
+    holder.agent.context.config.setTrustedIssuersForVerification(getTrustedIssuersForVerification)
+
+    await expect(holder.agent.openid4vc.holder.resolveCredentialOffer(credentialOffer)).rejects.toMatchObject({
+      cause: expect.objectContaining({
+        message: `Signer did ${issuer.did} is not trusted. Unable to verify signature.`,
+      }),
+    })
+    expect(getTrustedIssuersForVerification).toHaveBeenCalledWith(
+      holder.agent.context,
+      expect.objectContaining({
+        signer: { method: 'did', didUrl: issuer.kid },
+        verification: expect.objectContaining({ type: 'openId4VciCredentialIssuerMetadata' }),
+      })
+    )
+  })
+
   it('e2e flow with tenants, issuer endpoints requesting a sd-jwt-vc using authorization code flow', async () => {
     const issuerTenant = await issuer.agent.modules.tenants.getTenantAgent({ tenantId: issuer1.tenantId })
     const holderTenant = await holder.agent.modules.tenants.getTenantAgent({ tenantId: holder1.tenantId })
