@@ -17,7 +17,6 @@ import {
   SdJwtVcApi,
   SdJwtVcRecord,
   type SdJwtVcRecordInstances,
-  SignatureSuiteRegistry,
   TypedArrayEncoder,
   W3cCredentialRecord,
   type W3cCredentialRecordInstances,
@@ -899,7 +898,7 @@ export class OpenId4VciHolderService {
     }
 
     const { proofTypes, supportedDidMethods, supportsAllDidMethods, supportsJwk } =
-      this.getProofOfPossessionRequirements(agentContext, {
+      this.getProofOfPossessionRequirements({
         credentialToRequest: options.offeredCredential,
         metadata: options.metadata,
         possibleProofOfPossessionSignatureAlgorithms,
@@ -1183,17 +1182,14 @@ export class OpenId4VciHolderService {
    * credential type, this method will select the best credential format and signature
    * algorithm to use, based on the order of preference.
    */
-  private getProofOfPossessionRequirements(
-    agentContext: AgentContext,
-    options: {
-      metadata: IssuerMetadataResult
-      credentialToRequest: {
-        id: string
-        configuration: OpenId4VciCredentialConfigurationSupportedWithFormats
-      }
-      possibleProofOfPossessionSignatureAlgorithms: Kms.KnownJwaSignatureAlgorithm[]
+  private getProofOfPossessionRequirements(options: {
+    metadata: IssuerMetadataResult
+    credentialToRequest: {
+      id: string
+      configuration: OpenId4VciCredentialConfigurationSupportedWithFormats
     }
-  ): OpenId4VciProofOfPossessionRequirements {
+    possibleProofOfPossessionSignatureAlgorithms: Kms.KnownJwaSignatureAlgorithm[]
+  }): OpenId4VciProofOfPossessionRequirements {
     const { credentialToRequest, possibleProofOfPossessionSignatureAlgorithms, metadata } = options
     const { configuration, id: configurationId } = credentialToRequest
 
@@ -1206,9 +1202,6 @@ export class OpenId4VciHolderService {
         ].join('\n')
       )
     }
-
-    // For each of the supported algs, find the key types, then find the proof types
-    const signatureSuiteRegistry = agentContext.dependencyManager.resolve(SignatureSuiteRegistry)
 
     let proofTypesSupported = configuration.proof_types_supported
     if (!proofTypesSupported) {
@@ -1249,24 +1242,10 @@ export class OpenId4VciHolderService {
           case OpenId4VciCredentialFormatProfile.SdJwtVc:
           case OpenId4VciCredentialFormatProfile.SdJwtDc:
           case OpenId4VciCredentialFormatProfile.MsoMdoc:
+          case OpenId4VciCredentialFormatProfile.LdpVc:
             signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) =>
               proofSigningAlgsSupported.includes(signatureAlgorithm)
             )
-            break
-          // FIXME: this is wrong, as the proof type is separate from the credential signing alg
-          // But there might be some draft 11 logic that depends on this, can be removed soon
-          case OpenId4VciCredentialFormatProfile.LdpVc:
-            signatureAlgorithms = options.possibleProofOfPossessionSignatureAlgorithms.filter((signatureAlgorithm) => {
-              try {
-                const jwkClass = Kms.PublicJwk.supportedPublicJwkClassForSignatureAlgorithm(signatureAlgorithm)
-                // The holder doesn't know the verification method here, so any suite for the key type may be used
-                return signatureSuiteRegistry
-                  .getAllByPublicJwkType(jwkClass)
-                  .some((suite) => proofSigningAlgsSupported.includes(suite.proofType))
-              } catch {
-                return false
-              }
-            })
             break
           default:
             throw new CredoError('Unsupported credential format.')

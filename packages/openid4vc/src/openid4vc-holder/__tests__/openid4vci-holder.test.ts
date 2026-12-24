@@ -411,7 +411,7 @@ describe('OpenId4VcHolder', () => {
       const holderService = holder.dependencyManager.resolve(OpenId4VciHolderService)
 
       // biome-ignore lint/complexity/useLiteralKeys: bracket access calls the private method with its real types
-      return holderService['getProofOfPossessionRequirements'](holder.context, {
+      return holderService['getProofOfPossessionRequirements']({
         // Only read when the configuration has no proof_types_supported
         metadata: {} as IssuerMetadataResult,
         credentialToRequest: {
@@ -427,12 +427,11 @@ describe('OpenId4VcHolder', () => {
     }
 
     it.each([
-      [['Ed25519Signature2018'], ['EdDSA']],
-      [['Ed25519Signature2020'], ['EdDSA']],
-      [['Ed25519Signature2018', 'Ed25519Signature2020'], ['EdDSA']],
-      [['EcdsaSecp256r1Signature2019'], []],
-    ])('keeps the algorithms for which a suite with an ldp_vc proof type in %j exists', (proofTypes, algorithms) => {
-      expect(getSupportedSignatureAlgorithms(proofTypes)).toEqual(algorithms)
+      [['EdDSA'], ['EdDSA']],
+      [['ES256', 'ES384'], ['ES256']],
+      [['Ed25519Signature2018'], []],
+    ])('matches the proof signing algs %j of an ldp_vc as JWA algorithms', (proofSigningAlgs, algorithms) => {
+      expect(getSupportedSignatureAlgorithms(proofSigningAlgs)).toEqual(algorithms)
     })
   })
 
