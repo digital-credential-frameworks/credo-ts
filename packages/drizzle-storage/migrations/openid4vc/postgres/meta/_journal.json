@@ -99,6 +99,13 @@
       "when": 1796652743012,
       "tag": "0013_add_raw_invalid_authorization_response_payload",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797244030790,
+      "tag": "0014_remove_access_token_requested_issuance_session_state",
+      "breakpoints": true
     }
   ]
 }

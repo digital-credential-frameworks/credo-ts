@@ -863,11 +863,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     // Wait for all events
     await waitForCredentialIssuanceSessionRecordSubject(issuer.replaySubject, {
-      state: OpenId4VcIssuanceSessionState.AccessTokenRequested,
-      issuanceSessionId: issuanceSession1.id,
-      contextCorrelationId: issuerTenant1.context.contextCorrelationId,
-    })
-    await waitForCredentialIssuanceSessionRecordSubject(issuer.replaySubject, {
+      previousState: OpenId4VcIssuanceSessionState.OfferUriRetrieved,
       state: OpenId4VcIssuanceSessionState.AccessTokenCreated,
       issuanceSessionId: issuanceSession1.id,
       contextCorrelationId: issuerTenant1.context.contextCorrelationId,
