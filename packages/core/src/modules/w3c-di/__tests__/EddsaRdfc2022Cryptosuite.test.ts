@@ -459,6 +459,22 @@ describe('EddsaRdfc2022Cryptosuite', () => {
       expect(canonicalDocument).toContain('<https://only-in-the-configured-loader.example#TenantCredential>')
     })
 
+    it('throws PROOF_TRANSFORMATION_ERROR for a poisoned dataset instead of spending unbounded work on it', async () => {
+      // Blank nodes that are all linked to each other can only be told apart by trying every order of them.
+      const ids = Array.from({ length: 10 }, (_, index) => `_:n${index}`)
+      const poisonedDocument = {
+        '@context': { knows: { '@id': 'https://example.org/knows', '@type': '@id' } },
+        '@graph': ids.map((id) => ({ '@id': id, knows: ids.filter((other) => other !== id) })),
+      }
+
+      await expect(cryptosuite.transformation(poisonedDocument, specProofOptions)).rejects.toMatchObject({
+        issue: {
+          type: W3cDataIntegrityProcessingErrorCode.ProofTransformationError,
+          detail: expect.stringContaining('Maximum deep iterations exceeded'),
+        },
+      })
+    })
+
     it('throws PROOF_TRANSFORMATION_ERROR when a context cannot be loaded', async () => {
       await expectProcessingError(
         cryptosuite.transformation(

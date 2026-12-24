@@ -67,10 +67,8 @@ describe('eddsa-rdfc-2022 with VC Data Model 2.0 credentials and presentations',
     expect(result.isValid).toBe(false)
   })
 
-  test('signs and verifies a presentation of the credential', async () => {
-    const credential = await signCredential()
-
-    const presentation = await agent.w3cV2Credentials.signPresentation<ClaimFormat.DiVp>({
+  const signPresentation = (credential: Awaited<ReturnType<typeof signCredential>>) =>
+    agent.w3cV2Credentials.signPresentation<ClaimFormat.DiVp>({
       format: ClaimFormat.DiVp,
       cryptosuite: 'eddsa-rdfc-2022',
       verificationMethod: holderVerificationMethod,
@@ -82,6 +80,11 @@ describe('eddsa-rdfc-2022 with VC Data Model 2.0 credentials and presentations',
       }),
     })
 
+  test('signs and verifies a presentation of the credential', async () => {
+    const credential = await signCredential()
+
+    const presentation = await signPresentation(credential)
+
     expect(presentation.securedPresentation.proof).toMatchObject({
       cryptosuite: 'eddsa-rdfc-2022',
       proofPurpose: 'authentication',
@@ -89,10 +92,27 @@ describe('eddsa-rdfc-2022 with VC Data Model 2.0 credentials and presentations',
       domain: 'verifier.example',
     })
 
-    const verify = (challenge: string) =>
-      agent.w3cV2Credentials.verifyPresentation({ presentation, challenge, domain: 'verifier.example' })
+    const verify = (challenge: string, domain = 'verifier.example') =>
+      agent.w3cV2Credentials.verifyPresentation({ presentation, challenge, domain })
 
     await expect(verify('f9ab4a0f-4e19-4b5b-bd4f-4d48a4a1e7a5')).resolves.toMatchObject({ isValid: true })
     await expect(verify('another-challenge')).resolves.toMatchObject({ isValid: false })
+    await expect(verify('f9ab4a0f-4e19-4b5b-bd4f-4d48a4a1e7a5', 'other.example')).resolves.toMatchObject({
+      isValid: false,
+    })
+  })
+
+  test('does not verify a presentation of a tampered credential, even when the holder signed it', async () => {
+    const credential = await signCredential()
+    const securedCredential = credential.securedCredential as unknown as Record<string, unknown>
+    securedCredential.credentialSubject = { id: holderVerificationMethod.split('#')[0], name: 'Mallory' }
+    const presentation = await signPresentation(credential)
+
+    const result = await agent.w3cV2Credentials.verifyPresentation({
+      presentation,
+      challenge: 'f9ab4a0f-4e19-4b5b-bd4f-4d48a4a1e7a5',
+      domain: 'verifier.example',
+    })
+    expect(result.isValid).toBe(false)
   })
 })
