@@ -2,7 +2,7 @@ import { AsnConvert, AsnParser } from '@peculiar/asn1-schema'
 import { Certificate, type Extension, SubjectPublicKeyInfo } from '@peculiar/asn1-x509'
 import * as x509 from '@peculiar/x509'
 import type { AgentContext } from '../../agent'
-import { CredoWebCrypto, CredoWebCryptoKey } from '../../crypto/webcrypto'
+import { CredoWebCrypto, CredoWebCryptoKey, jwaAlgorithmToKeySignParams } from '../../crypto/webcrypto'
 import { publicJwkToCryptoKeyAlgorithm, spkiToPublicJwk } from '../../crypto/webcrypto/utils'
 import { TypedArrayEncoder } from '../../utils'
 import { asymmetricPublicJwkMatches, PublicJwk } from '../kms'
@@ -388,6 +388,9 @@ export class X509Certificate {
       ['verify']
     )
 
+    // Without this, the generator defaults to SHA-256, which P-384 and P-521 keys can't be used with
+    const signingAlgorithm = jwaAlgorithmToKeySignParams(options.authorityKey.signatureAlgorithm)
+
     const issuerName = convertName(options.issuer)
 
     const extensions: Array<x509.Extension | undefined> = []
@@ -419,6 +422,7 @@ export class X509Certificate {
           notAfter: options.validity?.notAfter,
           extensions: extensions.filter((e) => e !== undefined),
           serialNumber: options.serialNumber,
+          signingAlgorithm,
         },
         webCrypto
       )
@@ -445,6 +449,7 @@ export class X509Certificate {
         notAfter: options.validity?.notAfter,
         extensions: extensions.filter((e) => e !== undefined),
         serialNumber: options.serialNumber,
+        signingAlgorithm,
       },
       webCrypto
     )
