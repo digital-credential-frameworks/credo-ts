@@ -249,8 +249,17 @@ export class TokenStatusListService {
         }
 
         const keyReference = getJwtKeyReference(options.signer)
+        const { iss: previousIss, ...previousClaims } = jwt.payload.toJson()
+        // The DID `iss` of a token signed through a DID names its signer, so it must not stay with a new x5c signer
+        const previousIssNamesDidSigner =
+          typeof jwt.header.kid === 'string' &&
+          jwt.header.x5c === undefined &&
+          typeof previousIss === 'string' &&
+          previousIss.startsWith('did:')
+
         const updatedPayload: Record<string, unknown> = {
-          ...jwt.payload.toJson(),
+          ...previousClaims,
+          ...(previousIss !== undefined && !previousIssNamesDidSigner ? { iss: previousIss } : {}),
           ...options.additionalPayload,
           iat: dateToSeconds(issuedAt),
           ...keyReference.claims,
@@ -262,13 +271,12 @@ export class TokenStatusListService {
           updatedPayload.ttl = options.timeToLive
         }
 
-        // The key reference of the previous token may name another key, or be wrong as written by an older release
-        const { kid: _kid, x5c: _x5c, ...previousHeader } = jwt.header
-        // createHeaderAndPayload will overwrite status_list with the updated one
+        // The previous header is not kept, as any of its key fields may name another key, or be wrong as written by an
+        // older release. createHeaderAndPayload will overwrite status_list with the updated one
         const { header, payload } = createHeaderAndPayload(
           statusList,
           updatedPayload as { sub: string; iat: number },
-          { ...previousHeader, alg: options.alg, typ: 'statuslist+jwt' } as {
+          { alg: options.alg, typ: 'statuslist+jwt' } as {
             alg: string
             typ: 'statuslist+jwt'
           }
