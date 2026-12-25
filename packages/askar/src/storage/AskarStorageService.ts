@@ -1,3 +1,4 @@
+import { AskarErrorCode, Scan, Session } from '@askar-ts/core'
 import type {
   AgentContext,
   BaseRecord,
@@ -14,12 +15,11 @@ import {
   RecordDuplicateError,
   RecordNotFoundError,
 } from '@credo-ts/core'
-import { Scan, Session } from '@openwallet-foundation/askar-shared'
 
 import { AskarModuleConfig } from '../AskarModuleConfig'
 import { AskarStoreManager } from '../AskarStoreManager'
 import { AskarError } from '../error'
-import { AskarErrorCode, isAskarError } from '../utils/askarError'
+import { isAskarError } from '../utils/askarError'
 import { askarQueryFromSearchQuery, recordToInstance, transformFromRecordTagValues } from './utils'
 
 @injectable()
@@ -91,6 +91,7 @@ export class AskarStorageService<T extends BaseRecord> implements StorageService
     id: string,
     updateCallback: (record: T) => Promise<T>
   ): Promise<T> {
+    let callbackError: unknown
     try {
       const updatedRecord = await this.withTransaction(agentContext, async (session) => {
         const record = await session.fetch({ category: recordClass.type, name: id, forUpdate: true })
@@ -102,7 +103,13 @@ export class AskarStorageService<T extends BaseRecord> implements StorageService
         }
 
         const recordInstance = recordToInstance(record, recordClass)
-        const updatedRecord = await updateCallback(recordInstance)
+        let updatedRecord: T
+        try {
+          updatedRecord = await updateCallback(recordInstance)
+        } catch (error) {
+          callbackError = error
+          throw error
+        }
 
         updatedRecord.updatedAt = new Date()
         const value = JsonTransformer.serialize(updatedRecord)
@@ -114,7 +121,7 @@ export class AskarStorageService<T extends BaseRecord> implements StorageService
       })
       return updatedRecord
     } catch (error) {
-      if (error instanceof CredoError) throw error
+      if (error instanceof CredoError || error === callbackError) throw error
       throw new AskarError('Error updating record', { cause: error })
     }
   }
@@ -224,20 +231,22 @@ export class AskarStorageService<T extends BaseRecord> implements StorageService
 
     const { store, profile } = await this.askarStoreManager.getInitializedStoreWithProfile(agentContext)
     const isPaginated = queryOptions?.offset !== undefined || queryOptions?.limit !== undefined
-    const scan = new Scan({
-      category: recordClass.type,
-      store,
-      tagFilter: askarQuery,
-      profile,
-      offset: queryOptions?.offset,
-      limit: queryOptions?.limit,
-      // Unordered rows let pages skip or repeat records. Askar's row id follows insertion order.
-      orderBy: isPaginated ? 'id' : undefined,
-    })
+    const fetchRecords = () =>
+      new Scan({
+        category: recordClass.type,
+        store,
+        tagFilter: askarQuery,
+        profile,
+        offset: queryOptions?.offset,
+        limit: queryOptions?.limit,
+        // Unordered rows let pages skip or repeat records. Askar's row id follows insertion order.
+        orderBy: isPaginated ? 'id' : undefined,
+      }).fetchAll()
 
     const instances = []
     try {
-      const records = await scan.fetchAll()
+      // The scan takes its own connection, outside a session
+      const records = await this.askarStoreManager.withDatabaseCredentialsRefresh(agentContext, fetchRecords)
       for (const record of records) {
         instances.push(recordToInstance(record, recordClass))
       }

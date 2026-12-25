@@ -8,16 +8,17 @@ import {
   type DifPresentationExchangeDefinition,
   DifPresentationExchangeService,
   type DifPresentationExchangeSubmission,
+  decodeW3cV2VerifiablePresentation,
   EventEmitter,
   extractPresentationsWithDescriptorsFromSubmission,
   type GetTrustedIssuersForCredential,
   getDomainFromUrl,
-  Hasher,
   type HashName,
   InjectionSymbols,
   inject,
   injectable,
   isMdocSupportedSignatureAlgorithm,
+  isW3cV2JsonDocument,
   JsonEncoder,
   JsonTransformer,
   Jwt,
@@ -46,6 +47,7 @@ import {
   W3cJsonLdVerifiablePresentation,
   W3cJwtVerifiablePresentation,
   W3cV2CredentialService,
+  W3cV2DataIntegrityVerifiablePresentation,
   W3cV2SdJwtVerifiablePresentation,
   X509ModuleConfig,
   X509Service,
@@ -62,7 +64,6 @@ import {
   Openid4vpVerifier,
   type ParsedOpenid4vpAuthorizationResponse,
   type TransactionDataHashesCredentials,
-  zOpenid4vpAuthorizationResponse,
 } from '@openid4vc/openid4vp'
 import { getOid4vcCallbacks } from '../shared/callbacks'
 import type {
@@ -77,6 +78,7 @@ import {
   dcqlCredentialQueryToPresentationFormat,
   getPublishedJwk,
 } from '../shared/utils'
+import { OpenId4VcVerificationSessionFinishedError } from './OpenId4VcVerificationSessionFinishedError'
 import { OpenId4VcVerificationSessionState } from './OpenId4VcVerificationSessionState'
 import {
   type OpenId4VcVerificationSessionStateChangedEvent,
@@ -179,6 +181,14 @@ export class OpenId4VpVerifierService {
       )
     }
 
+    if (options.dcql) {
+      try {
+        agentContext.dependencyManager.resolve(DcqlService).validateDcqlQuery(options.dcql.query)
+      } catch (error) {
+        throw new CredoError(`Invalid DCQL query: ${error.message}`, { cause: error })
+      }
+    }
+
     // For now we only support presentations with holder binding.
     if (options.dcql?.query.credentials.some((c) => c.require_cryptographic_holder_binding === false)) {
       throw new CredoError(
@@ -190,6 +200,10 @@ export class OpenId4VpVerifierService {
       throw new CredoError(
         "'authorizationResponseRedirectUri' cannot be be used with response mode 'dc_api' and 'dc_api.jwt'."
       )
+    }
+
+    if (isDcApiRequest && options.baseUri) {
+      throw new CredoError("'baseUri' cannot be used with response mode 'dc_api' and 'dc_api.jwt'.")
     }
 
     if (typeof options.expirationInSeconds !== 'undefined' && options.expirationInSeconds <= 0) {
@@ -268,7 +282,7 @@ export class OpenId4VpVerifierService {
         clientIdPrefix = 'x509_hash'
         clientId = await calculateX509HashClientIdPrefixValue({
           x509Certificate: leafCertificate.rawCertificate,
-          hash: Hasher.hash,
+          hash: getOid4vcCallbacks(agentContext).hash,
         })
       } else {
         if (!leafCertificate.sanDnsNames.includes(getDomainFromUrl(authorizationResponseUrl))) {
@@ -325,8 +339,6 @@ export class OpenId4VpVerifierService {
       verifier: options.verifier,
       authorizationResponseUrl,
       version,
-
-      // TODO: we don't validate the DCQL query when creating a request i think?
       dcqlQuery: options.dcql?.query,
     })
 
@@ -346,7 +358,8 @@ export class OpenId4VpVerifierService {
     const expiresAt = utils.addSecondsToDate(createdAt, expiresInSeconds)
 
     const openid4vpVerifier = this.getOpenid4vpVerifier(agentContext)
-    const authorizationRequest = await openid4vpVerifier.createOpenId4vpAuthorizationRequest({
+    const authorizationRequest = await openid4vpVerifier.createOpenid4vpAuthorizationRequest({
+      scheme: options.baseUri,
       jar: jwtIssuer
         ? {
             jwtSigner: jwtIssuer,
@@ -490,18 +503,10 @@ export class OpenId4VpVerifierService {
         verificationSession,
       }
     } catch (error) {
-      if (
-        verificationSession?.state === OpenId4VcVerificationSessionState.RequestUriRetrieved ||
-        verificationSession?.state === OpenId4VcVerificationSessionState.RequestCreated
-      ) {
-        const parsed = zOpenid4vpAuthorizationResponse.safeParse(
-          parsedAuthorizationResponse?.authorizationResponsePayload
-        )
-
-        verificationSession.authorizationResponsePayload = parsed.success ? parsed.data : undefined
-        verificationSession.errorMessage = error.message
-        await this.updateState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
-      }
+      verificationSession.rawInvalidAuthorizationResponsePayload =
+        parsedAuthorizationResponse?.authorizationResponsePayload ?? authorizationResponse
+      verificationSession.errorMessage = error.message
+      await this.updatePendingState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
 
       throw error
     }
@@ -526,15 +531,12 @@ export class OpenId4VpVerifierService {
       verificationSession.state !== OpenId4VcVerificationSessionState.RequestUriRetrieved &&
       verificationSession.state !== OpenId4VcVerificationSessionState.RequestCreated
     ) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidRequest,
-        error_description: 'Invalid session',
-      })
+      throw new OpenId4VcVerificationSessionFinishedError()
     }
 
     if (verificationSession.expiresAt && Date.now() > verificationSession.expiresAt.getTime()) {
       verificationSession.errorMessage = 'session expired'
-      await this.updateState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
+      await this.updatePendingState(agentContext, verificationSession, OpenId4VcVerificationSessionState.Error)
       throw new Oauth2ServerErrorResponseError({
         error: Oauth2ErrorCodes.InvalidRequest,
         error_description: 'session expired',
@@ -676,7 +678,11 @@ export class OpenId4VpVerifierService {
               error: Oauth2ErrorCodes.InvalidRequest,
               error_description: 'Presentation submission does not satisfy presentation request.',
             },
-            { cause: error }
+            // The error no longer appends the message of its cause, which the session error message needs
+            {
+              cause: error,
+              internalMessage: `Presentation submission does not satisfy presentation request. ${error instanceof Error ? error.message : ''}`,
+            }
           )
         }
       }
@@ -751,7 +757,11 @@ export class OpenId4VpVerifierService {
               error: Oauth2ErrorCodes.InvalidRequest,
               error_description: 'Presentation submission does not satisfy presentation request.',
             },
-            { cause: error }
+            // The error no longer appends the message of its cause, which the session error message needs
+            {
+              cause: error,
+              internalMessage: `Presentation submission does not satisfy presentation request. ${error instanceof Error ? error.message : ''}`,
+            }
           )
         }
 
@@ -776,8 +786,9 @@ export class OpenId4VpVerifierService {
         presentationExchange: pexResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
-      await this.updateState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
+      await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error
     }
 
@@ -794,19 +805,18 @@ export class OpenId4VpVerifierService {
         verifiedAuthorizationResponse,
       })
     } catch (error) {
+      result.verificationSession.rawInvalidAuthorizationResponsePayload = result.authorizationResponsePayload
       result.verificationSession.errorMessage = error.message
-      await this.updateState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
+      await this.updatePendingState(agentContext, result.verificationSession, OpenId4VcVerificationSessionState.Error)
       throw error
     }
 
     result.verificationSession.authorizationResponsePayload = result.authorizationResponsePayload
-    await this.updateState(
+    await this.updatePendingState(
       agentContext,
       result.verificationSession,
       OpenId4VcVerificationSessionState.ResponseVerified,
-      {
-        verifiedAuthorizationResponse,
-      }
+      { verifiedAuthorizationResponse }
     )
 
     return {
@@ -1203,6 +1213,11 @@ export class OpenId4VpVerifierService {
       return W3cV2SdJwtVerifiablePresentation.fromCompact(presentation)
     }
 
+    // ldp_vc covers VC Data Model 1.1 and 2.0, which have different models
+    if (isW3cV2JsonDocument(presentation)) {
+      return decodeW3cV2VerifiablePresentation(presentation)
+    }
+
     return JsonTransformer.fromJSON(presentation, W3cJsonLdVerifiablePresentation)
   }
 
@@ -1447,6 +1462,22 @@ export class OpenId4VpVerifierService {
 
         isValid = verificationResult.isValid
         cause = verificationResult.error
+      } else if (isW3cV2JsonDocument(presentation)) {
+        // An ldp_vc presentation of a VC Data Model 2.0 credential, secured with Data Integrity
+        const diVp = decodeW3cV2VerifiablePresentation(presentation)
+        if (!(diVp instanceof W3cV2DataIntegrityVerifiablePresentation)) {
+          throw new CredoError('Expected an ldp_vc vp_token entry to be a presentation with a Data Integrity proof')
+        }
+        verifiablePresentation = diVp
+        const verificationResult = await this.w3cV2CredentialService.verifyPresentation(agentContext, {
+          presentation: diVp,
+          challenge: options.nonce,
+          domain: options.audience,
+          trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession, options.dcql),
+        })
+
+        isValid = verificationResult.isValid
+        cause = verificationResult.error
       } else {
         const ldpVp = JsonTransformer.fromJSON(presentation, W3cJsonLdVerifiablePresentation)
         verifiablePresentation = ldpVp
@@ -1536,6 +1567,56 @@ export class OpenId4VpVerifierService {
     const previousState = verificationSession.state
     verificationSession.state = newState
     await this.openId4VcVerificationSessionRepository.update(agentContext, verificationSession)
+
+    this.emitStateChangedEvent(agentContext, verificationSession, previousState, options)
+  }
+
+  /**
+   * Like `updateState`, but only if the stored session is still waiting for a response, checked under a
+   * record lock so concurrent responses can't both complete it. Throws an `OpenId4VcVerificationSessionFinishedError`,
+   * without writing the record, if it no longer is.
+   */
+  public async updatePendingState(
+    agentContext: AgentContext,
+    verificationSession: OpenId4VcVerificationSessionRecord,
+    newState: OpenId4VcVerificationSessionState.ResponseVerified,
+    options: Pick<
+      Extract<
+        OpenId4VcVerificationSessionStateChangedEventPayload,
+        { state: OpenId4VcVerificationSessionState.ResponseVerified }
+      >,
+      'verifiedAuthorizationResponse'
+    >
+  ): Promise<void>
+  public async updatePendingState(
+    agentContext: AgentContext,
+    verificationSession: OpenId4VcVerificationSessionRecord,
+    newState: Exclude<OpenId4VcVerificationSessionState, OpenId4VcVerificationSessionState.ResponseVerified>
+  ): Promise<void>
+  public async updatePendingState(
+    agentContext: AgentContext,
+    verificationSession: OpenId4VcVerificationSessionRecord,
+    newState: OpenId4VcVerificationSessionState,
+    options: Pick<OpenId4VcVerificationSessionStateChangedEventPayload, 'verifiedAuthorizationResponse'> = {}
+  ) {
+    const pendingStates = [
+      OpenId4VcVerificationSessionState.RequestCreated,
+      OpenId4VcVerificationSessionState.RequestUriRetrieved,
+    ]
+
+    let previousState = verificationSession.state
+    const updatedVerificationSession = await this.openId4VcVerificationSessionRepository.updateByIdWithLock(
+      agentContext,
+      verificationSession.id,
+      async (record) => {
+        previousState = record.state
+        if (!pendingStates.includes(record.state)) return false
+
+        verificationSession.state = newState
+        return verificationSession
+      }
+    )
+    if (!updatedVerificationSession) throw new OpenId4VcVerificationSessionFinishedError()
 
     this.emitStateChangedEvent(agentContext, verificationSession, previousState, options)
   }

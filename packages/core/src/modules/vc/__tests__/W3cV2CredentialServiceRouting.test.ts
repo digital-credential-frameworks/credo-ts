@@ -1,3 +1,4 @@
+import { mockDereferenceVerificationMethod } from '../../../../tests/helpers'
 import { CredoError } from '../../../error'
 import { DidKey } from '../../dids'
 import {
@@ -5,11 +6,12 @@ import {
   W3cV2DataIntegrityVerifiableCredential,
   W3cV2DataIntegrityVerifiablePresentation,
 } from '../data-integrity'
-import { CredoDidKeyDiVc } from '../data-integrity/__tests__/fixtures/credo-di-vc'
+import { CredoDidKeyDiVc, CredoDidKeyDiVcEncoded } from '../data-integrity/__tests__/fixtures/credo-di-vc'
 import { W3cV2JwtVerifiablePresentation } from '../jwt-vc'
 import { CredoEs256DidJwkJwtVc, CredoEs256DidKeyJwtVp } from '../jwt-vc/__tests__/fixtures/credo-jwt-vc-v2'
 import { W3cV2JwtVerifiableCredential } from '../jwt-vc/W3cV2JwtVerifiableCredential'
 import { ClaimFormat } from '../models'
+import { W3cV2CredentialRecord } from '../repository'
 import { W3cV2SdJwtVerifiableCredential } from '../sd-jwt-vc'
 import {
   CredoEs256DidJwkJwtVc as CredoEs256DidJwkSdJwtVc,
@@ -98,19 +100,20 @@ describe('W3cV2CredentialService routing', () => {
     verifyCredential: vi.fn(),
     signPresentation: vi.fn(),
     verifyPresentation: vi.fn(),
+    getExpandedTypesForCredential: vi.fn(),
   }
 
   // Resolves the DID that signs every fixture presentation and is the `cnf` of every fixture credential
   function createSignerResolvingAgentContext(signerId: string) {
     const didDocument = DidKey.fromDid(signerId).didDocument
-    vi.spyOn(didDocument, 'dereferenceKey')
+    vi.spyOn(didDocument, 'getVerificationMethod')
 
     return {
       didDocument,
       agentContext: {
         dependencyManager: {
           resolve: vi.fn().mockReturnValue({
-            resolveDidDocument: vi.fn().mockResolvedValue(didDocument),
+            dereferenceVerificationMethod: mockDereferenceVerificationMethod(async () => didDocument),
           }),
         },
       },
@@ -177,6 +180,52 @@ describe('W3cV2CredentialService routing', () => {
     expect(sdJwtService.verifyCredential).toHaveBeenCalledTimes(1)
     expect(jwtService.verifyCredential).not.toHaveBeenCalled()
     expect(sdJwtService.verifyCredential.mock.calls[0]?.[1].credential).toBeInstanceOf(W3cV2SdJwtVerifiableCredential)
+  })
+
+  test('getExpandedTypesForCredential routes to DI service', async () => {
+    const expandedTypes = ['https://www.w3.org/2018/credentials#VerifiableCredential']
+    diService.getExpandedTypesForCredential.mockResolvedValue(expandedTypes)
+    const credential = {} as never
+
+    await expect(service.getExpandedTypesForCredential(agentContext, credential)).resolves.toEqual(expandedTypes)
+    expect(diService.getExpandedTypesForCredential).toHaveBeenCalledWith(agentContext, credential)
+  })
+
+  describe('storeCredential', () => {
+    const expandedTypes = ['https://www.w3.org/2018/credentials#VerifiableCredential']
+    const warn = vi.fn()
+    const storeAgentContext = { config: { logger: { warn } } } as never
+
+    test('sets the expandedTypes tag of a Data Integrity credential', async () => {
+      diService.getExpandedTypesForCredential.mockResolvedValue(expandedTypes)
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }] })
+
+      await service.storeCredential(storeAgentContext, { record })
+
+      expect(record.getTags().expandedTypes).toEqual(expandedTypes)
+      expect(repository.save).toHaveBeenCalledWith(storeAgentContext, record)
+    })
+
+    test('stores a Data Integrity credential without the tag when its types cannot be expanded', async () => {
+      diService.getExpandedTypesForCredential.mockRejectedValue(new Error('context not found'))
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }] })
+
+      await service.storeCredential(storeAgentContext, { record })
+
+      expect(record.getTags().expandedTypes).toBeUndefined()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(repository.save).toHaveBeenCalledWith(storeAgentContext, record)
+    })
+
+    test('sets no expandedTypes tag for a JWT credential', async () => {
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoEs256DidJwkJwtVc }] })
+
+      await service.storeCredential(storeAgentContext, { record })
+
+      expect(diService.getExpandedTypesForCredential).not.toHaveBeenCalled()
+      expect(record.getTags().expandedTypes).toBeUndefined()
+      expect(repository.save).toHaveBeenCalledWith(storeAgentContext, record)
+    })
   })
 
   test('signPresentation routes di_vp to DI service', async () => {
@@ -858,7 +907,7 @@ describe('W3cV2CredentialService routing', () => {
     )
 
     expect(jwtService.verifyPresentation).toHaveBeenCalledTimes(1)
-    expect(didDocument.dereferenceKey).toHaveBeenCalledWith(jwtProofVerificationMethod, ['authentication'])
+    expect(didDocument.getVerificationMethod).toHaveBeenCalledWith(jwtProofVerificationMethod, ['authentication'])
     expect(result.presentation.isValid).toBe(true)
     expect(result.credentialEntries).toEqual([])
     expect(result.isValid).toBe(true)
@@ -882,7 +931,7 @@ describe('W3cV2CredentialService routing', () => {
     )
 
     expect(sdJwtService.verifyPresentation).toHaveBeenCalledTimes(1)
-    expect(didDocument.dereferenceKey).toHaveBeenCalledWith(sdJwtProofVerificationMethod, ['authentication'])
+    expect(didDocument.getVerificationMethod).toHaveBeenCalledWith(sdJwtProofVerificationMethod, ['authentication'])
     expect(result.presentation.isValid).toBe(true)
     expect(result.credentialEntries).toEqual([])
     expect(result.isValid).toBe(true)
@@ -906,7 +955,7 @@ describe('W3cV2CredentialService routing', () => {
     )
 
     expect(diService.verifyPresentation).toHaveBeenCalledTimes(1)
-    expect(didDocument.dereferenceKey).toHaveBeenCalledWith(diProofVerificationMethod, ['authentication'])
+    expect(didDocument.getVerificationMethod).toHaveBeenCalledWith(diProofVerificationMethod, ['authentication'])
     expect(result.presentation.isValid).toBe(true)
     expect(result.credentialEntries).toEqual([])
     expect(result.isValid).toBe(true)
@@ -934,7 +983,7 @@ describe('W3cV2CredentialService routing', () => {
       } as never
     )
 
-    expect(didDocument.dereferenceKey).toHaveBeenCalledWith(diProofVerificationMethod, ['authentication'])
+    expect(didDocument.getVerificationMethod).toHaveBeenCalledWith(diProofVerificationMethod, ['authentication'])
     expect(result.credentialEntries[0]?.validations.credentialSubjectAuthentication?.isValid).toBe(true)
     expect(result.isValid).toBe(true)
   })
@@ -976,6 +1025,7 @@ describe('W3cV2CredentialService routing', () => {
       dependencyManager: {
         resolve: vi.fn().mockReturnValue({
           resolveDidDocument: vi.fn().mockRejectedValue(resolutionError),
+          dereferenceVerificationMethod: vi.fn().mockRejectedValue(resolutionError),
         }),
       },
     }
@@ -1005,6 +1055,7 @@ describe('W3cV2CredentialService routing', () => {
       dependencyManager: {
         resolve: vi.fn().mockReturnValue({
           resolveDidDocument: vi.fn().mockRejectedValue(resolutionError),
+          dereferenceVerificationMethod: vi.fn().mockRejectedValue(resolutionError),
         }),
       },
     }
@@ -1032,6 +1083,7 @@ describe('W3cV2CredentialService routing', () => {
       dependencyManager: {
         resolve: vi.fn().mockReturnValue({
           resolveDidDocument: vi.fn().mockRejectedValue(resolutionError),
+          dereferenceVerificationMethod: vi.fn().mockRejectedValue(resolutionError),
         }),
       },
     }

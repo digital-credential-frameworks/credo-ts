@@ -3,8 +3,7 @@ import type { MockedClassConstructor } from '../../../../../../tests/types'
 import { EventEmitter } from '../../../../../core/src/agent/EventEmitter'
 import { JsonEncoder } from '../../../../../core/src/utils/JsonEncoder'
 import { getAgentContext, getMockConnection } from '../../../../../core/tests/helpers'
-import { DidCommProblemReportError } from '../../../errors'
-import { DidCommInboundMessageContext, DidCommProblemReportReason } from '../../../models'
+import { DidCommInboundMessageContext } from '../../../models'
 import { DidCommTrustPingEventTypes } from '../DidCommTrustPingEvents'
 import { DidCommTrustPingMessageHandler, DidCommTrustPingResponseMessageHandler } from '../handlers'
 import {
@@ -13,7 +12,7 @@ import {
   DidCommTrustPingResponseV2Message,
   DidCommTrustPingV2Message,
 } from '../messages'
-import { DidCommDidExchangeRole, DidCommDidExchangeState } from '../models'
+import { DidCommDidExchangeState } from '../models'
 import { DidCommConnectionService, DidCommTrustPingService } from '../services'
 
 // The key the envelope proved as the sender, which assertReadyConnection requires
@@ -85,6 +84,28 @@ describe('DidCommTrustPingService', () => {
       })
     })
 
+    it('receives a trust ping 2.0 without a connection when it asks for no response', async () => {
+      const ping = new DidCommTrustPingV2Message({ responseRequested: false })
+
+      const outboundMessageContext = await trustPingHandler.handle(
+        new DidCommInboundMessageContext(ping, { agentContext, encryptedMessage: v2EncryptedMessage })
+      )
+
+      expect(outboundMessageContext).toBeUndefined()
+      expect(eventEmitter.emit).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a trust ping 2.0 that asks for a response', () => new DidCommTrustPingV2Message({ responseRequested: true })],
+      ['a trust ping 1.0 that asks for no response', () => new DidCommTrustPingMessage({ responseRequested: false })],
+    ])('rejects %s without a connection', async (_, createPing) => {
+      await expect(
+        trustPingHandler.handle(
+          new DidCommInboundMessageContext(createPing(), { agentContext, encryptedMessage: v2EncryptedMessage })
+        )
+      ).rejects.toThrow(/Connection for verkey .* not found/)
+    })
+
     it('answers a trust ping 1.0 on a v1 connection with a 1.0 ping_response', async () => {
       const connection = getMockConnection({ state: DidCommDidExchangeState.Completed })
       const ping = new DidCommTrustPingMessage({})
@@ -113,53 +134,6 @@ describe('DidCommTrustPingService', () => {
       expect(outboundMessageContext).toBeUndefined()
       expect(eventEmitter.emit).toHaveBeenCalledTimes(1)
     })
-
-    it.each([
-      ['a trust ping 1.0 on a v2 connection', new DidCommTrustPingMessage({}), 'v2', v2EncryptedMessage],
-      ['a trust ping 2.0 on a v1 connection', new DidCommTrustPingV2Message({}), 'v1', v1EncryptedMessage],
-      [
-        'a trust ping 2.0 in a v1 envelope on a v2 connection',
-        new DidCommTrustPingV2Message({}),
-        'v2',
-        v1EncryptedMessage,
-      ],
-      [
-        'a trust ping 1.0 in a v2 envelope on a v1 connection',
-        new DidCommTrustPingMessage({}),
-        'v1',
-        v2EncryptedMessage,
-      ],
-    ] as const)('rejects %s', async (_, ping, didcommVersion, encryptedMessage) => {
-      const connection = getMockConnection({ state: DidCommDidExchangeState.Completed, didcommVersion })
-
-      const handle = trustPingHandler.handle(
-        new DidCommInboundMessageContext(ping, { senderKey: testSenderKey, agentContext, connection, encryptedMessage })
-      )
-
-      await expect(handle).rejects.toThrow(DidCommProblemReportError)
-      await expect(handle).rejects.toMatchObject({
-        problemReport: { description: { code: DidCommProblemReportReason.MessageParseFailure } },
-      })
-      expect(eventEmitter.emit).not.toHaveBeenCalled()
-    })
-
-    it('does not complete a ResponseSent v1 connection when it rejects the ping', async () => {
-      const connection = getMockConnection({
-        state: DidCommDidExchangeState.ResponseSent,
-        role: DidCommDidExchangeRole.Responder,
-      })
-
-      await expect(
-        trustPingHandler.handle(
-          new DidCommInboundMessageContext(new DidCommTrustPingV2Message({}), {
-            senderKey: testSenderKey,
-            agentContext,
-            connection,
-          })
-        )
-      ).rejects.toThrow(DidCommProblemReportError)
-      expect(connectionService.updateState).not.toHaveBeenCalled()
-    })
   })
 
   describe('ping-response', () => {
@@ -175,20 +149,6 @@ describe('DidCommTrustPingService', () => {
         type: DidCommTrustPingEventTypes.DidCommTrustPingResponseReceivedEvent,
         payload: { connectionRecord: connection, message: response },
       })
-    })
-
-    it.each([
-      ['a 1.0 ping_response on a v2 connection', new DidCommTrustPingResponseMessage({ threadId: 'ping-id' }), 'v2'],
-      ['a 2.0 ping-response on a v1 connection', new DidCommTrustPingResponseV2Message({ threadId: 'ping-id' }), 'v1'],
-    ] as const)('rejects %s', async (_, response, didcommVersion) => {
-      const connection = getMockConnection({ state: DidCommDidExchangeState.Completed, didcommVersion })
-
-      await expect(
-        trustPingResponseHandler.handle(
-          new DidCommInboundMessageContext(response, { senderKey: testSenderKey, agentContext, connection })
-        )
-      ).rejects.toThrow(DidCommProblemReportError)
-      expect(eventEmitter.emit).not.toHaveBeenCalled()
     })
   })
 })

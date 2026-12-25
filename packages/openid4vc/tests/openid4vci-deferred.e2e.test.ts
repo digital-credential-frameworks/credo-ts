@@ -4,23 +4,21 @@ import {
   CredoError,
   DidsApi,
   JsonEncoder,
-  JwsService,
   Jwt,
-  JwtPayload,
   Kms,
+  TypedArrayEncoder,
   X509Certificate,
   X509Module,
 } from '@credo-ts/core'
-import type { AuthorizationServerMetadata, Jwk } from '@openid4vc/oauth2'
+import type { AuthorizationServerMetadata } from '@openid4vc/oauth2'
 import {
   authorizationCodeGrantIdentifier,
-  calculateJwkThumbprint,
-  HashAlgorithm,
   Oauth2AuthorizationServer,
   preAuthorizedCodeGrantIdentifier,
   refreshTokenGrantIdentifier,
 } from '@openid4vc/oauth2'
 import { AuthorizationFlow, type CredentialRequest, Openid4vciVersion } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, type Jwk } from '@owf/jose'
 import { randomUUID } from 'crypto'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
@@ -257,21 +255,16 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
       callbacks: {
         ...getOid4vcCallbacks(issuer.agent.context),
 
-        signJwt: async (_signer, { header, payload }) => {
-          const jwsService = issuer.agent.dependencyManager.resolve(JwsService)
-          const compact = await jwsService.createJwsCompact(issuer.agent.context, {
-            key: { keyId: authorizationServerKey.keyId },
-            payload: JwtPayload.fromJson(payload),
-            protectedHeaderOptions: {
-              ...header,
-              jwk: undefined,
-              alg: 'ES256',
-              kid: 'first',
-            },
+        signJws: async (_signer, { signingInputBytes }) => {
+          const { signature } = await issuer.agent.kms.sign({
+            keyId: authorizationServerKey.keyId,
+            algorithm: 'ES256',
+            data: signingInputBytes,
+            expectedPublicJwk: authorizationServerKey.publicJwk,
           })
 
           return {
-            jwt: compact,
+            signature: TypedArrayEncoder.toBase64Url(signature),
             signerJwk: authorizationServerKey.publicJwk as Jwk,
           }
         },
@@ -311,11 +304,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
           additionalAccessTokenPayload: {
             issuer_state: 'dbf99eea-0131-48b0-9022-17f7ebe25ea7',
           },
-          signer: {
-            method: 'jwk',
-            publicJwk: authorizationServerJwk.toJson() as Jwk,
-            alg: 'ES256',
-          },
+          signer: { method: 'custom', alg: 'ES256', kid: 'first' },
         })
       )
     )
@@ -413,6 +402,17 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     const firstSdJwtVcTenant1 = (deferredCredentialResponse.credentials[0].record as SdJwtVcRecord).firstCredential
     expect(firstSdJwtVcTenant1.payload.vct).toEqual('UniversityDegreeCredential')
+
+    // The issuer rejects a notification id it didn't store with invalid_notification_id
+    const notificationId = deferredCredentialResponse.credentials[0].notificationId
+    if (!notificationId) throw new Error('Expected notification id')
+    await holderTenant.openid4vc.holder.sendNotification({
+      accessToken: refreshTokenTenant.accessToken,
+      dpop: deferredCredentialResponse.dpop,
+      metadata: resolvedCredentialOffer.metadata,
+      notificationId,
+      notificationEvent: 'credential_accepted',
+    })
 
     await holderTenant.endSession()
     clearNock()
@@ -515,7 +515,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(accessTokenPayload.toJson()).toEqual({
       cnf: {
         jkt: await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(holderTenant.context).hash,
           jwk: tokenResponseTenant.dpop?.jwk.toJson() as Jwk,
         }),
@@ -539,7 +539,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     expect(refreshTokenPayload.toJson()).toEqual({
       cnf: {
         jkt: await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(holderTenant.context).hash,
           jwk: tokenResponseTenant.dpop?.jwk.toJson() as Jwk,
         }),
@@ -975,6 +975,193 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     const sessionAfterRequest = await issuanceSessionRepository.getById(issuerTenant.context, issuanceSession.id)
     expect(sessionAfterRequest.state).toEqual(stateBeforeExpiry)
     expect(sessionAfterRequest.errorMessage).toBeUndefined()
+
+    await holderTenant.endSession()
+  })
+
+  it('issues a deferred credential once for concurrent deferred credential requests', async () => {
+    const issuerTenant = await issuer.agent.modules.tenants.getTenantAgent({ tenantId: issuer1.tenantId })
+    const holderTenant = await holder.agent.modules.tenants.getTenantAgent({ tenantId: holder1.tenantId })
+
+    const openIdIssuerTenant = await issuerTenant.openid4vc.issuer.createIssuer({
+      dpopSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
+      credentialConfigurationsSupported: {
+        universityDegree: universityDegreeCredentialConfigurationSupported,
+      },
+    })
+
+    const { credentialOffer, issuanceSession } = await issuerTenant.openid4vc.issuer.createCredentialOffer({
+      issuerId: openIdIssuerTenant.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      preAuthorizedCodeFlowConfig: {},
+      version: 'v1',
+    })
+
+    const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
+    const tokenResponse = await holderTenant.openid4vc.holder.requestToken({ resolvedCredentialOffer })
+    const credentialResponse = await holderTenant.openid4vc.holder.requestCredentials({
+      resolvedCredentialOffer,
+      ...tokenResponse,
+      credentialBindingResolver,
+    })
+    expect(credentialResponse.deferredCredentials).toHaveLength(1)
+
+    // Wait for the deferral interval
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+
+    const requestDeferredCredentials = () =>
+      holderTenant.openid4vc.holder.requestDeferredCredentials({
+        ...tokenResponse,
+        ...credentialResponse.deferredCredentials[0],
+        issuerMetadata: resolvedCredentialOffer.metadata,
+      })
+    const results = await Promise.allSettled([requestDeferredCredentials(), requestDeferredCredentials()])
+
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+
+    // The rejected request doesn't change the completed session
+    const { state, issuedCredentials, transactions } = await issuerTenant.openid4vc.issuer.getIssuanceSessionById(
+      issuanceSession.id
+    )
+    expect(state).toBe(OpenId4VcIssuanceSessionState.Completed)
+    expect(issuedCredentials).toEqual(['universityDegree'])
+    expect(transactions).toEqual([])
+
+    await holderTenant.endSession()
+  })
+
+  it('keeps the session after a deferred credential request for an unknown transaction', async () => {
+    const issuerTenant = await issuer.agent.modules.tenants.getTenantAgent({ tenantId: issuer1.tenantId })
+    const holderTenant = await holder.agent.modules.tenants.getTenantAgent({ tenantId: holder1.tenantId })
+
+    const openIdIssuerTenant = await issuerTenant.openid4vc.issuer.createIssuer({
+      dpopSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
+      credentialConfigurationsSupported: {
+        universityDegree: universityDegreeCredentialConfigurationSupported,
+      },
+    })
+
+    const { credentialOffer, issuanceSession } = await issuerTenant.openid4vc.issuer.createCredentialOffer({
+      issuerId: openIdIssuerTenant.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      preAuthorizedCodeFlowConfig: {},
+      version: 'v1',
+    })
+
+    const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
+    const tokenResponse = await holderTenant.openid4vc.holder.requestToken({ resolvedCredentialOffer })
+    const credentialResponse = await holderTenant.openid4vc.holder.requestCredentials({
+      resolvedCredentialOffer,
+      ...tokenResponse,
+      credentialBindingResolver,
+    })
+
+    // Wait for the deferral interval
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+
+    const requestDeferredCredentials = (transactionId: string) =>
+      holderTenant.openid4vc.holder.requestDeferredCredentials({
+        ...tokenResponse,
+        ...credentialResponse.deferredCredentials[0],
+        transactionId,
+        issuerMetadata: resolvedCredentialOffer.metadata,
+      })
+
+    await expect(requestDeferredCredentials('unknown-transaction-id')).rejects.toThrow('invalid_transaction_id')
+    const sessionAfterError = await issuerTenant.openid4vc.issuer.getIssuanceSessionById(issuanceSession.id)
+    expect(sessionAfterError.state).toBe(OpenId4VcIssuanceSessionState.CredentialRequestReceived)
+
+    await requestDeferredCredentials(credentialResponse.deferredCredentials[0].transactionId)
+    const completedSession = await issuerTenant.openid4vc.issuer.getIssuanceSessionById(issuanceSession.id)
+    expect(completedSession.state).toBe(OpenId4VcIssuanceSessionState.Completed)
+
+    await holderTenant.endSession()
+  })
+
+  it('responds to a deferred credential request with an access token for another subject as if the session does not exist', async () => {
+    const issuerTenant = await issuer.agent.modules.tenants.getTenantAgent({ tenantId: issuer1.tenantId })
+    const holderTenant = await holder.agent.modules.tenants.getTenantAgent({ tenantId: holder1.tenantId })
+
+    const openIdIssuerTenant = await issuerTenant.openid4vc.issuer.createIssuer({
+      dpopSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
+      credentialConfigurationsSupported: {
+        universityDegree: universityDegreeCredentialConfigurationSupported,
+      },
+    })
+
+    const { credentialOffer } = await issuerTenant.openid4vc.issuer.createCredentialOffer({
+      issuerId: openIdIssuerTenant.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      preAuthorizedCodeFlowConfig: {},
+      version: 'v1',
+      generateRefreshTokens: true,
+    })
+
+    const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
+    const tokenResponse = await holderTenant.openid4vc.holder.requestToken({ resolvedCredentialOffer })
+    const credentialResponse = await holderTenant.openid4vc.holder.requestCredentials({
+      resolvedCredentialOffer,
+      ...tokenResponse,
+      credentialBindingResolver,
+    })
+
+    // A refresh binds the session to the subject of the new access token
+    await holderTenant.openid4vc.holder.refreshToken({
+      issuerMetadata: resolvedCredentialOffer.metadata,
+      authorizationServer: tokenResponse.authorizationServer,
+      dpop: tokenResponse.dpop,
+      refreshToken: tokenResponse.refreshToken as string,
+    })
+
+    await expect(
+      holderTenant.openid4vc.holder.requestDeferredCredentials({
+        ...tokenResponse,
+        ...credentialResponse.deferredCredentials[0],
+        issuerMetadata: resolvedCredentialOffer.metadata,
+      })
+    ).rejects.toThrow('invalid_transaction_id')
+
+    await holderTenant.endSession()
+  })
+
+  it('denies a deferred credential request for a session that can no longer issue', async () => {
+    const issuerTenant = await issuer.agent.modules.tenants.getTenantAgent({ tenantId: issuer1.tenantId })
+    const holderTenant = await holder.agent.modules.tenants.getTenantAgent({ tenantId: holder1.tenantId })
+
+    const openIdIssuerTenant = await issuerTenant.openid4vc.issuer.createIssuer({
+      dpopSigningAlgValuesSupported: [Kms.KnownJwaSignatureAlgorithms.ES256],
+      credentialConfigurationsSupported: {
+        universityDegree: universityDegreeCredentialConfigurationSupported,
+      },
+    })
+
+    const { credentialOffer, issuanceSession } = await issuerTenant.openid4vc.issuer.createCredentialOffer({
+      issuerId: openIdIssuerTenant.issuerId,
+      credentialConfigurationIds: ['universityDegree'],
+      preAuthorizedCodeFlowConfig: {},
+      version: 'v1',
+    })
+
+    const resolvedCredentialOffer = await holderTenant.openid4vc.holder.resolveCredentialOffer(credentialOffer)
+    const tokenResponse = await holderTenant.openid4vc.holder.requestToken({ resolvedCredentialOffer })
+    const credentialResponse = await holderTenant.openid4vc.holder.requestCredentials({
+      resolvedCredentialOffer,
+      ...tokenResponse,
+      credentialBindingResolver,
+    })
+
+    const issuanceSessionRepository = issuerTenant.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
+    const sessionRecord = await issuanceSessionRepository.getById(issuerTenant.context, issuanceSession.id)
+    sessionRecord.state = OpenId4VcIssuanceSessionState.Error
+    await issuanceSessionRepository.update(issuerTenant.context, sessionRecord)
+
+    await expect(
+      holderTenant.openid4vc.holder.requestDeferredCredentials({
+        ...tokenResponse,
+        ...credentialResponse.deferredCredentials[0],
+        issuerMetadata: resolvedCredentialOffer.metadata,
+      })
+    ).rejects.toThrow('credential_request_denied')
 
     await holderTenant.endSession()
   })

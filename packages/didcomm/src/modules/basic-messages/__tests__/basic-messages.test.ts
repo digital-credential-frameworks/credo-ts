@@ -9,10 +9,7 @@ import testLogger from '../../../../../core/tests/logger'
 import { DidCommModule } from '../../../DidCommModule'
 import { MessageSendingError } from '../../../errors'
 import type { DidCommConnectionRecord } from '../../connections'
-import {
-  DidCommBasicMessageEventTypes,
-  type DidCommBasicMessageV2StateChangedEvent,
-} from '../DidCommBasicMessageEvents'
+import { DidCommBasicMessageEventTypes, type DidCommBasicMessageStateChangedEvent } from '../DidCommBasicMessageEvents'
 import { DidCommBasicMessage } from '../protocol/v1'
 import { DidCommBasicMessageRecord } from '../repository'
 
@@ -23,10 +20,11 @@ function waitForBasicMessageV2(
   return firstValueFrom(
     subject.pipe(
       filter(
-        (event): event is DidCommBasicMessageV2StateChangedEvent =>
-          event.type === DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged
+        (event): event is DidCommBasicMessageStateChangedEvent =>
+          event.type === DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged
       ),
-      filter((event) => content === undefined || event.payload.message.content === content),
+      filter((event) => event.payload.basicMessageRecord.protocolVersion === 'v2'),
+      filter((event) => content === undefined || event.payload.basicMessageRecord.content === content),
       map((event) => event.payload.basicMessageRecord),
       timeout({
         first: timeoutMs,
@@ -124,7 +122,10 @@ describe('Basic Messages E2E', () => {
 
   test('Alice and Faber exchange messages', async () => {
     testLogger.test('Alice sends message to Faber')
-    const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'Hello')
+    const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: 'Hello',
+    })
 
     expect(helloRecord.content).toBe('Hello')
 
@@ -135,7 +136,10 @@ describe('Basic Messages E2E', () => {
     })
 
     testLogger.test('Faber sends message to Alice')
-    const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage(faberConnection.id, 'How are you?')
+    const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage({
+      connectionId: faberConnection.id,
+      content: 'How are you?',
+    })
     expect(replyRecord.content).toBe('How are you?')
 
     testLogger.test('Alice waits until she receives message from faber')
@@ -145,9 +149,50 @@ describe('Basic Messages E2E', () => {
     })
   })
 
+  test('Alice sends a message with a language', async () => {
+    const record = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: 'Hola',
+      lang: 'es',
+    })
+
+    expect(record.lang).toBe('es')
+
+    const faberRecord = await waitForBasicMessageSubject(faberReplay, { threadId: record.threadId, content: 'Hola' })
+    expect(faberRecord.lang).toBe('es')
+  })
+
+  test('Alice sends BasicMessage 2.0 over a DIDComm v1 connection when she asks for protocol version v2', async () => {
+    expect(aliceConnection.didcommVersion).not.toBe('v2')
+
+    const record = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: 'Hello 2.0 over v1',
+      protocolVersion: 'v2',
+    })
+    expect(record.protocolVersion).toBe('v2')
+
+    const faberRecord = await waitForBasicMessageV2(faberReplay, { content: 'Hello 2.0 over v1' })
+    expect(faberRecord.protocolVersion).toBe('v2')
+  })
+
+  test('Alice retrieves her basic message records', async () => {
+    const record = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: 'Hello',
+    })
+
+    expect(await aliceAgent.didcomm.basicMessages.getAll()).toMatchObject([{ id: record.id, content: 'Hello' }])
+    expect(await aliceAgent.didcomm.basicMessages.findById(record.id)).toMatchObject({ id: record.id })
+    expect(await aliceAgent.didcomm.basicMessages.findById('unknown-id')).toBeNull()
+  })
+
   test('Alice and Faber exchange messages using threadId', async () => {
     testLogger.test('Alice sends message to Faber')
-    const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'Hello')
+    const helloRecord = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: 'Hello',
+    })
 
     expect(helloRecord.content).toBe('Hello')
 
@@ -158,13 +203,13 @@ describe('Basic Messages E2E', () => {
     })
 
     testLogger.test('Faber sends message to Alice')
-    const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage(
-      faberConnection.id,
-      'How are you?',
-      helloMessage.id
-    )
+    const replyRecord = await faberAgent.didcomm.basicMessages.sendMessage({
+      connectionId: faberConnection.id,
+      content: 'How are you?',
+      parentThreadId: helloMessage.threadId,
+    })
     expect(replyRecord.content).toBe('How are you?')
-    expect(replyRecord.parentThreadId).toBe(helloMessage.id)
+    expect(replyRecord.parentThreadId).toBe(helloMessage.threadId)
 
     testLogger.test('Alice waits until she receives message from faber')
     const replyMessage = await waitForBasicMessageSubject(aliceReplay, {
@@ -172,12 +217,12 @@ describe('Basic Messages E2E', () => {
       content: 'How are you?',
     })
     expect(replyMessage.content).toBe('How are you?')
-    expect(replyMessage.thread?.parentThreadId).toBe(helloMessage.id)
+    expect(replyMessage.parentThreadId).toBe(helloMessage.threadId)
 
     // Both sender and recipient shall be able to find the threaded messages
     // Hello message
-    const aliceHelloMessage = await aliceAgent.didcomm.basicMessages.getByThreadId(helloMessage.id)
-    const faberHelloMessage = await faberAgent.didcomm.basicMessages.getByThreadId(helloMessage.id)
+    const aliceHelloMessage = await aliceAgent.didcomm.basicMessages.getByThreadId(helloMessage.threadId as string)
+    const faberHelloMessage = await faberAgent.didcomm.basicMessages.getByThreadId(helloMessage.threadId as string)
     expect(aliceHelloMessage).toMatchObject({
       content: helloRecord.content,
       threadId: helloRecord.threadId,
@@ -189,10 +234,10 @@ describe('Basic Messages E2E', () => {
 
     // Reply message
     const aliceReplyMessages = await aliceAgent.didcomm.basicMessages.findAllByQuery({
-      parentThreadId: helloMessage.id,
+      parentThreadId: helloMessage.threadId,
     })
     const faberReplyMessages = await faberAgent.didcomm.basicMessages.findAllByQuery({
-      parentThreadId: helloMessage.id,
+      parentThreadId: helloMessage.threadId,
     })
     expect(aliceReplyMessages.length).toBe(1)
     expect(aliceReplyMessages[0]).toMatchObject({
@@ -230,13 +275,16 @@ describe('Basic Messages E2E', () => {
     await aliceAgentV2.initialize()
     const [faberReplayV2, aliceReplayV2] = setupEventReplaySubjects(
       [faberAgentV2, aliceAgentV2],
-      [DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged]
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
     )
 
     const [aliceConn, faberConn] = await makeConnection(aliceAgentV2, faberAgentV2, { didCommVersion: 'v2' })
 
     testLogger.test('Alice sends BM 2.0 to Faber')
-    const helloRecord = await aliceAgentV2.didcomm.basicMessages.sendMessage(aliceConn.id, 'Hello 2.0')
+    const helloRecord = await aliceAgentV2.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConn.id,
+      content: 'Hello 2.0',
+    })
     expect(helloRecord.content).toBe('Hello 2.0')
     expect(helloRecord.protocolVersion).toBe('v2')
 
@@ -246,7 +294,10 @@ describe('Basic Messages E2E', () => {
     expect(receivedHello.protocolVersion).toBe('v2')
 
     testLogger.test('Faber sends BM 2.0 reply')
-    const replyRecord = await faberAgentV2.didcomm.basicMessages.sendMessage(faberConn.id, 'Reply 2.0')
+    const replyRecord = await faberAgentV2.didcomm.basicMessages.sendMessage({
+      connectionId: faberConn.id,
+      content: 'Reply 2.0',
+    })
     expect(replyRecord.content).toBe('Reply 2.0')
     expect(replyRecord.protocolVersion).toBe('v2')
 
@@ -263,11 +314,14 @@ describe('Basic Messages E2E', () => {
       .spyOn(aliceAgent.didcomm.outboundTransports[0], 'sendMessage')
       .mockRejectedValue(new Error('any error'))
 
-    await expect(aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'Hello')).rejects.toThrow(
-      MessageSendingError
-    )
+    await expect(
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceConnection.id, content: 'Hello' })
+    ).rejects.toThrow(MessageSendingError)
     try {
-      await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'Hello undeliverable')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceConnection.id,
+        content: 'Hello undeliverable',
+      })
     } catch (error) {
       const thrownError = error as MessageSendingError
       expect(

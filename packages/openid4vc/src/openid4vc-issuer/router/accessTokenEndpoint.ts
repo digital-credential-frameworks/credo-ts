@@ -2,12 +2,12 @@ import { type AgentContext, CredoError, joinUriParts, type Query, utils } from '
 import type { HttpMethod, VerifyAccessTokenRequestReturn } from '@openid4vc/oauth2'
 import {
   authorizationCodeGrantIdentifier,
-  decodeJwt,
   Oauth2ErrorCodes,
   Oauth2ServerErrorResponseError,
   preAuthorizedCodeGrantIdentifier,
   refreshTokenGrantIdentifier,
 } from '@openid4vc/oauth2'
+import { decodeJwt } from '@owf/jose'
 import type { NextFunction, Response, Router } from 'express'
 import {
   getRequestContext,
@@ -21,7 +21,7 @@ import type { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig
 import { OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuanceSessionRepository } from '../repository'
 import { getOpenId4VciVersion } from '../util/openId4VciVersion'
-import { getClientAttestationToVerify } from '../util/walletAttestation'
+import { getClientAttestationToVerify, getVerifiedClientAttestation } from '../util/walletAttestation'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
 // draft 09 §6.1 response header carrying a fresh client attestation challenge. The oid4vc-ts library
@@ -107,7 +107,7 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
           })
       }
 
-      let issuanceSession = await issuanceSessionRepository.findSingleByQuery(agentContext, query)
+      const issuanceSession = await issuanceSessionRepository.findSingleByQuery(agentContext, query)
       if (!issuanceSession || !allowedStates.includes(issuanceSession.state)) {
         throw new Oauth2ServerErrorResponseError({
           error: Oauth2ErrorCodes.InvalidGrant,
@@ -135,7 +135,7 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
 
       if (grant.grantType === preAuthorizedCodeGrantIdentifier) {
         if (issuanceSession.userPin && grant.txCode) {
-          issuanceSession = await verifyTxCode(agentContext, config, issuanceSession, grant.txCode, allowedStates)
+          await verifyTxCode(agentContext, config, issuanceSession, grant.txCode, allowedStates)
         }
 
         if (!issuanceSession.preAuthorizedCode) {
@@ -314,7 +314,22 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
             })
           }
         }
+      }
 
+      const verifiedClientAttestation = getVerifiedClientAttestation(
+        clientAttestation,
+        verificationResult.clientAttestation
+      )
+      await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+        type: 'accessTokenRequest',
+        issuanceSession,
+        accessTokenRequest,
+        grantType: grant.grantType,
+        clientAttestation: verifiedClientAttestation,
+        dpop: verificationResult.dpop,
+      })
+
+      if (verificationResult.clientAttestation) {
         // Bind the wallet attestation to the session if this is the first request of the session with a wallet
         // attestation. This is the case for the pre-authorized code flow, and for a session that did not use a wallet
         // attestation before. Once bound, the client id and key never change: they are verified above to match.
@@ -326,16 +341,24 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
           }
           issuanceSession.clientId = verificationResult.clientAttestation.clientAttestation.payload.sub
         }
+        issuanceSession.walletAttestation.clientAttestationJwt = verifiedClientAttestation?.jwt
       }
 
       // Do not update the session state if the grant type is refresh token. This
-      // avoids the session state going "backwards".
+      // avoids the session state going "backwards". Under a lock, so only one request can use the code.
       if (grant.grantType !== refreshTokenGrantIdentifier) {
-        await openId4VcIssuerService.updateState(
-          agentContext,
-          issuanceSession,
-          OpenId4VcIssuanceSessionState.AccessTokenRequested
-        )
+        await openId4VcIssuerService.updateStateWithLock(agentContext, issuanceSession, {
+          newState: OpenId4VcIssuanceSessionState.AccessTokenRequested,
+          allowedStates: allowedStates,
+          update: (record) => {
+            record.walletAttestation = issuanceSession.walletAttestation
+            record.clientId = issuanceSession.clientId
+          },
+          error: new Oauth2ServerErrorResponseError({
+            error: Oauth2ErrorCodes.InvalidGrant,
+            error_description: 'Invalid authorization code',
+          }),
+        })
       }
 
       // Before draft 15 the token response has a c_nonce, after that a wallet uses the nonce endpoint
@@ -393,20 +416,27 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
         cNonceExpiresIn: nonce?.cNonceExpiresInSeconds,
       })
 
-      issuanceSession.authorization = {
-        ...issuanceSession.authorization,
-        subject,
-      }
-
+      // Under a lock, so a refresh doesn't overwrite the progress of a concurrent credential request, and a new
+      // token is only stored while the session waits for it
+      const isRefresh = grant.grantType === refreshTokenGrantIdentifier
+      const { walletAttestation, clientId } = issuanceSession
+      const result = await openId4VcIssuerService.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
+        allowedStates: isRefresh ? allowedStates : [OpenId4VcIssuanceSessionState.AccessTokenRequested],
+        update: (record) => {
+          record.authorization = { ...record.authorization, subject }
+          record.walletAttestation = walletAttestation
+          record.clientId = clientId
+          if (!isRefresh) record.state = OpenId4VcIssuanceSessionState.AccessTokenCreated
+          return true
+        },
+        error: new Oauth2ServerErrorResponseError({
+          error: Oauth2ErrorCodes.InvalidGrant,
+          error_description: 'Invalid authorization code',
+        }),
+      })
       // A refresh keeps the session state, so it doesn't emit a state changed event
-      if (grant.grantType === refreshTokenGrantIdentifier) {
-        await issuanceSessionRepository.update(agentContext, issuanceSession)
-      } else {
-        await openId4VcIssuerService.updateState(
-          agentContext,
-          issuanceSession,
-          OpenId4VcIssuanceSessionState.AccessTokenCreated
-        )
+      if (!isRefresh) {
+        openId4VcIssuerService.emitStateChangedEvent(agentContext, result.issuanceSession, result.previousState)
       }
 
       return sendJsonResponse(response, next, accessTokenResponse)
@@ -421,8 +451,8 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
 }
 
 /**
- * Verifies the `tx_code` under a record lock and counts invalid values, so concurrent requests can't
- * exceed `txCodeMaxAttempts`. Returns the issuance session as read under the lock.
+ * Verifies the `tx_code` and throws when it is invalid. Invalid values are counted under a record lock, so concurrent
+ * requests can't exceed `txCodeMaxAttempts`.
  */
 async function verifyTxCode(
   agentContext: AgentContext,
@@ -431,39 +461,29 @@ async function verifyTxCode(
   txCode: string,
   allowedStates: OpenId4VcIssuanceSessionState[]
 ) {
-  const issuanceSessionRepository = agentContext.resolve(OpenId4VcIssuanceSessionRepository)
+  // A valid tx_code doesn't change the session, so it needs no lock. The state is checked when the token is stored.
+  if (issuanceSession.userPin === txCode) return
 
-  let previousState = issuanceSession.state
-  const lockedIssuanceSession = await issuanceSessionRepository.updateByIdWithLock(
-    agentContext,
-    issuanceSession.id,
-    async (record) => {
-      previousState = record.state
-      if (!allowedStates.includes(record.state) || record.userPin === txCode) return record
-
+  const openId4VcIssuerService = agentContext.resolve(OpenId4VcIssuerService)
+  const result = await openId4VcIssuerService.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
+    allowedStates,
+    update: (record) => {
       record.failedTxCodeAttempts = (record.failedTxCodeAttempts ?? 0) + 1
       if (record.failedTxCodeAttempts >= config.txCodeMaxAttempts) {
         record.state = OpenId4VcIssuanceSessionState.Error
         record.errorMessage = 'Maximum number of tx_code attempts reached'
       }
-      return record
-    }
-  )
-
-  if (!allowedStates.includes(previousState)) {
-    throw new Oauth2ServerErrorResponseError({
+      return true
+    },
+    error: new Oauth2ServerErrorResponseError({
       error: Oauth2ErrorCodes.InvalidGrant,
       error_description: 'Invalid authorization code',
-    })
-  }
+    }),
+  })
 
-  if (lockedIssuanceSession.userPin === txCode) return lockedIssuanceSession
-
-  const maxAttemptsReached = lockedIssuanceSession.state === OpenId4VcIssuanceSessionState.Error
+  const maxAttemptsReached = result.issuanceSession.state === OpenId4VcIssuanceSessionState.Error
   if (maxAttemptsReached) {
-    agentContext
-      .resolve(OpenId4VcIssuerService)
-      .emitStateChangedEvent(agentContext, lockedIssuanceSession, previousState)
+    openId4VcIssuerService.emitStateChangedEvent(agentContext, result.issuanceSession, result.previousState)
   }
 
   throw new Oauth2ServerErrorResponseError({

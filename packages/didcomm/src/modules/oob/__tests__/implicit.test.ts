@@ -1,5 +1,13 @@
-import { type BaseEvent, type DidDocumentKey, getDidPeer4ShortFormForEquivalence, Kms } from '@credo-ts/core'
-import { firstValueFrom, timeout } from 'rxjs'
+import {
+  type BaseEvent,
+  type DidDocumentKey,
+  DidRepository,
+  getShortFormDidPeer4,
+  isShortFormDidPeer4,
+  JsonTransformer,
+  Kms,
+} from '@credo-ts/core'
+import { first, firstValueFrom, timeout } from 'rxjs'
 import type { MockInstance } from 'vitest'
 import { Agent } from '../../../../../core/src/agent/Agent'
 import {
@@ -24,7 +32,9 @@ import {
   waitForTrustPingReceivedEventSubject,
   waitForTrustPingResponseReceivedEventSubject,
 } from '../../../../../core/tests/helpers'
+import { DidCommMessageSender } from '../../../DidCommMessageSender'
 import { DidCommEnvelopeRegistry } from '../../../envelope'
+import { DidCommV2EnvelopeService, type DidCommV2PlaintextMessage } from '../../../v2'
 import { DidCommBasicMessageEventTypes } from '../../basic-messages'
 import {
   DidCommConnectionEventTypes,
@@ -34,8 +44,11 @@ import {
   DidCommTrustPingV2Message,
 } from '../../connections'
 import { InMemoryDidRegistry } from '../../connections/__tests__/InMemoryDidRegistry'
+import { DidCommConnectionMetadataKeys } from '../../connections/repository/DidCommConnectionMetadataTypes'
+import { DidCommConnectionService } from '../../connections/services/DidCommConnectionService'
+import { toDidUrlOfDid } from '../../connections/services/helpers'
 import { DidCommOutOfBandService } from '../DidCommOutOfBandService'
-import { DidCommOutOfBandEventTypes, DidCommOutOfBandState } from '../domain'
+import { type DidCommHandshakeReusedEvent, DidCommOutOfBandEventTypes, DidCommOutOfBandState } from '../domain'
 
 const inMemoryDidsRegistry = new InMemoryDidRegistry()
 
@@ -88,10 +101,7 @@ describe('out of band implicit', () => {
     ;[faberReplay] = setupEventReplaySubjects([faberAgent], [DidCommConnectionEventTypes.DidCommConnectionStateChanged])
     ;[faberMessageReplay] = setupEventReplaySubjects(
       [faberAgent],
-      [
-        DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-        DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-      ]
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
     )
   })
 
@@ -99,6 +109,14 @@ describe('out of band implicit', () => {
     await faberAgent.shutdown()
     await aliceAgent.shutdown()
   })
+
+  const waitForReuse = (outOfBandId: string) =>
+    firstValueFrom(
+      faberAgent.events.observable<DidCommHandshakeReusedEvent>(DidCommOutOfBandEventTypes.HandshakeReused).pipe(
+        first((event) => event.payload.outOfBandRecord.id === outOfBandId),
+        timeout(10000)
+      )
+    )
 
   afterEach(async () => {
     const connections = await faberAgent.didcomm.connections.getAll()
@@ -153,8 +171,8 @@ describe('out of band implicit', () => {
     const peerDidsBefore = await faberAgent.dids.getCreatedDids({ method: 'peer' })
 
     await Promise.all([
-      aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'first'),
-      aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'second'),
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceFaberConnection.id, content: 'first' }),
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceFaberConnection.id, content: 'second' }),
     ])
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'first' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'second' })
@@ -169,40 +187,298 @@ describe('out of band implicit', () => {
     expect(await faberAgent.dids.getCreatedDids({ method: 'peer' })).toHaveLength(peerDidsBefore.length + 1)
   })
 
-  test('v2 implicit invitation: first messages that use both did:peer:4 forms create one connection', async () => {
+  test('v2 implicit invitation: a first message that names its sender by a short form the inviter knows gets a connection to the long form', async () => {
     const inMemoryDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+    const [aliceMessageReplay] = setupEventReplaySubjects(
+      [aliceAgent],
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
+    )
     const { connectionRecord: aliceFaberConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
       did: inMemoryDid,
       didCommVersion: 'v2',
       label: 'alice',
     })
-    const aliceShortDid = aliceFaberConnection?.did && getDidPeer4ShortFormForEquivalence(aliceFaberConnection.did)
-    if (!aliceFaberConnection || !aliceShortDid) throw new Error('Expected a did:peer:4 connection')
+    const aliceDid = aliceFaberConnection?.did
+    if (!aliceFaberConnection || !aliceDid) throw new Error('Expected a did:peer:4 connection')
+    const aliceShortDid = getShortFormDidPeer4(aliceDid)
 
-    const envelope = faberAgent.dependencyManager.resolve(DidCommEnvelopeRegistry).getEnvelopeForDidCommVersion('v2')
-    const unpack = envelope.unpack.bind(envelope)
-    let unpacked = 0
-    const spy = vi.spyOn(envelope, 'unpack').mockImplementation(async (context, message) => {
-      const decrypted = await unpack(context, message)
-      return ++unpacked === 2 ? { ...decrypted, authenticatedSenderDid: aliceShortDid } : decrypted
+    // As when Faber stored the long form of Alice from another relationship
+    const aliceDidDocument = await faberAgent.dids.resolveDidDocument(aliceDid)
+    await faberAgent.dependencyManager.resolve(DidRepository).storeReceivedDid(faberAgent.context, {
+      did: aliceDid,
+      tags: {
+        recipientKeyFingerprints: aliceDidDocument.allDidCommRecipientKeys.map((key) => key.fingerprint),
+        alternativeDids: [aliceShortDid],
+      },
     })
 
+    // Alice names herself by the short form in `from` and the skid of her first message
+    const envelopeService = aliceAgent.dependencyManager.resolve(DidCommV2EnvelopeService)
+    const pack = envelopeService.pack.bind(envelopeService)
+    const packSpy = vi
+      .spyOn(envelopeService, 'pack')
+      .mockImplementation((agentContext, payload, keys) =>
+        pack(
+          agentContext,
+          { ...(payload as DidCommV2PlaintextMessage), from: aliceShortDid },
+          { ...keys, senderKeySkid: toDidUrlOfDid(keys.senderKeySkid, aliceShortDid) }
+        )
+      )
     try {
-      await Promise.all([
-        aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'mixed forms 1'),
-        aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'mixed forms 2'),
-      ])
-      await waitForBasicMessageSubject(faberMessageReplay, { content: 'mixed forms 1' })
-      await waitForBasicMessageSubject(faberMessageReplay, { content: 'mixed forms 2' })
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'known short form first',
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: 'known short form first' })
     } finally {
-      spy.mockRestore()
+      packSpy.mockRestore()
     }
 
     const faberConnections = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: inMemoryDid })
     expect(faberConnections).toHaveLength(1)
+    expect(faberConnections[0].theirDid).toBe(aliceDid)
+
+    // The connection works in both directions after the first message
+    await faberAgent.didcomm.basicMessages.sendMessage({
+      connectionId: faberConnections[0].id,
+      content: 'known short form reply',
+    })
+    await waitForBasicMessageSubject(aliceMessageReplay, { content: 'known short form reply' })
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceFaberConnection.id,
+      content: 'known short form second',
+    })
+    await waitForBasicMessageSubject(faberMessageReplay, { content: 'known short form second' })
     expect(
       await faberAgent.didcomm.basicMessages.findAllByQuery({ connectionId: faberConnections[0].id })
-    ).toHaveLength(2)
+    ).toHaveLength(3)
+  })
+
+  test('v2 implicit invitation: an invitation from the short form of an unknown did:peer:4 is rejected', async () => {
+    const shortFormDid = 'did:peer:4zQmd8CpeFPci817KDsbSAKWcXAE2mjvCQSasRewvbSF54Bd'
+
+    await expect(
+      aliceAgent.didcomm.oob.receiveImplicitInvitation({ did: shortFormDid, didCommVersion: 'v2', label: 'alice' })
+    ).rejects.toThrow('The DIDComm v2 invitation is from the short form of a did:peer:4 whose long form is not known')
+  })
+
+  test('v2 implicit invitation: an invitation from the short form of a did:peer:4 the invitee knows gets a connection to the long form', async () => {
+    const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+    const [aliceMessageReplay] = setupEventReplaySubjects(
+      [aliceAgent],
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
+    )
+    const { connectionRecord: aliceFaberConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
+      did: publicDid,
+      didCommVersion: 'v2',
+      label: 'alice',
+    })
+    if (!aliceFaberConnection) throw new Error('Expected a connection')
+
+    // Faber answers from a did:peer:4 of the connection, which Alice stores
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceFaberConnection.id,
+      content: 'known first',
+    })
+    await waitForBasicMessageSubject(faberMessageReplay, { content: 'known first' })
+    const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: publicDid })
+    await faberAgent.didcomm.basicMessages.sendMessage({
+      connectionId: faberAliceConnection.id,
+      content: 'known second',
+    })
+    await waitForBasicMessageSubject(aliceMessageReplay, { content: 'known second' })
+    const faberPeerDid = faberAliceConnection.did
+    if (!faberPeerDid || isShortFormDidPeer4(faberPeerDid) || getShortFormDidPeer4(faberPeerDid) === faberPeerDid) {
+      throw new Error('Expected a long form did:peer:4 of Faber')
+    }
+
+    const { connectionRecord } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
+      did: getShortFormDidPeer4(faberPeerDid),
+      didCommVersion: 'v2',
+      label: 'alice',
+    })
+    expect(connectionRecord?.theirDid).toBe(faberPeerDid)
+    expect(connectionRecord?.invitationDid).toBe(faberPeerDid)
+  })
+
+  test('v2 connection: the agents name each did:peer:4 by its short form after each one acknowledged the DID of the other', async () => {
+    const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+    const [aliceMessageReplay] = setupEventReplaySubjects(
+      [aliceAgent],
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
+    )
+    const aliceSent = captureAuthcryptMessages(aliceAgent)
+    const faberSent = captureAuthcryptMessages(faberAgent)
+
+    try {
+      const { connectionRecord: aliceFaberConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
+        did: publicDid,
+        didCommVersion: 'v2',
+        label: 'alice',
+      })
+      if (!aliceFaberConnection) throw new Error('Expected a connection')
+
+      // The inviter stores the DID of the invitee, so it adds the short form of the invitee to `to`
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'short form first',
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: 'short form first' })
+      const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: publicDid })
+      await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberAliceConnection.id,
+        content: 'short form second',
+      })
+      await waitForBasicMessageSubject(aliceMessageReplay, { content: 'short form second' })
+      expect(aliceSent.messages[0].forms).toEqual({ from: 'long', to: 'other', skid: 'long', kid: 'other' })
+      expect(faberSent.messages[0].forms).toEqual({ from: 'long', to: 'long+short', skid: 'long', kid: 'long' })
+
+      // The invitee saw its short form, so the inviter has stored its DID. From here on all DIDs are short
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'short form third',
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: 'short form third' })
+      await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberAliceConnection.id,
+        content: 'short form fourth',
+      })
+      await waitForBasicMessageSubject(aliceMessageReplay, { content: 'short form fourth' })
+      const allShort = { from: 'short', to: 'short', skid: 'short', kid: 'short' }
+      expect(aliceSent.messages[1].forms).toEqual(allShort)
+      expect(faberSent.messages[1].forms).toEqual(allShort)
+      expect(faberSent.messages[1].size).toBeLessThan(faberSent.messages[0].size / 2)
+
+      // The records keep the long form, so the lookups of a connection by its DIDs do not change
+      const storedAliceConnection = await aliceAgent.didcomm.connections.getById(aliceFaberConnection.id)
+      const storedFaberConnection = await faberAgent.didcomm.connections.getById(faberAliceConnection.id)
+      expect(storedAliceConnection.theirDid).toBe(storedFaberConnection.did)
+      expect(storedFaberConnection.theirDid).toBe(storedAliceConnection.did)
+      expect(isShortFormDidPeer4(storedAliceConnection.theirDid ?? '')).toBe(false)
+      expect(await faberAgent.didcomm.connections.getAll()).toHaveLength(1)
+    } finally {
+      aliceSent.restore()
+      faberSent.restore()
+    }
+  })
+
+  test('v2 connection: a peer that lost our did:peer:4 gets the long form again, and then the short form', async () => {
+    const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+    const [aliceMessageReplay] = setupEventReplaySubjects(
+      [aliceAgent],
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
+    )
+    const aliceSent = captureAuthcryptMessages(aliceAgent)
+    const faberSent = captureAuthcryptMessages(faberAgent)
+    const aliceSends = async (connectionId: string, content: string) => {
+      await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId, content })
+      await waitForBasicMessageSubject(faberMessageReplay, { content })
+    }
+    const faberSends = async (connectionId: string, content: string) => {
+      await faberAgent.didcomm.basicMessages.sendMessage({ connectionId, content })
+      await waitForBasicMessageSubject(aliceMessageReplay, { content })
+    }
+    const allLong = { from: 'long', to: 'long', skid: 'long', kid: 'long' }
+    const allShort = { from: 'short', to: 'short', skid: 'short', kid: 'short' }
+
+    try {
+      const { connectionRecord: aliceFaberConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
+        did: publicDid,
+        didCommVersion: 'v2',
+        label: 'alice',
+      })
+      if (!aliceFaberConnection) throw new Error('Expected a connection')
+
+      await aliceSends(aliceFaberConnection.id, 'lost DID first')
+      const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: publicDid })
+      await faberSends(faberAliceConnection.id, 'lost DID second')
+      await aliceSends(aliceFaberConnection.id, 'lost DID third')
+      await faberSends(faberAliceConnection.id, 'lost DID fourth')
+      expect(aliceSent.messages.at(-1)?.forms).toEqual(allShort)
+      expect(faberSent.messages.at(-1)?.forms).toEqual(allShort)
+
+      // The inviter goes back to a storage that has the connection, but not the DID of the invitee
+      const didRepository = faberAgent.dependencyManager.resolve(DidRepository)
+      const connectionService = faberAgent.dependencyManager.resolve(DidCommConnectionService)
+      const faberConnection = await faberAgent.didcomm.connections.getById(faberAliceConnection.id)
+      const aliceDidRecord = await didRepository.findReceivedDid(faberAgent.context, faberConnection.theirDid as string)
+      if (!aliceDidRecord) throw new Error('Expected the stored DID of the invitee')
+      await didRepository.delete(faberAgent.context, aliceDidRecord)
+      faberConnection.metadata.delete(DidCommConnectionMetadataKeys.DidPeer4ShortForm)
+      await connectionService.update(faberAgent.context, faberConnection)
+
+      // Its next message names the invitee by only the long form, so the invitee goes back to the long form
+      await faberSends(faberAliceConnection.id, 'lost DID fifth')
+      expect(faberSent.messages.at(-1)?.forms).toEqual(allLong)
+      await aliceSends(aliceFaberConnection.id, 'lost DID sixth')
+      expect(aliceSent.messages.at(-1)?.forms).toEqual({ ...allLong, to: 'long+short' })
+
+      // The inviter has stored the DID again and the invitee had acknowledged the DID of the inviter
+      await faberSends(faberAliceConnection.id, 'lost DID seventh')
+      expect(faberSent.messages.at(-1)?.forms).toEqual(allShort)
+      await aliceSends(aliceFaberConnection.id, 'lost DID eighth')
+      expect(aliceSent.messages.at(-1)?.forms).toEqual(allShort)
+    } finally {
+      aliceSent.restore()
+      faberSent.restore()
+    }
+  })
+
+  test('v2 connection: a peer that does not acknowledge our DID gets the long form in from, skid and kid', async () => {
+    const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+    const [aliceMessageReplay] = setupEventReplaySubjects(
+      [aliceAgent],
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
+    )
+    // The inviter sends as an agent that does not support the short form, or has not stored our DID: it packs with no short form state
+    const faberEnvelope = faberAgent.dependencyManager
+      .resolve(DidCommEnvelopeRegistry)
+      .getEnvelopeForDidCommVersion('v2')
+    const pack = faberEnvelope.pack.bind(faberEnvelope)
+    const packSpy = vi.spyOn(faberEnvelope, 'pack').mockImplementation((agentContext, message, keys, options) => {
+      const connection = options?.connection?.clone()
+      connection?.metadata.delete(DidCommConnectionMetadataKeys.DidPeer4ShortForm)
+      return pack(agentContext, message, keys, { ...options, connection })
+    })
+    const aliceSent = captureAuthcryptMessages(aliceAgent)
+    const faberSent = captureAuthcryptMessages(faberAgent)
+
+    try {
+      const { connectionRecord: aliceFaberConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
+        did: publicDid,
+        didCommVersion: 'v2',
+        label: 'alice',
+      })
+      if (!aliceFaberConnection) throw new Error('Expected a connection')
+
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'to a peer without the short form',
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: 'to a peer without the short form' })
+      const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: publicDid })
+      for (const content of ['second', 'third']) {
+        await faberAgent.didcomm.basicMessages.sendMessage({
+          connectionId: faberAliceConnection.id,
+          content: `${content} from faber`,
+        })
+        await waitForBasicMessageSubject(aliceMessageReplay, { content: `${content} from faber` })
+        await aliceAgent.didcomm.basicMessages.sendMessage({
+          connectionId: aliceFaberConnection.id,
+          content: `${content} from alice`,
+        })
+        await waitForBasicMessageSubject(faberMessageReplay, { content: `${content} from alice` })
+      }
+
+      const allLong = { from: 'long', to: 'long', skid: 'long', kid: 'long' }
+      expect(faberSent.messages.map(({ forms }) => forms)).toEqual([allLong, allLong])
+      // The invitee has stored the DID of the inviter, so only `to` gets the short form, as a second entry
+      expect(aliceSent.messages.at(-1)?.forms).toEqual({ ...allLong, to: 'long+short' })
+    } finally {
+      packSpy.mockRestore()
+      aliceSent.restore()
+      faberSent.restore()
+    }
   })
 
   test('v2 implicit invitation: a peer reusing its DID after hanging up gets one new connection', async () => {
@@ -214,7 +490,7 @@ describe('out of band implicit', () => {
     })
     if (!firstConnection?.did) throw new Error('Expected a connection')
 
-    await aliceAgent.didcomm.basicMessages.sendMessage(firstConnection.id, 'before hangup')
+    await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: firstConnection.id, content: 'before hangup' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'before hangup' })
     const [oldFaberConnection] = await faberAgent.didcomm.connections.findAllByQuery({ theirDid: firstConnection.did })
 
@@ -234,8 +510,8 @@ describe('out of band implicit', () => {
     if (!secondConnection) throw new Error('Expected a connection')
 
     await Promise.all([
-      aliceAgent.didcomm.basicMessages.sendMessage(secondConnection.id, 'after hangup 1'),
-      aliceAgent.didcomm.basicMessages.sendMessage(secondConnection.id, 'after hangup 2'),
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: secondConnection.id, content: 'after hangup 1' }),
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: secondConnection.id, content: 'after hangup 2' }),
     ])
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'after hangup 1' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'after hangup 2' })
@@ -259,7 +535,7 @@ describe('out of band implicit', () => {
     })
     if (!firstConnection) throw new Error('Expected a connection')
 
-    await aliceAgent.didcomm.basicMessages.sendMessage(firstConnection.id, 'before restart')
+    await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: firstConnection.id, content: 'before restart' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'before restart' })
 
     const [faberRotateReplay] = setupEventReplaySubjects(
@@ -282,8 +558,8 @@ describe('out of band implicit', () => {
     if (!secondConnection) throw new Error('Expected a connection')
 
     await Promise.all([
-      aliceAgent.didcomm.basicMessages.sendMessage(secondConnection.id, 'after restart 1'),
-      aliceAgent.didcomm.basicMessages.sendMessage(secondConnection.id, 'after restart 2'),
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: secondConnection.id, content: 'after restart 1' }),
+      aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: secondConnection.id, content: 'after restart 2' }),
     ])
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'after restart 1' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'after restart 2' })
@@ -310,7 +586,10 @@ describe('out of band implicit', () => {
     })
     if (!aliceConnection) throw new Error('Expected a connection')
 
-    await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'opens the first-message connection')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceConnection.id,
+      content: 'opens the first-message connection',
+    })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'opens the first-message connection' })
     const [faberConnection] = await faberAgent.didcomm.connections.getAll()
 
@@ -322,7 +601,7 @@ describe('out of band implicit', () => {
     })
     expect(faberDial?.id).toBe(faberConnection.id)
 
-    await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'after the dial')
+    await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceConnection.id, content: 'after the dial' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'after the dial' })
 
     expect(await faberAgent.didcomm.connections.getAll()).toHaveLength(1)
@@ -343,7 +622,7 @@ describe('out of band implicit', () => {
     )
     const [aliceMessageReplay] = setupEventReplaySubjects(
       [aliceAgent],
-      [DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged]
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
     )
 
     try {
@@ -353,11 +632,17 @@ describe('out of band implicit', () => {
         label: 'alice',
       })
       if (!aliceFaberConnection) throw new Error('Expected a connection')
-      await aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'to the alias')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'to the alias',
+      })
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'to the alias' })
       const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: faberDid })
 
-      await faberAgent.didcomm.basicMessages.sendMessage(faberAliceConnection.id, 'from the rotated DID')
+      await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberAliceConnection.id,
+        content: 'from the rotated DID',
+      })
       await waitForBasicMessageSubject(aliceMessageReplay, { content: 'from the rotated DID' })
 
       expect(await aliceAgent.didcomm.connections.getById(aliceFaberConnection.id)).toMatchObject({
@@ -365,6 +650,68 @@ describe('out of band implicit', () => {
         previousTheirDids: [aliasDid, faberDid],
       })
     } finally {
+      resolveAlias.mockRestore()
+    }
+  })
+
+  test('v2 implicit invitation to an alternative DID with key ids of its own: the inviter finds its key', async () => {
+    const aliasDid = `did:inmemory:${uuid()}`
+    const faberDid = await createInMemoryDid(faberAgent, 'rxjs:faber', {
+      withKeyAgreement: true,
+      alsoKnownAs: [aliasDid],
+    })
+    // A did:webvh publishes its parallel did:web document in this way: each id names the did:web DID
+    const faberDidDocument = await faberAgent.dids.resolveDidDocument(faberDid)
+    const aliasDidDocument = JsonTransformer.fromJSON(
+      {
+        ...JSON.parse(JSON.stringify(faberDidDocument.toJSON()).replaceAll(faberDid, aliasDid)),
+        alsoKnownAs: [faberDid],
+      },
+      DidDocument
+    )
+    const resolveAlias = resolveAliasTo(aliasDid, aliasDidDocument)
+    const didRepository = faberAgent.dependencyManager.resolve(DidRepository)
+    const faberDidRecord = await didRepository.findCreatedDid(faberAgent.context, faberDid)
+    if (!faberDidRecord) throw new Error('Expected a DID record')
+    faberDidRecord.setTag('alternativeDids', [aliasDid])
+    await didRepository.update(faberAgent.context, faberDidRecord)
+    // A resolver that may use the stored document of a created DID must still resolve its alternative DID
+    inMemoryDidsRegistry.allowsLocalDidRecord = true
+    const [aliceMessageReplay] = setupEventReplaySubjects(
+      [aliceAgent],
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
+    )
+
+    try {
+      const { connectionRecord: aliceFaberConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
+        did: aliasDid,
+        didCommVersion: 'v2',
+        label: 'alice',
+      })
+      if (!aliceFaberConnection) throw new Error('Expected a connection')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'to the alternative DID',
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: 'to the alternative DID' })
+      const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({
+        theirDid: aliceFaberConnection.did,
+      })
+
+      await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberAliceConnection.id,
+        content: 'from the inviter',
+      })
+      await waitForBasicMessageSubject(aliceMessageReplay, { content: 'from the inviter' })
+
+      // The inviter moved to a DID for this connection, and the from_prior of its answer names the alternative DID
+      expect(faberAliceConnection.previousDids).toEqual([aliasDid])
+      expect(await aliceAgent.didcomm.connections.getById(aliceFaberConnection.id)).toMatchObject({
+        theirDid: faberAliceConnection.did,
+        previousTheirDids: [aliasDid],
+      })
+    } finally {
+      inMemoryDidsRegistry.allowsLocalDidRecord = false
       resolveAlias.mockRestore()
     }
   })
@@ -388,14 +735,20 @@ describe('out of band implicit', () => {
         label: 'alice',
       })
       if (!aliceFaberConnection) throw new Error('Expected a connection')
-      await aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'to the unverified alias')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: aliceFaberConnection.id,
+        content: 'to the unverified alias',
+      })
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'to the unverified alias' })
       const [faberAliceConnection] = await faberAgent.didcomm.connections.findAllByQuery({ invitationDid: faberDid })
 
       const receiveError = firstValueFrom(
         aliceAgent.events.observable<BaseEvent & { payload: Error }>('AgentReceiveMessageError').pipe(timeout(10000))
       )
-      await faberAgent.didcomm.basicMessages.sendMessage(faberAliceConnection.id, 'from the rotated DID')
+      await faberAgent.didcomm.basicMessages.sendMessage({
+        connectionId: faberAliceConnection.id,
+        content: 'from the rotated DID',
+      })
       expect((await receiveError).payload.message).toMatch(/No connection associated with incoming message/)
 
       expect(await aliceAgent.didcomm.connections.getById(aliceFaberConnection.id)).toMatchObject({
@@ -442,8 +795,14 @@ describe('out of band implicit', () => {
 
     try {
       await Promise.all([
-        aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'single use 1'),
-        aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'single use 2'),
+        aliceAgent.didcomm.basicMessages.sendMessage({
+          connectionId: aliceFaberConnection.id,
+          content: 'single use 1',
+        }),
+        aliceAgent.didcomm.basicMessages.sendMessage({
+          connectionId: aliceFaberConnection.id,
+          content: 'single use 2',
+        }),
       ])
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'single use 1' })
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'single use 2' })
@@ -467,7 +826,10 @@ describe('out of band implicit', () => {
       label: 'alice',
     })
     if (!connectionRecord) throw new Error('Expected a connection')
-    await aliceAgent.didcomm.basicMessages.sendMessage(connectionRecord.id, 'accepts the older invitation')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: connectionRecord.id,
+      content: 'accepts the older invitation',
+    })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'accepts the older invitation' })
 
     expect(await faberAgent.didcomm.connections.findAllByOutOfBandId(older.id)).toHaveLength(1)
@@ -484,7 +846,10 @@ describe('out of band implicit', () => {
       { label: 'alice' }
     )
     if (!usedConnection) throw new Error('Expected a connection')
-    await aliceAgent.didcomm.basicMessages.sendMessage(usedConnection.id, 'uses the invitation')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: usedConnection.id,
+      content: 'uses the invitation',
+    })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'uses the invitation' })
 
     const { connectionRecord: implicitConnection } = await aliceAgent.didcomm.oob.receiveImplicitInvitation({
@@ -495,11 +860,11 @@ describe('out of band implicit', () => {
     if (!implicitConnection) throw new Error('Expected a connection')
     const warn = vi.spyOn(faberAgent.config.logger, 'warn')
     try {
-      await aliceAgent.didcomm.basicMessages.sendMessage(
-        implicitConnection.id,
-        'names the used invitation',
-        used.outOfBandInvitation.id
-      )
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: implicitConnection.id,
+        content: 'names the used invitation',
+        parentThreadId: used.outOfBandInvitation.id,
+      })
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'names the used invitation' })
       expect(warn).toHaveBeenCalledWith(expect.any(String), {
         pthid: used.outOfBandInvitation.id,
@@ -539,7 +904,10 @@ describe('out of band implicit', () => {
       label: 'alice',
     })
     if (!connectionRecord) throw new Error('Expected a connection')
-    await aliceAgent.didcomm.basicMessages.sendMessage(connectionRecord.id, 'names no invitation')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: connectionRecord.id,
+      content: 'names no invitation',
+    })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'names no invitation' })
 
     const faberConnections = await faberAgent.didcomm.connections.findAllByQuery({ theirDid: connectionRecord.did })
@@ -594,7 +962,10 @@ describe('out of band implicit', () => {
           label: 'alice',
         })
         if (!connectionRecord) throw new Error('Expected a connection')
-        await aliceAgent.didcomm.basicMessages.sendMessage(connectionRecord.id, 'before rotating to the public DID')
+        await aliceAgent.didcomm.basicMessages.sendMessage({
+          connectionId: connectionRecord.id,
+          content: 'before rotating to the public DID',
+        })
         await waitForBasicMessageSubject(faberMessageReplay, { content: 'before rotating to the public DID' })
         const [faberConnection] = await faberAgent.didcomm.connections.findAllByOutOfBandId(invitation.id)
 
@@ -631,7 +1002,10 @@ describe('out of band implicit', () => {
         label: 'alice',
       })
       if (!connectionRecord) throw new Error('Expected a connection')
-      await aliceAgent.didcomm.basicMessages.sendMessage(connectionRecord.id, `to the public DID it ${flow}`)
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: connectionRecord.id,
+        content: `to the public DID it ${flow}`,
+      })
       await waitForBasicMessageSubject(faberMessageReplay, { content: `to the public DID it ${flow}` })
 
       const faberConnections = await faberAgent.didcomm.connections.findAllByQuery({ theirDid: connectionRecord.did })
@@ -673,6 +1047,8 @@ describe('out of band implicit', () => {
           ourDid: publicDid,
           multiUseInvitation,
         })
+        const [faberConnection] = await faberAgent.didcomm.connections.getAll()
+        const reuse = waitForReuse(secondInvitation.id)
         const { connectionRecord, outOfBandRecord } = await aliceAgent.didcomm.oob.receiveInvitation(
           secondInvitation.outOfBandInvitation,
           { label: 'alice', reuseConnection: true }
@@ -681,6 +1057,9 @@ describe('out of band implicit', () => {
         expect(await aliceAgent.didcomm.connections.findByInvitationDid(publicDid)).toHaveLength(1)
         expect(outOfBandRecord.state).toBe(DidCommOutOfBandState.Done)
 
+        // The reuse sends a trust ping with the invitation id, so the inviter does not wait for another message
+        expect((await reuse).payload.connectionRecord.id).toBe(faberConnection.id)
+
         const [faberPingReplay] = setupEventReplaySubjects(
           [faberAgent],
           [DidCommTrustPingEventTypes.DidCommTrustPingReceivedEvent]
@@ -688,17 +1067,11 @@ describe('out of band implicit', () => {
         const ping = await aliceAgent.didcomm.connections.sendPing(existingConnection.id, {})
         const pingReceived = await waitForTrustPingReceivedEventSubject(faberPingReplay, { threadId: ping.threadId })
         await waitForTrustPingResponseReceivedEventSubject(aliceReplay, { threadId: ping.threadId })
-        expect(pingReceived.thread?.parentThreadId).toBe(secondInvitation.outOfBandInvitation.id)
+        expect(pingReceived.thread?.parentThreadId).toBeUndefined()
 
-        const faberConnections = await faberAgent.didcomm.connections.getAll()
-        expect(faberConnections).toHaveLength(1)
+        expect(await faberAgent.didcomm.connections.getAll()).toHaveLength(1)
         expect((await faberAgent.didcomm.oob.getById(secondInvitation.id)).state).toBe(state)
         expect(reused).toHaveBeenCalledTimes(1)
-        expect(reused.mock.calls[0][0].payload).toMatchObject({
-          reuseThreadId: ping.id,
-          connectionRecord: { id: faberConnections[0].id },
-          outOfBandRecord: { id: secondInvitation.id },
-        })
       } finally {
         faberAgent.events.off(DidCommOutOfBandEventTypes.HandshakeReused, reused)
       }
@@ -716,7 +1089,10 @@ describe('out of band implicit', () => {
         { label: 'alice', ourDid: aliceDid }
       )
       if (!firstConnection) throw new Error('Expected a connection')
-      await aliceAgent.didcomm.basicMessages.sendMessage(firstConnection.id, 'accepts the first invitation')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: firstConnection.id,
+        content: 'accepts the first invitation',
+      })
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'accepts the first invitation' })
 
       const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
@@ -729,7 +1105,10 @@ describe('out of band implicit', () => {
         { label: 'alice', ourDid: aliceDid }
       )
       if (!secondConnection) throw new Error('Expected a connection')
-      await aliceAgent.didcomm.basicMessages.sendMessage(secondConnection.id, 'accepts the second invitation')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: secondConnection.id,
+        content: 'accepts the second invitation',
+      })
       await waitForBasicMessageSubject(faberMessageReplay, { content: 'accepts the second invitation' })
 
       const faberConnections = await faberAgent.didcomm.connections.getAll()
@@ -753,7 +1132,7 @@ describe('out of band implicit', () => {
       { label: 'alice' }
     )
     if (!existingConnection) throw new Error('Expected a connection')
-    await aliceAgent.didcomm.basicMessages.sendMessage(existingConnection.id, 'before reuse')
+    await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: existingConnection.id, content: 'before reuse' })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'before reuse' })
 
     const attachedPing = new DidCommTrustPingV2Message({ responseRequested: true })
@@ -779,6 +1158,152 @@ describe('out of band implicit', () => {
     expect(await faberAgent.didcomm.connections.getAll()).toHaveLength(1)
   })
 
+  test('v2 invitation on a shared DID: a message with its own pthid leaves the invitation id for the next message', async () => {
+    const reused = vi.fn()
+    faberAgent.events.on(DidCommOutOfBandEventTypes.HandshakeReused, reused)
+    try {
+      const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+      const invitation = await faberAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
+      const { connectionRecord } = await aliceAgent.didcomm.oob.receiveInvitation(invitation.outOfBandInvitation, {
+        label: 'alice',
+      })
+      if (!connectionRecord) throw new Error('Expected a connection')
+
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: connectionRecord.id,
+        content: 'own pthid',
+        parentThreadId: 'own-pthid',
+      })
+      const withOwnParent = await waitForBasicMessageSubject(faberMessageReplay, { content: 'own pthid' })
+      expect(withOwnParent.parentThreadId).toBe('own-pthid')
+      expect((await faberAgent.didcomm.oob.getById(invitation.id)).state).toBe(DidCommOutOfBandState.AwaitResponse)
+      expect(reused).not.toHaveBeenCalled()
+
+      const [faberPingReplay] = setupEventReplaySubjects(
+        [faberAgent],
+        [DidCommTrustPingEventTypes.DidCommTrustPingReceivedEvent]
+      )
+      const ping = await aliceAgent.didcomm.connections.sendPing(connectionRecord.id, {})
+      const pingReceived = await waitForTrustPingReceivedEventSubject(faberPingReplay, { threadId: ping.threadId })
+      expect(pingReceived.thread?.parentThreadId).toBe(invitation.outOfBandInvitation.id)
+
+      const faberConnections = await faberAgent.didcomm.connections.getAll()
+      expect(faberConnections).toHaveLength(1)
+      expect((await faberAgent.didcomm.oob.getById(invitation.id)).state).toBe(DidCommOutOfBandState.Done)
+      expect(reused).toHaveBeenCalledTimes(1)
+      expect(reused.mock.calls[0][0].payload).toMatchObject({
+        reuseThreadId: ping.id,
+        outOfBandRecord: { id: invitation.id },
+        connectionRecord: { id: faberConnections[0].id },
+      })
+    } finally {
+      faberAgent.events.off(DidCommOutOfBandEventTypes.HandshakeReused, reused)
+    }
+  })
+
+  test.each([
+    { first: 'reused the connection', firstReuses: true },
+    { first: 'opened the connection', firstReuses: false },
+  ])(
+    'v2 invitation with reuseConnection: an earlier invitation that $first still gets its id',
+    async ({ first, firstReuses }) => {
+      const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+      if (firstReuses) {
+        const invitation = await faberAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
+        const { connectionRecord } = await aliceAgent.didcomm.oob.receiveInvitation(invitation.outOfBandInvitation, {
+          label: 'alice',
+        })
+        if (!connectionRecord) throw new Error('Expected a connection')
+        await aliceAgent.didcomm.basicMessages.sendMessage({
+          connectionId: connectionRecord.id,
+          content: `before it ${first}`,
+        })
+        await waitForBasicMessageSubject(faberMessageReplay, { content: `before it ${first}` })
+      }
+
+      const firstInvitation = await faberAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
+      const secondInvitation = await faberAgent.didcomm.oob.createInvitation({
+        didCommVersion: 'v2',
+        ourDid: publicDid,
+      })
+      const { connectionRecord: firstConnection } = await aliceAgent.didcomm.oob.receiveInvitation(
+        firstInvitation.outOfBandInvitation,
+        { label: 'alice', reuseConnection: firstReuses }
+      )
+      const { connectionRecord: secondConnection } = await aliceAgent.didcomm.oob.receiveInvitation(
+        secondInvitation.outOfBandInvitation,
+        { label: 'alice', reuseConnection: true }
+      )
+      if (!firstConnection || !secondConnection) throw new Error('Expected a connection')
+      expect(secondConnection.id).toBe(firstConnection.id)
+
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: secondConnection.id,
+        content: `after it ${first}`,
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: `after it ${first}` })
+
+      await vi.waitFor(
+        async () => {
+          expect((await faberAgent.didcomm.oob.getById(firstInvitation.id)).state).toBe(DidCommOutOfBandState.Done)
+          expect((await faberAgent.didcomm.oob.getById(secondInvitation.id)).state).toBe(DidCommOutOfBandState.Done)
+        },
+        { timeout: 10000 }
+      )
+      expect(await faberAgent.didcomm.connections.getAll()).toHaveLength(1)
+    }
+  )
+
+  test('v2 invitation with reuseConnection: the next message carries the id when the trust ping is not sent', async () => {
+    const reused = vi.fn()
+    faberAgent.events.on(DidCommOutOfBandEventTypes.HandshakeReused, reused)
+    try {
+      const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
+      const firstInvitation = await faberAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
+      const { connectionRecord: existingConnection } = await aliceAgent.didcomm.oob.receiveInvitation(
+        firstInvitation.outOfBandInvitation,
+        { label: 'alice' }
+      )
+      if (!existingConnection) throw new Error('Expected a connection')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: existingConnection.id,
+        content: 'before the failed ping',
+      })
+      await waitForBasicMessageSubject(faberMessageReplay, { content: 'before the failed ping' })
+      const [faberConnection] = await faberAgent.didcomm.connections.getAll()
+
+      const invitation = await faberAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
+      const sendMessage = vi
+        .spyOn(aliceAgent.dependencyManager.resolve(DidCommMessageSender), 'sendMessage')
+        .mockRejectedValueOnce(new Error('unreachable'))
+      const { connectionRecord } = await aliceAgent.didcomm.oob.receiveInvitation(invitation.outOfBandInvitation, {
+        label: 'alice',
+        reuseConnection: true,
+      })
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+      sendMessage.mockRestore()
+      expect(connectionRecord?.id).toBe(existingConnection.id)
+
+      const [faberPingReplay] = setupEventReplaySubjects(
+        [faberAgent],
+        [DidCommTrustPingEventTypes.DidCommTrustPingReceivedEvent]
+      )
+      const ping = await aliceAgent.didcomm.connections.sendPing(existingConnection.id, {})
+      const pingReceived = await waitForTrustPingReceivedEventSubject(faberPingReplay, { threadId: ping.threadId })
+      expect(pingReceived.thread?.parentThreadId).toBe(invitation.outOfBandInvitation.id)
+
+      expect((await faberAgent.didcomm.oob.getById(invitation.id)).state).toBe(DidCommOutOfBandState.Done)
+      expect(reused).toHaveBeenCalledTimes(1)
+      expect(reused.mock.calls[0][0].payload).toMatchObject({
+        reuseThreadId: ping.id,
+        outOfBandRecord: { id: invitation.id },
+        connectionRecord: { id: faberConnection.id },
+      })
+    } finally {
+      faberAgent.events.off(DidCommOutOfBandEventTypes.HandshakeReused, reused)
+    }
+  })
+
   test('v2 invitation with reuseConnection: a connection the inviter hung up is not reused', async () => {
     const publicDid = await createInMemoryDid(faberAgent, 'rxjs:faber', { withKeyAgreement: true })
     const firstInvitation = await faberAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
@@ -787,7 +1312,10 @@ describe('out of band implicit', () => {
       { label: 'alice' }
     )
     if (!hungUpConnection) throw new Error('Expected a connection')
-    await aliceAgent.didcomm.basicMessages.sendMessage(hungUpConnection.id, 'before the inviter hangs up')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: hungUpConnection.id,
+      content: 'before the inviter hangs up',
+    })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'before the inviter hangs up' })
     const [faberConnection] = await faberAgent.didcomm.connections.findAllByOutOfBandId(firstInvitation.id)
     const [aliceRotateReplay] = setupEventReplaySubjects(
@@ -805,7 +1333,10 @@ describe('out of band implicit', () => {
     if (!connectionRecord) throw new Error('Expected a connection')
     expect(connectionRecord.id).not.toBe(hungUpConnection.id)
 
-    await aliceAgent.didcomm.basicMessages.sendMessage(connectionRecord.id, 'after the inviter hung up')
+    await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: connectionRecord.id,
+      content: 'after the inviter hung up',
+    })
     await waitForBasicMessageSubject(faberMessageReplay, { content: 'after the inviter hung up' })
     expect(await faberAgent.didcomm.connections.findAllByOutOfBandId(secondInvitation.id)).toHaveLength(1)
   })
@@ -1036,6 +1567,35 @@ function resolveAliasTo(aliasDid: string, didDocument: DidDocument): MockInstanc
         ? { didDocument, didDocumentMetadata: {}, didResolutionMetadata: {} }
         : resolve(agentContext, did)
     )
+}
+
+type DidForm = 'long' | 'short' | 'other'
+
+/** The form of each DID that an agent writes in its DIDComm v2 authcrypt messages, in the order of the sends */
+function captureAuthcryptMessages(agent: Agent) {
+  const didForm = (didUrl?: string): DidForm => {
+    const did = didUrl?.split('#')[0] ?? ''
+    if (isShortFormDidPeer4(did)) return 'short'
+    return getShortFormDidPeer4(did) !== did ? 'long' : 'other'
+  }
+  const messages: Array<{ forms: Record<'from' | 'skid' | 'kid', DidForm> & { to: string }; size: number }> = []
+  const envelopeService = agent.dependencyManager.resolve(DidCommV2EnvelopeService)
+  const pack = envelopeService.pack.bind(envelopeService)
+  const spy = vi.spyOn(envelopeService, 'pack').mockImplementation(async (agentContext, payload, keys) => {
+    const packed = await pack(agentContext, payload, keys)
+    const plaintext = payload as DidCommV2PlaintextMessage
+    messages.push({
+      forms: {
+        from: didForm(plaintext.from),
+        to: (plaintext.to ?? []).map(didForm).join('+'),
+        skid: didForm(keys.senderKeySkid),
+        kid: didForm(keys.recipients[0].kid),
+      },
+      size: JSON.stringify(packed).length,
+    })
+    return packed
+  })
+  return { messages, restore: () => spy.mockRestore() }
 }
 
 async function createInMemoryDid(

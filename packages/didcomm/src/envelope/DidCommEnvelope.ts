@@ -13,10 +13,15 @@ export interface DecryptedDidCommEnvelope {
   plaintextMessage: DidCommPlaintextMessage
   senderKey?: DidCommEnvelopeKey
   recipientKey: DidCommEnvelopeKey
-  /** DIDComm v2 sender DID proven by the authcrypt envelope. Never set for anoncrypt or for v1. */
+  /**
+   * DIDComm v2 sender DID proven by the authcrypt envelope, in the form of its stored record (the long form of a
+   * did:peer:4), as connections name it. Never set for anoncrypt or for v1.
+   */
   authenticatedSenderDid?: string
   /** DIDComm v2: our DID the envelope was addressed to. */
   recipientDid?: string
+  /** DIDComm v2: `to` as the sender wrote it. `plaintextMessage` has our DID in the form of its record. */
+  wireTo?: string[]
 }
 
 export interface DidCommReturnRouteOptions {
@@ -77,7 +82,7 @@ export interface DidCommEnvelope<Version extends DidCommVersion = DidCommVersion
 
   /**
    * Open an encrypted envelope. The returned plaintext is always in v1 shape, so message handlers
-   * and the dispatcher stay free of version logic.
+   * and the dispatcher handle one shape.
    */
   unpack(agentContext: AgentContext, encryptedMessage: DidCommEncryptedMessage): Promise<DecryptedDidCommEnvelope>
 

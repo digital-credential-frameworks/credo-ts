@@ -15,6 +15,7 @@ import {
   didDocumentJsonToNumAlgo1Did,
   didToNumAlgo2DidDocument,
   didToNumAlgo4DidDocument,
+  getDidDocumentKeyForVerificationMethod,
   getEd25519VerificationKey2018,
   getJsonWebKey2020,
   getPublicJwkFromVerificationMethod,
@@ -24,8 +25,10 @@ import {
   NewDidCommV2Service,
   NewDidCommV2ServiceEndpoint,
   PeerDidNumAlgo,
+  parseDid,
   type ResolvedDidCommService,
   TypedArrayEncoder,
+  tryParseDid,
 } from '@credo-ts/core'
 import { convertPublicKeyToX25519 } from '@stablelib/ed25519'
 import { DidCommModuleConfig } from '../../../DidCommModuleConfig'
@@ -62,16 +65,25 @@ export function toKeyAgreement(jwk: Kms.PublicJwk): DidCommV2KeyAgreementJwk {
 }
 
 /**
- * DID URL of a keyAgreement key, for use as a DIDComm v2 `kid` or `skid`. For Ed25519 the did:key
- * fragment is the derived X25519 fingerprint, because that is the keyAgreement verification method.
+ * DID URL of a key of a peer, for use as a DIDComm v2 `kid`: the DID URL it was resolved from, else its did:key URL.
+ * Our own keys carry their KMS key id, so they are named with {@link toKeyAgreementDidKeyUrl}.
  */
 export function toKeyAgreementDidUrl(jwk: Kms.PublicJwk): string {
-  if (jwk.hasKeyId && jwk.keyId.startsWith('did:') && jwk.keyId.includes('#')) return jwk.keyId
-  return `${new DidKey(jwk).did}#${toKeyAgreement(jwk).fingerprint}`
+  const parsedKeyId = jwk.hasKeyId ? tryParseDid(jwk.keyId) : null
+  if (parsedKeyId && parsedKeyId.did !== jwk.keyId) return jwk.keyId
+  return toKeyAgreementDidKeyUrl(jwk)
 }
 
-export function toAbsoluteDidUrl(did: string, id: string): string {
-  return id.startsWith('did:') ? id : `${did}#${id.replace(/^#/, '')}`
+/**
+ * did:key URL of the keyAgreement method of a key, built from the key alone, so a KMS key id never goes on the wire.
+ * For Ed25519 the fragment is the derived X25519 fingerprint, because that is the keyAgreement verification method.
+ */
+export function toKeyAgreementDidKeyUrl(jwk: Kms.PublicJwk): string {
+  const keyAgreement = new DidKey(jwk).didDocument
+    .findPublicKeysByPurpose(['keyAgreement'])
+    .find(({ publicJwk }) => publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk))
+  if (!keyAgreement) throw new CredoError(`Unsupported keyAgreement curve: ${jwk.jwkTypeHumanDescription}`)
+  return keyAgreement.verificationMethodId
 }
 
 /**
@@ -82,7 +94,9 @@ export function toAbsoluteDidUrl(did: string, id: string): string {
 export function getServiceEndpointEntries(
   service: DidDocumentService
 ): Array<{ uri?: string; routingKeys?: string[] }> {
-  if (service.type === NewDidCommV2Service.type) {
+  // DIDComm v2.1 puts the uri and routingKeys in a serviceEndpoint object, or an array of them. DIDComm v2.0 uses the
+  // same type with a string serviceEndpoint and routingKeys beside it, so it is read like the older DIDComm type below
+  if (service.type === NewDidCommV2Service.type && typeof service.serviceEndpoint !== 'string') {
     const serviceEndpoint = (service as NewDidCommV2Service).serviceEndpoint
     return Array.isArray(serviceEndpoint) ? serviceEndpoint : [serviceEndpoint]
   }
@@ -97,9 +111,9 @@ export function getServiceEndpointEntries(
  * did:peer:4 document may carry the other form of the DID the peer knows us by, and `from` follows the skid.
  */
 export function toDidUrlOfDid(didUrl: string, did: string): string {
-  const [urlDid, fragment] = didUrl.split('#')
-  if (urlDid === did || fragment === undefined || !areEquivalentDidPeer4Forms(urlDid, did)) return didUrl
-  return `${did}#${fragment}`
+  const urlDid = parseDid(didUrl).did
+  if (urlDid === did || urlDid === didUrl || !areEquivalentDidPeer4Forms(urlDid, did)) return didUrl
+  return `${did}${didUrl.slice(urlDid.length)}`
 }
 
 /**
@@ -111,19 +125,19 @@ export function findOwnKeyAgreementKey(
   keys: DidDocumentKey[] | undefined,
   sameCurveAs?: Kms.PublicJwk
 ): { publicJwk: DidCommV2KeyAgreementJwk; didUrl: string } | undefined {
-  for (const kaRef of didDocument.keyAgreement ?? []) {
-    const vm = typeof kaRef === 'string' ? didDocument.dereferenceVerificationMethod(kaRef) : kaRef
-    try {
-      const jwk = getPublicJwkFromVerificationMethod(vm)
-      if (!jwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)) continue
-      if (sameCurveAs && jwk.JwkClass !== sameCurveAs.JwkClass) continue
-      const key = keys?.find((key) => vm.id.endsWith(key.didDocumentRelativeKeyId))
-      if (!key) continue
+  const keyAgreements = didDocument
+    .findPublicKeysByPurpose(['keyAgreement'])
+    .filter((key): key is typeof key & { publicJwk: DidCommV2KeyAgreementJwk } =>
+      key.publicJwk.is(Kms.X25519PublicJwk, Kms.P256PublicJwk, Kms.P384PublicJwk)
+    )
+  for (const { verificationMethod, verificationMethodId, publicJwk } of keyAgreements) {
+    if (sameCurveAs && publicJwk.JwkClass !== sameCurveAs.JwkClass) continue
+    const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
+    if (!key) continue
 
-      jwk.keyId = key.kmsKeyId
-      jwk.kmsBackend = key.kmsBackend
-      return { publicJwk: jwk, didUrl: toAbsoluteDidUrl(didDocument.id, vm.id) }
-    } catch {}
+    publicJwk.keyId = key.kmsKeyId
+    publicJwk.kmsBackend = key.kmsBackend
+    return { publicJwk, didUrl: verificationMethodId }
   }
   return undefined
 }
@@ -306,7 +320,7 @@ function resolveRoutingDid(routingDid: string): {
   const keyRefs = [...(routingDoc.authentication ?? []), ...(routingDoc.keyAgreement ?? [])]
   const seen = new Set<string>()
   for (const keyRef of keyRefs) {
-    const vm = typeof keyRef === 'string' ? routingDoc.dereferenceVerificationMethod(keyRef) : keyRef
+    const vm = typeof keyRef === 'string' ? routingDoc.getVerificationMethod(keyRef) : keyRef
     if (seen.has(vm.id)) continue
     seen.add(vm.id)
     const publicJwk = getPublicJwkFromVerificationMethod(vm)

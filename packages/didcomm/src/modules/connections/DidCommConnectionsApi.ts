@@ -6,6 +6,7 @@ import { ReturnRouteTypes } from '../../decorators/transport/TransportDecorator'
 import { DidCommEmptyMessage } from '../../messages'
 import type { DidCommRouting } from '../../models'
 import { DidCommOutboundMessageContext } from '../../models'
+import { DidCommV2KeyResolver } from '../../v2/resolveV2Keys'
 import { DidCommOutOfBandService } from '../oob/DidCommOutOfBandService'
 import type { DidCommOutOfBandRecord } from '../oob/repository'
 import { DidCommOutOfBandRecordMetadataKeys } from '../oob/repository/outOfBandRecordMetadataTypes'
@@ -92,9 +93,14 @@ export class DidCommConnectionsApi {
     }
 
     if (protocol === DidCommHandshakeProtocol.None) {
+      // The invitation can name the inviter by the short form of a did:peer:4 whose long form we stored
+      const invitationFrom = outOfBandRecord.outOfBandInvitation.v2Invitation?.from
+      const theirDid =
+        invitationFrom &&
+        (await this.agentContext.resolve(DidCommV2KeyResolver).toRecordFormDid(this.agentContext, invitationFrom))
+
       // V2 OOB: create connection without handshake (no ConnectionRequest/Response sent)
       if (ourDid) {
-        const theirDid = outOfBandRecord.outOfBandInvitation.v2Invitation?.from
         const existingConnection = theirDid
           ? await this.connectionService.findByDids(this.agentContext, { ourDid, theirDid })
           : null
@@ -108,10 +114,10 @@ export class DidCommConnectionsApi {
             protocol: DidCommHandshakeProtocol.None,
             role: DidCommDidExchangeRole.Responder,
             state: DidCommDidExchangeState.Completed,
-            theirDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+            theirDid,
             did: ourDid,
             outOfBandId: outOfBandRecord.id,
-            invitationDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+            invitationDid: theirDid,
             alias: config.alias,
             theirLabel: outOfBandRecord.outOfBandInvitation.v2Invitation?.body?.goal,
             didcommVersion: 'v2',
@@ -135,10 +141,10 @@ export class DidCommConnectionsApi {
           protocol: DidCommHandshakeProtocol.None,
           role: DidCommDidExchangeRole.Responder,
           state: DidCommDidExchangeState.Completed,
-          theirDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+          theirDid,
           did,
           outOfBandId: outOfBandRecord.id,
-          invitationDid: outOfBandRecord.outOfBandInvitation.v2Invitation?.from,
+          invitationDid: theirDid,
           alias: config.alias,
           theirLabel: outOfBandRecord.outOfBandInvitation.v2Invitation?.body?.goal,
           didcommVersion: 'v2',
@@ -172,7 +178,9 @@ export class DidCommConnectionsApi {
   }
 
   /**
-   * Reuse a connection for a DIDComm v2 out-of-band invitation: the next message sent on it carries the invitation id as pthid.
+   * Reuse a connection for a DIDComm v2 out-of-band invitation: a trust ping with the invitation id as pthid tells the
+   * inviter. If the invitation has attached messages or the ping cannot be sent, the next message sent on the
+   * connection carries the id.
    */
   public async reuseForOutOfBandInvitation(
     outOfBandRecord: DidCommOutOfBandRecord,
@@ -181,6 +189,25 @@ export class DidCommConnectionsApi {
     const connectionRecord = await this.connectionService.getById(this.agentContext, connectionId)
     const metadata = this.getPendingOutOfBandParentThreadIdMetadata(outOfBandRecord)
     if (!metadata) return connectionRecord
+
+    // The answer to an attached message carries the id. Without one no message is sure to follow, so a trust ping does
+    if (!outOfBandRecord.outOfBandInvitation.getRequests()?.length) {
+      try {
+        const { message } = await this.connectionService.createTrustPing(this.agentContext, connectionRecord, {
+          responseRequested: false,
+        })
+        message.setThread({ parentThreadId: outOfBandRecord.outOfBandInvitation.id })
+        await this.messageSender.sendMessage(
+          new DidCommOutboundMessageContext(message, { agentContext: this.agentContext, connection: connectionRecord })
+        )
+        return connectionRecord
+      } catch (error) {
+        this.agentContext.config.logger.warn(
+          'Failed to send the trust ping that reuses a connection for an out-of-band invitation; the next message carries the invitation id',
+          { connectionId, error: error instanceof Error ? error.message : String(error) }
+        )
+      }
+    }
 
     for (const [key, value] of Object.entries(metadata)) connectionRecord.metadata.set(key, value)
     await this.connectionService.update(this.agentContext, connectionRecord)

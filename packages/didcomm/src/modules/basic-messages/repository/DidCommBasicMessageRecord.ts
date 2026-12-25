@@ -24,6 +24,7 @@ export interface DidCommBasicMessageStorageProps {
   content: string
   sentTime: string
   protocolVersion?: string
+  lang?: string
 }
 
 const didCommBasicMessageRecordEncodingSchema = createRecordEncodingSchema({
@@ -34,6 +35,7 @@ const didCommBasicMessageRecordEncodingSchema = createRecordEncodingSchema({
   threadId: z.string().nullish(),
   parentThreadId: z.string().nullish(),
   protocolVersion: z.string().nullish(),
+  lang: z.string().nullish(),
 })
 
 export class DidCommBasicMessageRecord extends BaseRecord<
@@ -51,6 +53,7 @@ export class DidCommBasicMessageRecord extends BaseRecord<
   public threadId?: string
   public parentThreadId?: string
   public protocolVersion?: string
+  public lang?: string
 
   public static readonly type = 'BasicMessageRecord'
   public readonly type = DidCommBasicMessageRecord.type
@@ -69,6 +72,7 @@ export class DidCommBasicMessageRecord extends BaseRecord<
       this.threadId = props.threadId
       this.parentThreadId = props.parentThreadId
       this.protocolVersion = props.protocolVersion
+      this.lang = props.lang
     }
   }
 

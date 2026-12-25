@@ -2,6 +2,8 @@ import {
   AgentContext,
   ClaimFormat,
   CredoError,
+  DidJwk,
+  type DistributiveOmit,
   EventEmitter,
   injectable,
   JwsService,
@@ -14,6 +16,7 @@ import {
   type Query,
   type QueryOptions,
   SdJwtVcApi,
+  type SdJwtVcHolderBinding,
   TypedArrayEncoder,
   utils,
   W3cCredentialService,
@@ -23,11 +26,6 @@ import {
   type AccessTokenProfileJwtPayload,
   type AuthorizationServerMetadata,
   authorizationCodeGrantIdentifier,
-  calculateJwkThumbprint,
-  HashAlgorithm,
-  type Jwk,
-  type JwtSignerJwk,
-  type JwtSignerWithJwk,
   Oauth2AuthorizationServer,
   Oauth2Client,
   Oauth2ErrorCodes,
@@ -53,6 +51,7 @@ import {
   Openid4vciVersion,
   type ParseCredentialRequestReturn,
 } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, type Jwk, type JwsSignerJwk, type JwsSignerWithJwk } from '@owf/jose'
 import { OpenId4VcVerifierApi } from '../openid4vc-verifier'
 import type {
   OpenId4VciCredentialConfigurationSupportedWithFormats,
@@ -82,14 +81,19 @@ import {
   decodeJwtIssuer,
   encodeJwtIssuer,
   getJwkSignerKey,
-  getPublicJwkFromDid,
+  getPublicJwkFromDidUrl,
   getPublishedJwk,
   getThumbprintKid,
   supportedResponseEncryptionContentAlgorithms,
   supportedResponseEncryptionKeyAgreementAlgorithms,
 } from '../shared/utils'
 import { OpenId4VcIssuanceSessionState } from './OpenId4VcIssuanceSessionState'
-import { type OpenId4VcIssuanceSessionStateChangedEvent, OpenId4VcIssuerEvents } from './OpenId4VcIssuerEvents'
+import { OpenId4VcIssuanceSessionStateError } from './OpenId4VcIssuanceSessionStateError'
+import {
+  type OpenId4VcIssuanceSessionNotificationReceivedEvent,
+  type OpenId4VcIssuanceSessionStateChangedEvent,
+  OpenId4VcIssuerEvents,
+} from './OpenId4VcIssuerEvents'
 import { OpenId4VcIssuerModuleConfig } from './OpenId4VcIssuerModuleConfig'
 import type {
   OpenId4VcDpopRequirement,
@@ -109,12 +113,16 @@ import type {
   OpenId4VciGetDynamicIssuanceSessionCredentialOptions,
   OpenId4VciGetDynamicIssuanceSessionOptions,
   OpenId4VciPreAuthorizedCodeFlowConfig,
+  OpenId4VciReceiveNotificationOptions,
   OpenId4VciSignCredentials,
   OpenId4VciSignW3cCredentials,
+  OpenId4VciVerifiedRequestHandlerOptions,
+  OpenId4VcUpdateIssuanceSessionWithLockOptions,
   OpenId4VcUpdateIssuerOptions,
 } from './OpenId4VcIssuerServiceOptions'
 import {
   type OpenId4VcIssuanceSessionChainedIdentityDpop,
+  type OpenId4VcIssuanceSessionNotification,
   OpenId4VcIssuanceSessionRecord,
   OpenId4VcIssuanceSessionRepository,
   OpenId4VcIssuerRecord,
@@ -124,6 +132,7 @@ import {
   toOpenId4VcIssuerRecordKey,
 } from './repository'
 import { offerUsesInternalAuthorizationServer } from './util/authorizationServer'
+import { credentialRequestStates, unfinishedStates } from './util/issuanceSessionState'
 import { getOpenId4VciVersion } from './util/openId4VciVersion'
 import { generateTxCode } from './util/txCode'
 
@@ -644,14 +653,17 @@ export class OpenId4VcIssuerService {
     credentialResponse: CredentialResponse
     credentialResponseJwt?: string
   }> {
-    options.issuanceSession.assertState([
-      // OfferUriRetrieved is valid when doing auth flow (we should add a check)
-      OpenId4VcIssuanceSessionState.OfferUriRetrieved,
-      OpenId4VcIssuanceSessionState.AccessTokenCreated,
-      OpenId4VcIssuanceSessionState.CredentialRequestReceived,
-      // It is possible to issue multiple credentials in one session
-      OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued,
-    ])
+    if (!credentialRequestStates.includes(options.issuanceSession.state)) {
+      throw new OpenId4VcIssuanceSessionStateError(
+        {
+          error: Oauth2ErrorCodes.CredentialRequestDenied,
+          error_description: 'The issuance session does not accept credential requests',
+        },
+        {
+          internalMessage: `Issuance session '${options.issuanceSession.id}' has state '${options.issuanceSession.state}' but expected one of ${credentialRequestStates.join(', ')}`,
+        }
+      )
+    }
     const { issuanceSession } = options
     const issuer = await this.getIssuerForIssuanceSession(agentContext, issuanceSession, options.issuer)
     const vcIssuer = this.getIssuer(agentContext, { issuanceSession })
@@ -700,6 +712,14 @@ export class OpenId4VcIssuerService {
       parsedCredentialRequest,
       credentialConfiguration,
       credentialConfigurationId,
+    })
+
+    await this.handleVerifiedRequest(agentContext, {
+      type: 'credentialRequest',
+      issuanceSession,
+      credentialRequest,
+      credentialConfigurationId,
+      holderBinding: verifiedCredentialRequestProofs,
     })
 
     const mapper =
@@ -757,6 +777,7 @@ export class OpenId4VcIssuerService {
 
     let credentialResponse: CredentialResponse
     let credentialResponseJwt: string | undefined
+    let applyResult: (record: OpenId4VcIssuanceSessionRecord) => void
 
     // NOTE: nonce in credential response is deprecated in newer drafts, but for now we keep it in
     const { cNonce, cNonceExpiresInSeconds } = await this.createNonce(agentContext, issuer)
@@ -773,35 +794,35 @@ export class OpenId4VcIssuerService {
       credentialResponse = deferralResult.credentialResponse
       credentialResponseJwt = deferralResult.credentialResponseJwt
 
-      // Save transaction data for deferred issuance
-      issuanceSession.transactions.push({
-        transactionId: signOptionsOrDeferral.transactionId,
-        numberOfCredentials: verifiedCredentialRequestProofs.keys.length,
-        deferredUntil: utils.addSecondsToDate(new Date(), signOptionsOrDeferral.interval),
-        credentialConfigurationId,
-        holderBinding: verifiedCredentialRequestProofs,
-      })
+      applyResult = (record) => {
+        // Save transaction data for deferred issuance
+        record.transactions.push({
+          transactionId: signOptionsOrDeferral.transactionId,
+          numberOfCredentials: verifiedCredentialRequestProofs.keys.length,
+          deferredUntil: utils.addSecondsToDate(new Date(), signOptionsOrDeferral.interval),
+          credentialConfigurationId,
+          holderBinding: verifiedCredentialRequestProofs,
+        })
 
-      // Determine new state
-      const newState =
-        issuanceSession.state === OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
-          ? OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
-          : OpenId4VcIssuanceSessionState.CredentialRequestReceived
+        // Update expiry time to allow for re-check
+        this.updateExpiresAt(record, signOptionsOrDeferral.interval)
 
-      // Update expiry time to allow for re-check
-      await this.updateExpiresAt(agentContext, issuanceSession, signOptionsOrDeferral.interval)
-
-      // Update state
-      await this.updateState(agentContext, issuanceSession, newState)
+        record.state =
+          record.state === OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
+            ? OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
+            : OpenId4VcIssuanceSessionState.CredentialRequestReceived
+      }
     } else {
       const credentials = await this.getSignedCredentials(agentContext, signOptionsOrDeferral, {
         issuanceSession,
         credentialConfiguration,
         expectedLength: verifiedCredentialRequestProofs.keys.length,
+        holderBinding: verifiedCredentialRequestProofs,
       })
 
       const openId4VciVersion = getOpenId4VciVersion(issuanceSession, parsedCredentialRequest)
 
+      const notificationId = this.openId4VcIssuerConfig.enableNotificationEndpoint ? utils.uuid() : undefined
       const immediateResult = await vcIssuer.createCredentialResponse({
         credential: credentialRequest.proof ? credentials.credentials[0] : undefined,
         credentials: credentialRequest.proofs
@@ -813,23 +834,47 @@ export class OpenId4VcIssuerService {
         cNonceExpiresInSeconds,
         credentialRequest: parsedCredentialRequest,
         credentialResponseEncryption: parsedCredentialRequest.credentialResponseEncryption,
+        notificationId,
       })
       credentialResponse = immediateResult.credentialResponse
       credentialResponseJwt = immediateResult.credentialResponseJwt
 
-      issuanceSession.issuedCredentials.push(credentialConfigurationId)
-      const newState =
-        issuanceSession.issuedCredentials.length >=
-        issuanceSession.credentialOfferPayload.credential_configuration_ids.length
-          ? OpenId4VcIssuanceSessionState.Completed
-          : OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
-      await this.updateState(agentContext, issuanceSession, newState)
+      applyResult = (record) => {
+        record.issuedCredentials.push(credentialConfigurationId)
+        if (notificationId) record.notifications.push({ notificationId, credentialConfigurationId })
+        record.state =
+          record.issuedCredentials.length >= record.credentialOfferPayload.credential_configuration_ids.length
+            ? OpenId4VcIssuanceSessionState.Completed
+            : OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
+      }
     }
+
+    // A concurrent request may have issued or deferred this credential since the checks above
+    const result = await this.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
+      allowedStates: credentialRequestStates,
+      update: (record) => {
+        if (
+          record.issuedCredentials.includes(credentialConfigurationId) ||
+          record.transactions.some((tx) => tx.credentialConfigurationId === credentialConfigurationId)
+        ) {
+          return false
+        }
+
+        applyResult(record)
+        return true
+      },
+      error: new OpenId4VcIssuanceSessionStateError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
+        error_description:
+          'Credential request does not match any credential configurations from credential offer that have not been issued yet',
+      }),
+    })
+    this.emitStateChangedEvent(agentContext, result.issuanceSession, result.previousState)
 
     return {
       credentialResponse,
       credentialResponseJwt,
-      issuanceSession,
+      issuanceSession: result.issuanceSession,
     }
   }
 
@@ -848,18 +893,24 @@ export class OpenId4VcIssuerService {
     const { issuanceSession, deferredCredentialRequest, authorization, deferredCredentialRequestToCredentialMapper } =
       options
 
-    issuanceSession.assertState([
+    const allowedStates = [
       OpenId4VcIssuanceSessionState.CredentialRequestReceived,
       OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued,
-    ])
-
+    ]
     const transaction = issuanceSession.transactions.find(
       (tx) => tx.transactionId === deferredCredentialRequest.transaction_id
     )
     if (!transaction) {
-      throw new Oauth2ServerErrorResponseError({
+      throw new OpenId4VcIssuanceSessionStateError({
         error: Oauth2ErrorCodes.InvalidTransactionId,
         error_description: `No issuance session found for incoming credential request for issuer ${issuanceSession.issuerId}, access token data and transaction id`,
+      })
+    }
+    // The session can no longer issue the credential (OpenID4VCI 1.0 section 9.3)
+    if (!allowedStates.includes(issuanceSession.state)) {
+      throw new OpenId4VcIssuanceSessionStateError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
+        error_description: 'The issuance session can no longer issue the credential',
       })
     }
 
@@ -913,6 +964,7 @@ export class OpenId4VcIssuerService {
 
     let deferredCredentialResponse: DeferredCredentialResponse
     let deferredCredentialResponseJwt: string | undefined
+    let applyResult: (record: OpenId4VcIssuanceSessionRecord) => void
 
     if (signOptionsOrDeferral.type === 'deferral') {
       const deferralResult = await vcIssuer.createDeferredCredentialResponse({
@@ -923,56 +975,133 @@ export class OpenId4VcIssuerService {
       deferredCredentialResponse = deferralResult.deferredCredentialResponse
       deferredCredentialResponseJwt = deferralResult.deferredCredentialResponseJwt
 
-      // Update transaction with the new deferredUntil value
-      issuanceSession.transactions = issuanceSession.transactions.map((tx) => {
-        if (tx.transactionId === transaction.transactionId) {
-          return {
-            ...tx,
-            deferredUntil: utils.addSecondsToDate(new Date(), signOptionsOrDeferral.interval),
+      applyResult = (record) => {
+        // Update transaction with the new deferredUntil value
+        record.transactions = record.transactions.map((tx) => {
+          if (tx.transactionId === transaction.transactionId) {
+            return {
+              ...tx,
+              deferredUntil: utils.addSecondsToDate(new Date(), signOptionsOrDeferral.interval),
+            }
           }
-        }
 
-        return tx
-      })
+          return tx
+        })
 
-      // Update expiry time to allow for re-check
-      await this.updateExpiresAt(agentContext, issuanceSession, signOptionsOrDeferral.interval)
+        // Update expiry time to allow for re-check
+        this.updateExpiresAt(record, signOptionsOrDeferral.interval)
+      }
     } else {
       const credentials = await this.getSignedCredentials(agentContext, signOptionsOrDeferral, {
         issuanceSession,
         credentialConfiguration,
         expectedLength: transaction.numberOfCredentials,
+        holderBinding: transaction.holderBinding,
       })
 
+      const notificationId = this.openId4VcIssuerConfig.enableNotificationEndpoint ? utils.uuid() : undefined
       const immediateResult = await vcIssuer.createDeferredCredentialResponse({
         credentials: credentials.credentials.map((c) => ({ credential: c })),
         credentialResponseEncryption: deferredCredentialRequest.credential_response_encryption,
+        notificationId,
       })
       deferredCredentialResponse = immediateResult.deferredCredentialResponse
       deferredCredentialResponseJwt = immediateResult.deferredCredentialResponseJwt
 
-      issuanceSession.issuedCredentials.push(credentialConfigurationId)
+      applyResult = (record) => {
+        record.issuedCredentials.push(credentialConfigurationId)
+        if (notificationId) record.notifications.push({ notificationId, credentialConfigurationId })
 
-      // Remove the transaction from the session, as it is now completed
-      issuanceSession.transactions = issuanceSession.transactions?.filter(
-        (tx) => tx.transactionId !== transaction.transactionId
-      )
+        // Remove the transaction from the session, as it is now completed
+        record.transactions = record.transactions.filter((tx) => tx.transactionId !== transaction.transactionId)
 
-      // Determine new state
-      const newState =
-        issuanceSession.issuedCredentials.length >=
-        issuanceSession.credentialOfferPayload.credential_configuration_ids.length
-          ? OpenId4VcIssuanceSessionState.Completed
-          : OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
+        record.state =
+          record.issuedCredentials.length >= record.credentialOfferPayload.credential_configuration_ids.length
+            ? OpenId4VcIssuanceSessionState.Completed
+            : OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued
+      }
+    }
 
-      await this.updateState(agentContext, issuanceSession, newState)
+    // A concurrent request may have completed this transaction since the checks above
+    const result = await this.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
+      allowedStates,
+      update: (record) => {
+        if (!record.transactions.some((tx) => tx.transactionId === transaction.transactionId)) return false
+
+        applyResult(record)
+        return true
+      },
+      error: new OpenId4VcIssuanceSessionStateError({
+        error: Oauth2ErrorCodes.InvalidTransactionId,
+        error_description: 'The transaction has already been completed',
+      }),
+    })
+    // A repeated deferral keeps the session state, so it doesn't emit a state changed event
+    if (signOptionsOrDeferral.type !== 'deferral') {
+      this.emitStateChangedEvent(agentContext, result.issuanceSession, result.previousState)
     }
 
     return {
       deferredCredentialResponse,
       deferredCredentialResponseJwt,
-      issuanceSession,
+      issuanceSession: result.issuanceSession,
     }
+  }
+
+  /**
+   * Store a notification the wallet sent for a credential response of the issuance session,
+   * and emit an {@link OpenId4VcIssuerEvents.IssuanceSessionNotificationReceived} event.
+   * Only the first notification per notification id is stored, as the event is the outcome of the issuance. According to OpenID4VCI, the notification from the Wallet is idempotent. When multiple identical calls from the Wallet for the same notification_id are received it should return a successful response.
+   *
+   * @throws Oauth2ServerErrorResponseError - with `invalid_notification_id` if the issuance session
+   *  did not return the notification id, or `invalid_notification_request` if a different event was already received
+   */
+  public async receiveNotification(
+    agentContext: AgentContext,
+    options: OpenId4VciReceiveNotificationOptions & { issuanceSession: OpenId4VcIssuanceSessionRecord }
+  ) {
+    const findNotification = (issuanceSession: OpenId4VcIssuanceSessionRecord) =>
+      issuanceSession.notifications.find((notification) => notification.notificationId === options.notificationId)
+
+    if (!findNotification(options.issuanceSession)) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidNotificationId,
+      })
+    }
+
+    // Locked, so concurrent retries from the wallet don't both store the notification and emit the event
+    const issuanceSession = await this.openId4VcIssuanceSessionRepository.updateByIdWithLock(
+      agentContext,
+      options.issuanceSession.id,
+      async (record) => {
+        const notification = findNotification(record) as OpenId4VcIssuanceSessionNotification
+        if (!notification.event) {
+          notification.event = options.event
+          notification.eventDescription = options.eventDescription
+          return record
+        }
+
+        if (notification.event !== options.event) {
+          throw new Oauth2ServerErrorResponseError({
+            error: Oauth2ErrorCodes.InvalidNotificationRequest,
+            error_description: `Event '${notification.event}' was already received for notification id '${options.notificationId}'`,
+          })
+        }
+        return false
+      }
+    )
+    // A repeat of the stored event
+    if (!issuanceSession) return
+
+    const notification = findNotification(issuanceSession) as OpenId4VcIssuanceSessionNotification
+    const eventEmitter = agentContext.dependencyManager.resolve(EventEmitter)
+    eventEmitter.emit<OpenId4VcIssuanceSessionNotificationReceivedEvent>(agentContext, {
+      type: OpenId4VcIssuerEvents.IssuanceSessionNotificationReceived,
+      payload: {
+        issuanceSession: issuanceSession.clone(),
+        notification: { ...notification },
+      },
+    })
   }
 
   private async verifyCredentialRequestProofs(
@@ -1061,7 +1190,24 @@ export class OpenId4VcIssuerService {
       })
     }
 
-    await this.updateState(agentContext, issuanceSession, OpenId4VcIssuanceSessionState.CredentialRequestReceived)
+    // Under a lock, so it doesn't overwrite the progress of a concurrent credential request, or move a session with
+    // issued credentials back to `CredentialRequestReceived`
+    const result = await this.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
+      allowedStates: credentialRequestStates,
+      update: (record) => {
+        if (record.state !== OpenId4VcIssuanceSessionState.CredentialsPartiallyIssued) {
+          record.state = OpenId4VcIssuanceSessionState.CredentialRequestReceived
+        }
+        return true
+      },
+      error: new OpenId4VcIssuanceSessionStateError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
+        error_description: 'The issuance session does not accept credential requests',
+      }),
+    })
+    if (result.issuanceSession.state !== result.previousState) {
+      this.emitStateChangedEvent(agentContext, result.issuanceSession, result.previousState)
+    }
 
     if (proofType === 'attestation') {
       const keyAttestationJwt = proofValue[0]
@@ -1134,16 +1280,13 @@ export class OpenId4VcIssuerService {
           }
         }),
         proofType: 'attestation',
-
-        // It's up to the credential request mapper to ensure we trust the key attestation signer
-        // For x5c it's kinda covered already.
-        keyAttestation,
+        keyAttestation: { ...keyAttestation, jwt: keyAttestationJwt },
       }
     }
 
     if (proofType === 'jwt') {
       let firstNonce: string | undefined
-      const proofSigners: Array<(JwtSignerWithJwk & { method: 'did' }) | JwtSignerJwk> = []
+      const proofSigners: Array<(JwsSignerWithJwk & { method: 'did' }) | JwsSignerJwk> = []
 
       for (const jwt of proofValue) {
         const { signer, payload, header, keyAttestation } = await vcIssuer.verifyCredentialRequestJwtProof({
@@ -1275,7 +1418,7 @@ export class OpenId4VcIssuerService {
           })
         }
 
-        if (keyAttestation) {
+        if (keyAttestation && header.key_attestation) {
           return {
             proofType: 'jwt',
             bindingMethod: 'jwk',
@@ -1285,14 +1428,14 @@ export class OpenId4VcIssuerService {
                 jwk: Kms.PublicJwk.fromUnknown(attestedKey),
               }
             }),
-            keyAttestation,
+            keyAttestation: { ...keyAttestation, jwt: header.key_attestation },
           }
         }
         proofSigners.push(signer)
       }
 
       if (proofSigners[0].method === 'did') {
-        const signers = proofSigners as Array<JwtSignerWithJwk & { method: 'did' }>
+        const signers = proofSigners as Array<JwsSignerWithJwk & { method: 'did' }>
         return {
           proofType: 'jwt',
           bindingMethod: 'did',
@@ -1307,7 +1450,7 @@ export class OpenId4VcIssuerService {
       return {
         proofType: 'jwt',
         bindingMethod: 'jwk',
-        keys: (proofSigners as JwtSignerJwk[]).map((signer) => {
+        keys: (proofSigners as JwsSignerJwk[]).map((signer) => {
           return {
             method: 'jwk',
             jwk: Kms.PublicJwk.fromUnknown(signer.publicJwk),
@@ -1578,6 +1721,9 @@ export class OpenId4VcIssuerService {
       credential_issuer: issuerUrl,
       credential_endpoint: joinUriParts(issuerUrl, [config.credentialEndpointPath]),
       deferred_credential_endpoint: joinUriParts(issuerUrl, [config.deferredCredentialEndpointPath]),
+      notification_endpoint: config.enableNotificationEndpoint
+        ? joinUriParts(issuerUrl, [config.notificationEndpointPath])
+        : undefined,
       credential_configurations_supported: issuerRecord.credentialConfigurationsSupported ?? {},
       authorization_servers: authorizationServers,
       display: issuerRecord.display,
@@ -1868,7 +2014,7 @@ export class OpenId4VcIssuerService {
 
     const dpopJkt = options.dpop
       ? await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(agentContext).hash,
           jwk: options.dpop.jwk,
         })
@@ -2118,11 +2264,7 @@ export class OpenId4VcIssuerService {
    * plus interval and the grace period. This accounts for the chance of multiple
    * deferrals happening, always retaining the longer interval.
    */
-  private async updateExpiresAt(
-    agentContext: AgentContext,
-    issuanceSession: OpenId4VcIssuanceSessionRecord,
-    intervalInSeconds: number
-  ) {
+  private updateExpiresAt(issuanceSession: OpenId4VcIssuanceSessionRecord, intervalInSeconds: number) {
     const expiresAt =
       issuanceSession.expiresAt ??
       utils.addSecondsToDate(
@@ -2141,8 +2283,45 @@ export class OpenId4VcIssuerService {
           .getTime()
       )
     )
+  }
 
-    await this.openId4VcIssuanceSessionRepository.update(agentContext, issuanceSession)
+  /**
+   * Updates the stored copy of `issuanceSession` under a record lock, if it is still in one of `allowedStates`.
+   * `update` applies the changes of the request to the stored record, so changes made by concurrent requests are
+   * kept. When the session isn't updated, nothing is written and `error` is thrown, or `undefined` is returned without
+   * it. Doesn't emit a state changed event.
+   */
+  public async updateIssuanceSessionWithLock(
+    agentContext: AgentContext,
+    issuanceSession: OpenId4VcIssuanceSessionRecord,
+    options: OpenId4VcUpdateIssuanceSessionWithLockOptions & { error: Error }
+  ): Promise<{ issuanceSession: OpenId4VcIssuanceSessionRecord; previousState: OpenId4VcIssuanceSessionState }>
+  public async updateIssuanceSessionWithLock(
+    agentContext: AgentContext,
+    issuanceSession: OpenId4VcIssuanceSessionRecord,
+    options: OpenId4VcUpdateIssuanceSessionWithLockOptions
+  ): Promise<
+    { issuanceSession: OpenId4VcIssuanceSessionRecord; previousState: OpenId4VcIssuanceSessionState } | undefined
+  >
+  public async updateIssuanceSessionWithLock(
+    agentContext: AgentContext,
+    issuanceSession: OpenId4VcIssuanceSessionRecord,
+    { allowedStates, update, error }: OpenId4VcUpdateIssuanceSessionWithLockOptions
+  ) {
+    let previousState = issuanceSession.state
+    const updatedIssuanceSession = await this.openId4VcIssuanceSessionRepository.updateByIdWithLock(
+      agentContext,
+      issuanceSession.id,
+      async (record) => {
+        previousState = record.state
+        return allowedStates.includes(record.state) && update(record) ? record : false
+      }
+    )
+    if (!updatedIssuanceSession) {
+      if (error) throw error
+      return undefined
+    }
+    return { issuanceSession: updatedIssuanceSession, previousState }
   }
 
   /**
@@ -2163,6 +2342,85 @@ export class OpenId4VcIssuerService {
     await this.openId4VcIssuanceSessionRepository.update(agentContext, issuanceSession)
 
     this.emitStateChangedEvent(agentContext, issuanceSession, previousState)
+  }
+
+  /**
+   * Moves the stored copy of `issuanceSession` to `newState` under a record lock, if it is still in one of
+   * `allowedStates`, and emits a state changed event. `update` applies the other changes of the request to the stored
+   * record, and an error it throws is rethrown as is. When the session isn't updated, nothing is written and `error`
+   * is thrown, or `undefined` is returned without it.
+   */
+  public async updateStateWithLock(
+    agentContext: AgentContext,
+    issuanceSession: OpenId4VcIssuanceSessionRecord,
+    options: {
+      newState: OpenId4VcIssuanceSessionState
+      allowedStates: OpenId4VcIssuanceSessionState[]
+      update?: (issuanceSession: OpenId4VcIssuanceSessionRecord) => void
+      error?: Error
+    }
+  ) {
+    const result = await this.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
+      allowedStates: options.allowedStates,
+      error: options.error,
+      update: (record) => {
+        options.update?.(record)
+        record.state = options.newState
+        return true
+      },
+    })
+    if (!result) return undefined
+
+    this.emitStateChangedEvent(agentContext, result.issuanceSession, result.previousState)
+    return result.issuanceSession
+  }
+
+  /**
+   * Moves the stored session to `Error` under a record lock, unless it is already finished. So a failed request
+   * doesn't overwrite changes that concurrent requests made after it read the session.
+   */
+  public async updateStateToError(
+    agentContext: AgentContext,
+    issuanceSession: OpenId4VcIssuanceSessionRecord,
+    errorMessage: string
+  ) {
+    await this.updateStateWithLock(agentContext, issuanceSession, {
+      newState: OpenId4VcIssuanceSessionState.Error,
+      allowedStates: unfinishedStates,
+      update: (record) => {
+        record.errorMessage = errorMessage
+      },
+    })
+  }
+
+  /**
+   * Calls the `verifiedRequestHandler`, if configured. When it rejects the request, its error response is thrown, after
+   * moving the session to `Error` if the handler ends the session.
+   */
+  public async handleVerifiedRequest(
+    agentContext: AgentContext,
+    request: DistributiveOmit<OpenId4VciVerifiedRequestHandlerOptions, 'agentContext'>
+  ) {
+    const verifiedRequestHandler = this.openId4VcIssuerConfig.verifiedRequestHandler
+    if (!verifiedRequestHandler) return
+
+    const result = await verifiedRequestHandler({ ...request, agentContext })
+    if (!result) {
+      throw new Oauth2ServerErrorResponseError(
+        { error: Oauth2ErrorCodes.ServerError },
+        { internalMessage: 'verifiedRequestHandler returned no result', status: 500 }
+      )
+    }
+    if (result.success) return
+
+    if (!result.endSession) throw new OpenId4VcIssuanceSessionStateError(result.errorResponse)
+
+    await this.updateStateToError(
+      agentContext,
+      request.issuanceSession,
+      result.errorResponse.error_description ?? result.errorResponse.error
+    )
+    throw new Oauth2ServerErrorResponseError(result.errorResponse)
   }
 
   public emitStateChangedEvent(
@@ -2328,8 +2586,8 @@ export class OpenId4VcIssuerService {
       { ignoreNotFoundIds: true }
     )
     if (Object.keys(configurationsMatchingRequestAndOfferNotIssued).length === 0) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidCredentialRequest,
+      throw new OpenId4VcIssuanceSessionStateError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
         error_description:
           'Credential request does not match any credential configurations from credential offer that have not been issued yet',
       })
@@ -2385,12 +2643,14 @@ export class OpenId4VcIssuerService {
       issuanceSession: OpenId4VcIssuanceSessionRecord
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
       expectedLength: number
+      // Not stored on deferred transactions created before 0.6.3
+      holderBinding?: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>
     }
   ): Promise<{
     credentials: string[] | Record<string, unknown>[]
     format: `${OpenId4VciCredentialFormatProfile}`
   }> {
-    const { credentialConfiguration, expectedLength } = options
+    const { credentialConfiguration, expectedLength, holderBinding } = options
 
     // NOTE: we may want to allow a mismatch between this (as there is a match batch length), but for now it needs to match
     if (signOptions.credentials.length !== expectedLength) {
@@ -2414,6 +2674,20 @@ export class OpenId4VcIssuerService {
     if (signOptions.format !== expectedClaimFormat) {
       throw new CredoError(
         `Invalid credential format returned by sign options. Expected '${expectedClaimFormat}', received '${signOptions.format}'.`
+      )
+    }
+
+    // Without binding methods in the metadata, key binding isn't required
+    const unboundIndex = holderBinding
+      ? findCredentialNotBoundToHolderBindingKey(
+          signOptions,
+          holderBinding,
+          credentialConfiguration.cryptographic_binding_methods_supported !== undefined
+        )
+      : -1
+    if (unboundIndex !== -1) {
+      throw new CredoError(
+        `Credential request to credential mapper returned credential ${unboundIndex}, which is not bound to 'holderBinding.keys[${unboundIndex}]'. Make sure to bind each credential to the holder binding key at the same index`
       )
     }
 
@@ -2504,7 +2778,7 @@ export class OpenId4VcIssuerService {
     options: OpenId4VciSignW3cCredentials['credentials'][number]
   ) {
     if (format === ClaimFormat.JwtVc) {
-      const publicJwk = await getPublicJwkFromDid(agentContext, options.verificationMethod)
+      const publicJwk = await getPublicJwkFromDidUrl(agentContext, options.verificationMethod)
       return await this.w3cCredentialService.signCredential(agentContext, {
         format: ClaimFormat.JwtVc,
         credential: options.credential,
@@ -2535,6 +2809,61 @@ export class OpenId4VcIssuerService {
       )
     }
   }
+}
+
+/**
+ * Index of the first credential to sign that is not bound to the holder binding key at the same index, or -1. When
+ * binding isn't required, a credential without a holder or subject DID is accepted too.
+ */
+function findCredentialNotBoundToHolderBindingKey(
+  signOptions: OpenId4VciSignCredentials,
+  holderBinding: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>,
+  bindingRequired: boolean
+) {
+  type HolderBindingKey = VerifiedOpenId4VcCredentialHolderBinding['keys'][number]
+  const { keys } = holderBinding
+
+  const isBoundToKey = (holder: SdJwtVcHolderBinding | undefined, key: HolderBindingKey) => {
+    if (!holder) return !bindingRequired
+    // A did proof key also has a jwk, the key its DID resolved to
+    return holder.method === 'did' ? key.method === 'did' && key.didUrl === holder.didUrl : key.jwk.equals(holder.jwk)
+  }
+
+  // A W3C credential can be bound without a key, to the DID of a credential subject. A jwk proof key as a did:jwk.
+  const isSubjectOfKey = (credential: { credentialSubjectIds: string[] }, key: HolderBindingKey) => {
+    const subjectDids = credential.credentialSubjectIds.filter((subjectId) => subjectId.startsWith('did:'))
+    if (subjectDids.length === 0) return !bindingRequired
+
+    return subjectDids.some((subjectDid) =>
+      key.method === 'did'
+        ? parseDid(subjectDid).did === parseDid(key.didUrl).did
+        : subjectDid.startsWith('did:jwk:') && DidJwk.fromDid(subjectDid).publicJwk.equals(key.jwk)
+    )
+  }
+
+  if (signOptions.format === ClaimFormat.SdJwtDc) {
+    return signOptions.credentials.findIndex((credential, index) => !isBoundToKey(credential.holder, keys[index]))
+  }
+
+  if (signOptions.format === ClaimFormat.SdJwtW3cVc) {
+    return signOptions.credentials.findIndex((credential, index) =>
+      credential.holder
+        ? !isBoundToKey(credential.holder, keys[index])
+        : !isSubjectOfKey(credential.credential, keys[index])
+    )
+  }
+
+  if (signOptions.format === ClaimFormat.MsoMdoc) {
+    return signOptions.credentials.findIndex(
+      (credential, index) => !isBoundToKey({ method: 'jwk', jwk: credential.holderKey }, keys[index])
+    )
+  }
+
+  if (signOptions.format === ClaimFormat.JwtVc || signOptions.format === ClaimFormat.LdpVc) {
+    return signOptions.credentials.findIndex(({ credential }, index) => !isSubjectOfKey(credential, keys[index]))
+  }
+
+  throw new CredoError(`Unsupported credential format ${signOptions.format}`)
 }
 
 function getCredentialResponseEncryptionMetadata(agentContext: AgentContext, issuerRecord: OpenId4VcIssuerRecord) {

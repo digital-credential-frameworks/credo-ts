@@ -1,5 +1,5 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { AgentContext, TagsBase } from '@credo-ts/core'
-
 import {
   GenericRecord,
   RecordDecodingError,
@@ -7,7 +7,6 @@ import {
   RecordNotFoundError,
   TypedArrayEncoder,
 } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 
 import { TestRecord } from '../../../../core/src/storage/__tests__/TestRecord'
 import { getAgentConfig, getAgentContext, getAskarStoreConfig } from '../../../../core/tests/helpers'
@@ -299,6 +298,32 @@ describe('AskarStorageService', () => {
       expect(retrievedRecord.foo).toBe('transaction-test')
     })
 
+    it('should rethrow an error from the callback as is, without updating the record', async () => {
+      await insertRecord({ id: 'test-id' })
+      const error = new Error('Not allowed')
+
+      await expect(
+        storageService.updateByIdWithLock(agentContext, TestRecord, 'test-id', async (record) => {
+          record.foo = 'not-stored'
+          throw error
+        })
+      ).rejects.toBe(error)
+
+      const retrievedRecord = await storageService.getById(agentContext, TestRecord, 'test-id')
+      expect(retrievedRecord.foo).not.toBe('not-stored')
+    })
+
+    it('should rethrow an error thrown synchronously by the callback as is', async () => {
+      await insertRecord({ id: 'test-id' })
+      const error = new Error('Not allowed')
+
+      await expect(
+        storageService.updateByIdWithLock(agentContext, TestRecord, 'test-id', () => {
+          throw error
+        })
+      ).rejects.toBe(error)
+    })
+
     it('should return the updated record', async () => {
       await insertRecord({ id: 'test-id', tags: { myTag: 'original' } })
 
@@ -473,7 +498,7 @@ describe('AskarStorageService', () => {
     })
 
     // FIXME: this should actually return 1 record, but we currently return 2
-    // See https://github.com/openwallet-foundation/credo-ts/issues/2315
+    // See https://github.com/digital-credential-frameworks/credo-ts/issues/2315
     it.fails('should not return records with null tag values', async () => {
       const expectedRecord = await insertRecord({ tags: { myTag: 'foobar' } })
       await insertRecord({ tags: { myTag: null } })

@@ -1,6 +1,6 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { Agent, InitConfig } from '@credo-ts/core'
 import { LogLevel, utils } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { setupEventReplaySubjects } from '../../core/tests/events'
 import { waitForBasicMessageSubject } from '../../core/tests/helpers'
 import { TestLogger } from '../../core/tests/logger'
@@ -125,7 +125,10 @@ export async function e2eTest(
   )
 
   const message = 'hello, world'
-  const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage(senderConnection.id, message)
+  const { threadId } = await senderAgent.didcomm.basicMessages.sendMessage({
+    connectionId: senderConnection.id,
+    content: message,
+  })
 
   const basicMessage = await waitForBasicMessageSubject(receiverReplay, {
     threadId,

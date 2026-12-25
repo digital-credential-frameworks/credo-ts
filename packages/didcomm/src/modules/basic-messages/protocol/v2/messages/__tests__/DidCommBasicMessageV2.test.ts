@@ -22,6 +22,11 @@ describe('DidCommBasicMessageV2', () => {
     expect(msg.thread?.parentThreadId).toBe('parent-123')
   })
 
+  // The protocol defines a DIDComm v1 and a DIDComm v2 form: https://didcomm.org/basicmessage/2.0/
+  it('supports the two DIDComm versions', () => {
+    expect(new DidCommBasicMessageV2({ content: 'Hello' }).supportedDidCommVersions).toBeUndefined()
+  })
+
   it('accepts custom id and createdTime', () => {
     const msg = new DidCommBasicMessageV2({
       content: 'Hello',
@@ -88,6 +93,11 @@ describe('DidCommBasicMessageV2', () => {
         content: 'Hello',
         '~timing': { out_time: '2023-11-14T22:13:20.000Z' },
       })
+    })
+
+    it('gives lang only when a language is set', () => {
+      expect(new DidCommBasicMessageV2({ content: 'Hello' }).toV2Plaintext()).not.toHaveProperty('lang')
+      expect(new DidCommBasicMessageV2({ content: 'Bonjour', lang: 'fr' }).toV2Plaintext().lang).toBe('fr')
     })
 
     it('keeps lang after a v2 receive round trip', () => {

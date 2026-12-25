@@ -1,3 +1,4 @@
+import { type Askar, EntryList, EntryListHandle, type EntryObject, ScanHandle, type Store } from '@askar-ts/core'
 import { AskarModule, AskarModuleConfig, AskarStoreManager, recordToInstance } from '@credo-ts/askar'
 import {
   Agent,
@@ -19,15 +20,7 @@ import {
   getAdapterForeignKeys,
   sortAdaptersByForeignKeys,
 } from '@credo-ts/drizzle-storage'
-import { TenantsModule } from '@credo-ts/tenants'
-import {
-  type Askar,
-  EntryList,
-  EntryListHandle,
-  type EntryObject,
-  ScanHandle,
-  type Store,
-} from '@openwallet-foundation/askar-shared'
+import type { TenantsModule } from '@credo-ts/tenants'
 import { AskarToDrizzleStorageMigrationError } from './errors/AskarToDrizzleStorageMigrationError'
 
 function getMigratedKey(adapter: AnyDrizzleAdapter, columns: string[], key: unknown[]) {

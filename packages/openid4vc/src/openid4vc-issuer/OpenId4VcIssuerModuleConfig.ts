@@ -7,6 +7,7 @@ import type {
   OpenId4VciGetChainedAuthorizationRequestParameters,
   OpenId4VciGetDynamicIssuanceSession,
   OpenId4VciGetVerificationSession,
+  OpenId4VciVerifiedRequestHandler,
 } from './OpenId4VcIssuerServiceOptions'
 
 const DEFAULT_C_NONCE_EXPIRES_IN = 1 * 60 // 1 minute
@@ -87,6 +88,15 @@ export interface InternalOpenId4VcIssuerModuleConfigOptions {
    * @default false
    */
   generateRefreshTokens?: boolean
+
+  /**
+   * Whether the issuer has a notification endpoint, where wallets report whether they accepted or deleted the
+   * issued credentials. Disable it if you e.g. delete issuance sessions once issuance is done, as notifications for a
+   * deleted session fail. When disabled, credential responses don't include a `notification_id`.
+   *
+   * @default true
+   */
+  enableNotificationEndpoint?: boolean
 
   /**
    * The time after which a pushed authorization request URI will expire.
@@ -194,6 +204,9 @@ export interface InternalOpenId4VcIssuerModuleConfigOptions {
    *
    * When multiple credentials are returned it is recommended to use different or approximate issuance and expiration
    * times to prevent correlation based on the specific time
+   *
+   * It can also run for a request that is rejected afterwards, such as one of two concurrent requests for the same
+   * credential, so its side effects can happen for a credential that isn't issued.
    */
   credentialRequestToCredentialMapper: OpenId4VciCredentialRequestToCredentialMapper
 
@@ -202,6 +215,9 @@ export interface InternalOpenId4VcIssuerModuleConfigOptions {
    *
    * When multiple credentials are returned it is recommended to use different or approximate issuance and expiration
    * times to prevent correlation based on the specific time
+   *
+   * It can also run for a request that is rejected afterwards, such as one of two concurrent requests for the same
+   * transaction, so its side effects can happen for a credential that isn't issued.
    */
   deferredCredentialRequestToCredentialMapper?: OpenId4VciDeferredCredentialRequestToCredentialMapper
 
@@ -247,6 +263,19 @@ export interface InternalOpenId4VcIssuerModuleConfigOptions {
   getDynamicIssuanceSession?: OpenId4VciGetDynamicIssuanceSession
 
   /**
+   * Called with a verified pushed authorization, authorization challenge, access token or credential request, after
+   * verification and before the session is updated and the wallet gets its response. It can also be called for a
+   * request that then loses to a concurrent request for the same session.
+   *
+   * When it returns `success: false`, the wallet gets `errorResponse`, and with `endSession: true` the session moves
+   * to `Error`. Otherwise the session stays as it was, so the wallet can retry. An error it throws fails the request
+   * like any other error at that endpoint.
+   *
+   * It holds the wallet's request, and no timeout is applied.
+   */
+  verifiedRequestHandler?: OpenId4VciVerifiedRequestHandler
+
+  /**
    * Custom the paths used for endpoints
    */
   endpoints?: {
@@ -279,6 +308,11 @@ export interface InternalOpenId4VcIssuerModuleConfigOptions {
      * @default /deferred-credential
      */
     deferredCredential?: string
+
+    /**
+     * @default /notification
+     */
+    notification?: string
 
     /**
      * @default /token
@@ -368,6 +402,10 @@ export class OpenId4VcIssuerModuleConfig {
     return this.options.deferredCredentialRequestToCredentialMapper
   }
 
+  public get verifiedRequestHandler() {
+    return this.options.verifiedRequestHandler
+  }
+
   /**
    * The time after which a cNone will expire.
    *
@@ -438,6 +476,17 @@ export class OpenId4VcIssuerModuleConfig {
    */
   public get generateRefreshTokens(): boolean {
     return this.options.generateRefreshTokens ?? false
+  }
+
+  /**
+   * Whether the issuer has a notification endpoint, where wallets report whether they accepted or deleted the
+   * issued credentials. Disable it if you delete issuance sessions once issuance is done, as notifications for a
+   * deleted session fail. When disabled, credential responses don't include a `notification_id`.
+   *
+   * @default true
+   */
+  public get enableNotificationEndpoint(): boolean {
+    return this.options.enableNotificationEndpoint ?? true
   }
 
   /**
@@ -598,6 +647,13 @@ export class OpenId4VcIssuerModuleConfig {
    */
   public get deferredCredentialEndpointPath(): string {
     return this.options.endpoints?.deferredCredential ?? '/deferred-credential'
+  }
+
+  /**
+   * @default /notification
+   */
+  public get notificationEndpointPath(): string {
+    return this.options.endpoints?.notification ?? '/notification'
   }
 
   /**

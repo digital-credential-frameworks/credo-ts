@@ -1,7 +1,8 @@
 import type { AgentContext } from '@credo-ts/core'
-import { joinUriParts, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
+import { CredoError, joinUriParts, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
 import type { HttpMethod, ParseAuthorizationChallengeRequestResult, RequestLike } from '@openid4vc/oauth2'
-import { decodeJwt, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { decodeJwt } from '@owf/jose'
 import type { NextFunction, Response, Router } from 'express'
 import {
   OpenId4VcVerificationSessionRepository,
@@ -27,7 +28,7 @@ import { OpenId4VcIssuerModuleConfig } from '../OpenId4VcIssuerModuleConfig'
 import { OpenId4VcIssuerService } from '../OpenId4VcIssuerService'
 import type { OpenId4VcIssuanceSessionRecord, OpenId4VcIssuerRecord } from '../repository'
 import { getPkceFromAuthorizationRequest } from '../util/pkce'
-import { getClientAttestationToVerify } from '../util/walletAttestation'
+import { getClientAttestationToVerify, getVerifiedClientAttestation } from '../util/walletAttestation'
 import { handlePushedAuthorizationRequest } from './pushedAuthorizationRequestEndpoint'
 import type { OpenId4VcIssuanceRequest } from './requestContext'
 
@@ -113,6 +114,7 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
     })
   }
 
+  const allowedStates = [OpenId4VcIssuanceSessionState.OfferCreated, OpenId4VcIssuanceSessionState.OfferUriRetrieved]
   let issuanceSession: OpenId4VcIssuanceSessionRecord | null
   if (authorizationChallengeRequest.issuer_state) {
     // Issuer-initiated: the request was initiated by a credential offer.
@@ -121,7 +123,6 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
       issuerState: authorizationChallengeRequest.issuer_state,
     })
 
-    const allowedStates = [OpenId4VcIssuanceSessionState.OfferCreated, OpenId4VcIssuanceSessionState.OfferUriRetrieved]
     if (!issuanceSession || !allowedStates.includes(issuanceSession.state)) {
       throw new Oauth2ServerErrorResponseError(
         {
@@ -210,6 +211,7 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
         },
       },
       request,
+      authorizationChallengeRequest: parseResult.authorizationChallengeRequest,
     })
 
     throw new Oauth2ServerErrorResponseError({
@@ -278,6 +280,15 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
     required: config.clientAttestationPopChallengeRequired,
   })
 
+  const verifiedClientAttestation = getVerifiedClientAttestation(parseResult.clientAttestation, clientAttestation)
+  await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+    type: 'authorizationChallengeRequest',
+    issuanceSession,
+    authorizationChallengeRequest,
+    clientAttestation: verifiedClientAttestation,
+    dpop,
+  })
+
   // Bind dpop jwk thumbprint to session
   if (dpop)
     issuanceSession.dpop = {
@@ -290,6 +301,7 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
       // If client attestation is provided at the start, it's required from now on.
       required: true,
       confirmationJwkThumbprint: clientAttestation.clientAttestation.confirmationJwkThumbprint,
+      clientAttestationJwt: verifiedClientAttestation?.jwt,
     }
   }
 
@@ -335,6 +347,12 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
     scopes: requestedScopes,
   })
 
+  if (typeof authorizationRequest !== 'string') {
+    throw new CredoError(
+      'Presentation during issuance requires an authorization request URI, not a DC API or IAE request.'
+    )
+  }
+
   const kms = agentContext.resolve(Kms.KeyManagementApi)
   // Store presentation during issuance session on the record
   verificationSession.presentationDuringIssuanceSession = TypedArrayEncoder.toBase64Url(kms.randomBytes({ length: 32 }))
@@ -357,11 +375,23 @@ async function handleAuthorizationChallengeNoAuthSession(options: {
   // of the wallet attestation
   issuanceSession.clientId = clientAttestation?.clientAttestation.payload.sub ?? authorizationChallengeRequest.client_id
 
-  await openId4VcIssuerService.updateState(
-    agentContext,
-    issuanceSession,
-    OpenId4VcIssuanceSessionState.AuthorizationInitiated
-  )
+  // Under a lock, so only one authorization challenge can start the presentation for the session
+  await openId4VcIssuerService.updateStateWithLock(agentContext, issuanceSession, {
+    newState: OpenId4VcIssuanceSessionState.AuthorizationInitiated,
+    allowedStates: allowedStates,
+    update: (record) => {
+      record.dpop = issuanceSession.dpop
+      record.walletAttestation = issuanceSession.walletAttestation
+      record.pkce = issuanceSession.pkce
+      record.authorization = issuanceSession.authorization
+      record.presentation = issuanceSession.presentation
+      record.clientId = issuanceSession.clientId
+    },
+    error: new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidRequest,
+      error_description: `Invalid 'issuer_state' parameter`,
+    }),
+  })
 
   const authorizationChallengeErrorResponse = authorizationServer.createAuthorizationChallengePresentationErrorResponse(
     {
@@ -484,8 +514,11 @@ async function handleAuthorizationChallengeWithAuthSession(options: {
     .getVerificationSessionById(openId4VcVerificationSessionId)
     .catch(async () => {
       // Issuance session is corrupted
-      issuanceSession.errorMessage = `Associated openId4VcVerificationSessionRecord with id '${openId4VcVerificationSessionId}' does not exist`
-      await openId4VcIssuerService.updateState(agentContext, issuanceSession, OpenId4VcIssuanceSessionState.Error)
+      await openId4VcIssuerService.updateStateToError(
+        agentContext,
+        issuanceSession,
+        `Associated openId4VcVerificationSessionRecord with id '${openId4VcVerificationSessionId}' does not exist`
+      )
 
       throw new Oauth2ServerErrorResponseError(
         {
@@ -500,8 +533,11 @@ async function handleAuthorizationChallengeWithAuthSession(options: {
     .then(async (verificationSession) => {
       // Issuance session cannot be used anymore
       if (verificationSession.state === OpenId4VcVerificationSessionState.Error) {
-        issuanceSession.errorMessage = `Associated openId4VcVerificationSessionRecord with id '${openId4VcVerificationSessionId}' has error state`
-        await openId4VcIssuerService.updateState(agentContext, issuanceSession, OpenId4VcIssuanceSessionState.Error)
+        await openId4VcIssuerService.updateStateToError(
+          agentContext,
+          issuanceSession,
+          `Associated openId4VcVerificationSessionRecord with id '${openId4VcVerificationSessionId}' has error state`
+        )
       }
 
       if (
@@ -524,23 +560,42 @@ async function handleAuthorizationChallengeWithAuthSession(options: {
       }
     })
 
+  const verifiedClientAttestation = getVerifiedClientAttestation(parseResult.clientAttestation, clientAttestation)
+  await openId4VcIssuerService.handleVerifiedRequest(agentContext, {
+    type: 'authorizationChallengeRequest',
+    issuanceSession,
+    authorizationChallengeRequest,
+    clientAttestation: verifiedClientAttestation,
+    dpop,
+  })
+
+  // Only a session with `walletAttestation` stores it, as this request doesn't decide its `required` value
+  if (verifiedClientAttestation && issuanceSession.walletAttestation) {
+    issuanceSession.walletAttestation.clientAttestationJwt = verifiedClientAttestation.jwt
+  }
+
   // Grant authorization
   const kms = agentContext.resolve(Kms.KeyManagementApi)
   const authorizationCode = TypedArrayEncoder.toBase64Url(kms.randomBytes({ length: 32 }))
   const authorizationCodeExpiresAt = utils.addSecondsToDate(new Date(), config.authorizationCodeExpiresInSeconds)
 
-  issuanceSession.authorization = {
-    ...issuanceSession.authorization,
-    code: authorizationCode,
-    codeExpiresAt: authorizationCodeExpiresAt,
-  }
-
-  // TODO: we need to start using locks so we can't get corrupted state
-  await openId4VcIssuerService.updateState(
-    agentContext,
-    issuanceSession,
-    OpenId4VcIssuanceSessionState.AuthorizationGranted
-  )
+  // Under a lock, so only one request gets an authorization code for the presentation
+  await openId4VcIssuerService.updateStateWithLock(agentContext, issuanceSession, {
+    newState: OpenId4VcIssuanceSessionState.AuthorizationGranted,
+    allowedStates: allowedStates,
+    update: (record) => {
+      record.authorization = {
+        ...record.authorization,
+        code: authorizationCode,
+        codeExpiresAt: authorizationCodeExpiresAt,
+      }
+      record.walletAttestation = issuanceSession.walletAttestation
+    },
+    error: new Oauth2ServerErrorResponseError({
+      error: Oauth2ErrorCodes.InvalidSession,
+      error_description: `Invalid 'auth_session'`,
+    }),
+  })
 
   const { authorizationChallengeResponse } = authorizationServer.createAuthorizationChallengeResponse({
     authorizationCode,

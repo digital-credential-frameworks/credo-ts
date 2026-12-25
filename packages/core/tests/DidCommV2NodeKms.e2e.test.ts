@@ -64,7 +64,6 @@ describe('DIDComm v2 with only the node KMS', () => {
       [
         DidCommTrustPingEventTypes.DidCommTrustPingResponseReceivedEvent,
         DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-        DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
       ]
     )
     const [aliceConnection, faberConnection] = await makeConnection(aliceAgent, faberAgent, {
@@ -74,9 +73,9 @@ describe('DIDComm v2 with only the node KMS', () => {
     const ping = await aliceAgent.didcomm.connections.sendPing(aliceConnection.id, {})
     await waitForTrustPingResponseReceivedEventSubject(aliceReplay, { threadId: ping.threadId })
 
-    await aliceAgent.didcomm.basicMessages.sendMessage(aliceConnection.id, 'alice to faber')
+    await aliceAgent.didcomm.basicMessages.sendMessage({ connectionId: aliceConnection.id, content: 'alice to faber' })
     await waitForBasicMessageSubject(faberReplay, { content: 'alice to faber' })
-    await faberAgent.didcomm.basicMessages.sendMessage(faberConnection.id, 'faber to alice')
+    await faberAgent.didcomm.basicMessages.sendMessage({ connectionId: faberConnection.id, content: 'faber to alice' })
     await waitForBasicMessageSubject(aliceReplay, { content: 'faber to alice' })
 
     const authcryptEncrypts = encryptSpy.mock.calls

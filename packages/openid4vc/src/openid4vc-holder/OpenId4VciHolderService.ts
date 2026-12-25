@@ -39,7 +39,6 @@ import {
   clientAuthenticationClientAttestationJwt,
   clientAuthenticationClientAttestationJwtDpop,
   clientAuthenticationNone,
-  decodeJwt,
   getAuthorizationServerMetadataFromList,
   Oauth2Client,
   Oauth2ServerErrorResponseError,
@@ -61,6 +60,7 @@ import {
   Openid4vciVersion,
   parseKeyAttestationJwt,
 } from '@openid4vc/openid4vci'
+import { decodeJwt } from '@owf/jose'
 import type { OpenId4VciCredentialConfigurationSupportedWithFormats, OpenId4VciMetadata } from '../shared'
 
 import { OpenId4VciCredentialFormatProfile } from '../shared'
@@ -248,6 +248,7 @@ export class OpenId4VciHolderService {
       redirectUri,
       dpop,
       pkceCodeVerifier,
+      state: authCodeFlowOptions.state,
     })
 
     if (authorizationResult.authorizationFlow === AuthorizationFlow.InteractiveAuthorizationOpenid4vp) {
@@ -299,6 +300,7 @@ export class OpenId4VciHolderService {
       issuerMetadata: options.metadata,
       notification: {
         event: options.notificationEvent,
+        eventDescription: options.eventDescription,
         notificationId: options.notificationId,
       },
     })
@@ -1624,8 +1626,8 @@ export class OpenId4VciHolderService {
     // for the attestation key here. This can become a plain signer with `context` once oauth2 accepts one.
     const callbacks = {
       ...oid4vcCallbacks,
-      signJwt: (signer, options) =>
-        oid4vcCallbacks.signJwt(
+      signJws: (signer, options) =>
+        oid4vcCallbacks.signJws(
           attestationKey &&
             signer.method === 'jwk' &&
             attestationKey.equals(Kms.PublicJwk.fromUnknown(signer.publicJwk))

@@ -8,7 +8,7 @@ An undeliverable message is no longer always logged as an error. The log level f
 
 ```ts
 try {
-  await agent.didcomm.basicMessages.sendMessage(connectionId, 'Hello')
+  await agent.didcomm.basicMessages.sendMessage({ connectionId, content: 'Hello' })
 } catch (error) {
   if (error instanceof MessageSendingError && error.reason.category === MessageSendingErrorCategory.RecipientUnreachable) {
     // the recipient is offline, not something to alert on

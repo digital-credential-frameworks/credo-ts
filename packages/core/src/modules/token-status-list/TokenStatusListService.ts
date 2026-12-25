@@ -25,22 +25,25 @@ import type {
   TokenStatusListResultFor,
   UpdateTokenStatusListOptions,
 } from './TokenStatusListOptions'
-import type { TokenStatusListSignerDid, TokenStatusListSignerX5c } from './TokenStatusListSigner'
+import type { TokenStatusListSigner } from './TokenStatusListSigner'
 
 function emptyStatusList(input: Exclude<StatusListInput, StatusList>): StatusList {
   return new StatusList(new Array(input.statusListLength).fill(0), input.bitsPerStatus, input.aggregationUri)
 }
 
-function jwtSignerReference(signer: TokenStatusListSignerDid | TokenStatusListSignerX5c): {
-  header: { x5c: string[] } | { kid: string }
-  iss?: string
-} {
+/** The JWT header and claims that name the signing key, taken from the signer on both create and update. */
+function getJwtKeyReference(signer: TokenStatusListSigner) {
   if (signer.method === 'x5c') {
-    return { header: { x5c: signer.x5c.map((cert) => cert.toString('base64')) } }
+    return { header: { x5c: signer.x5c.map((cert) => cert.toString('base64')) }, claims: {} }
   }
 
-  const { did, fragment } = parseDid(signer.didUrl)
-  return { header: { kid: `#${fragment}` }, iss: did }
+  if (signer.method === 'did') {
+    // A relative kid can only hold a fragment, so any other did url is written in full
+    const { did, didUrl, fragment } = parseDid(signer.didUrl)
+    return { header: { kid: didUrl === `${did}#${fragment}` ? `#${fragment}` : didUrl }, claims: { iss: did } }
+  }
+
+  throw new CredoError(`signer method '${signer.method}' is not supported for a JWT token status list`)
 }
 
 /**
@@ -117,12 +120,12 @@ export class TokenStatusListService {
       }
 
       if (options.format === 'jwt') {
-        const signerReference = jwtSignerReference(options.signer)
+        const keyReference = getJwtKeyReference(options.signer)
         const basePayload: Record<string, unknown> = {
           ...options.additionalPayload,
           sub: options.statusListUri,
           iat: dateToSeconds(issuedAt),
-          ...(signerReference.iss ? { iss: signerReference.iss } : {}),
+          ...keyReference.claims,
         }
         if (options.expiresAt !== undefined) {
           basePayload.exp = dateToSeconds(options.expiresAt)
@@ -135,13 +138,12 @@ export class TokenStatusListService {
           alg: options.alg,
           typ: 'statuslist+jwt',
         })
-        const headerWithKeyReference = { ...header, ...signerReference.header }
 
         const jwsService = agentContext.dependencyManager.resolve(JwsService)
         const jws = await jwsService.createJwsCompact(agentContext, {
           payload: new JwtPayload({ additionalClaims: payload }),
           key: signerKey,
-          protectedHeaderOptions: headerWithKeyReference as JwsProtectedHeaderOptions,
+          protectedHeaderOptions: { ...header, ...keyReference.header } as JwsProtectedHeaderOptions,
         })
         return {
           format: 'jwt',
@@ -246,7 +248,7 @@ export class TokenStatusListService {
           statusList.setStatus(options.status.index, options.status.status)
         }
 
-        const signerReference = jwtSignerReference(options.signer)
+        const keyReference = getJwtKeyReference(options.signer)
         const { iss: previousIss, ...previousClaims } = jwt.payload.toJson()
         // The DID `iss` of a token signed through a DID names its signer, so it must not stay with a new x5c signer
         const previousIssNamesDidSigner =
@@ -260,7 +262,7 @@ export class TokenStatusListService {
           ...(previousIss !== undefined && !previousIssNamesDidSigner ? { iss: previousIss } : {}),
           ...options.additionalPayload,
           iat: dateToSeconds(issuedAt),
-          ...(signerReference.iss ? { iss: signerReference.iss } : {}),
+          ...keyReference.claims,
         }
         if (options.expiresAt !== undefined) {
           updatedPayload.exp = dateToSeconds(options.expiresAt)
@@ -269,11 +271,12 @@ export class TokenStatusListService {
           updatedPayload.ttl = options.timeToLive
         }
 
-        // createHeaderAndPayload will overwrite status_list with the updated one
+        // The previous header is not kept, as any of its key fields may name another key, or be wrong as written by an
+        // older release. createHeaderAndPayload will overwrite status_list with the updated one
         const { header, payload } = createHeaderAndPayload(
           statusList,
           updatedPayload as { sub: string; iat: number },
-          { alg: options.alg, typ: 'statuslist+jwt', ...signerReference.header } as {
+          { alg: options.alg, typ: 'statuslist+jwt' } as {
             alg: string
             typ: 'statuslist+jwt'
           }
@@ -283,7 +286,7 @@ export class TokenStatusListService {
         const jws = await jwsService.createJwsCompact(agentContext, {
           payload: new JwtPayload({ additionalClaims: payload }),
           key: signerKey,
-          protectedHeaderOptions: header as JwsProtectedHeaderOptions,
+          protectedHeaderOptions: { ...header, ...keyReference.header } as JwsProtectedHeaderOptions,
         })
         return {
           format: 'jwt',

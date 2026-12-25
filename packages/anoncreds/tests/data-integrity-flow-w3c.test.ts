@@ -1,7 +1,7 @@
-import type { DidRepository, JsonObject, SuiteInfo } from '@credo-ts/core'
+import { NativeAskar } from '@askar-ts/nodejs'
+import type { JsonObject, SuiteInfo } from '@credo-ts/core'
 import {
   AgentContext,
-  DidResolverService,
   DidsModuleConfig,
   defaultDocumentLoader,
   Ed25519Signature2018,
@@ -25,7 +25,6 @@ import {
   DidCommCredentialState,
   DidCommDataIntegrityCredentialFormatService,
 } from '@credo-ts/didcomm'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { Subject } from 'rxjs'
 
 import { InMemoryStorageService } from '../../../tests/InMemoryStorageService'
@@ -96,7 +95,6 @@ const agentContext = getAgentContext({
     [AnonCredsVerifierServiceSymbol, anonCredsVerifierService],
     [InjectionSymbols.Logger, testLogger],
     [DidsModuleConfig, didsModuleConfig],
-    [DidResolverService, new DidResolverService(testLogger, didsModuleConfig, {} as unknown as DidRepository)],
     [AnonCredsRegistryService, new AnonCredsRegistryService()],
     [AnonCredsModuleConfig, anonCredsModuleConfig],
     [JsonLdModuleConfig, new JsonLdModuleConfig({ documentLoader: defaultDocumentLoader })],

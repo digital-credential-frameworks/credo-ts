@@ -1,11 +1,9 @@
 import type { AgentContext } from '@credo-ts/core'
 import {
   type AgentContextProvider,
-  areEquivalentDidPeer4Forms,
   CredoError,
   DidRepository,
   DidsApi,
-  getDidPeer4ShortFormForEquivalence,
   InjectionSymbols,
   inject,
   injectable,
@@ -43,6 +41,7 @@ import {
 import { DidCommConnectionRecord, type DidCommConnectionRecordProps } from './modules/connections/repository'
 import { DidCommConnectionMetadataKeys } from './modules/connections/repository/DidCommConnectionMetadataTypes'
 import { DidCommDidRotateV2Service } from './modules/connections/services/DidCommDidRotateV2Service'
+import { updateDidPeer4ShortFormState } from './modules/connections/services/didPeer4ShortForm'
 import { DidCommOutOfBandService } from './modules/oob/DidCommOutOfBandService'
 import { DidCommOutOfBandRole, DidCommOutOfBandState } from './modules/oob/domain'
 import { DidCommRoutingService, type RemoveRoutingOptions } from './modules/routing/services/DidCommRoutingService'
@@ -50,15 +49,18 @@ import type { DidCommEncryptedMessage, DidCommPlaintextMessage } from './types'
 import { isDidCommV2SignedMessage } from './util/didcommVersion'
 import { isValidJweStructure } from './util/JWE'
 import { parseMessageType } from './util/messageType'
+import { toRecordFormRecipients } from './util/recordForm'
 import type { DidCommV2KeyAgreementJwk, DidCommV2SignedMessageWire } from './v2'
 
 const FIRST_MESSAGE_CONNECTION_ID_NAMESPACE = '6b238103-2e51-4a24-9fd0-8d4223f63b08'
 
+// Both DIDs have the form of their stored record, so the forms of a did:peer:4 give one id
 const firstMessageConnectionId = (ourDid: string, theirDid: string): string =>
-  utils.uuidFromName(
-    [ourDid, theirDid].map((did) => getDidPeer4ShortFormForEquivalence(did) ?? did).join(' '),
-    FIRST_MESSAGE_CONNECTION_ID_NAMESPACE
-  )
+  utils.uuidFromName(`${ourDid} ${theirDid}`, FIRST_MESSAGE_CONNECTION_ID_NAMESPACE)
+
+// The `to` header comes from the sender, so the entries that are not a string are dropped
+const getRecipientDids = (plaintextMessage: DidCommPlaintextMessage): string[] =>
+  Array.isArray(plaintextMessage.to) ? plaintextMessage.to.filter((did): did is string => typeof did === 'string') : []
 
 @injectable()
 export class DidCommMessageReceiver {
@@ -173,24 +175,80 @@ export class DidCommMessageReceiver {
     // Trust comes from the signature, not from the transport that delivered the message:
     // https://identity.foundation/didcomm-messaging/spec/v2.1/#transports
     if (connection) {
-      if (!connection.theirDid || !areEquivalentDidPeer4Forms(connection.theirDid, signerDid)) {
+      if (connection.theirDid !== signerDid) {
         throw new CredoError(
           `DIDComm v2 signed message signer '${signerDid}' is not the peer of connection '${connection.id}'`
         )
       }
     } else {
-      const to = Array.isArray(plaintextMessage.to) ? (plaintextMessage.to as string[]) : undefined
-      const found = await this.findConnectionByDids(agentContext, signerDid, to)
+      // One query finds the connections with the signer however long `to` is, and `to` decides between them
+      const candidates = await this.connectionService.findAllByQuery(agentContext, {
+        $or: [{ theirDid: signerDid }, { previousTheirDids: [signerDid] }],
+      })
+      const to = getRecipientDids(plaintextMessage)
+      const currentPeerOf = candidates.filter((candidate) => candidate.theirDid === signerDid)
+      // A pair of DIDs needs one current DID, so a message between DIDs that both parties rotated away from has none
+      const signedFor = candidates
+        .map((candidate) => {
+          const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
+            (did): did is string => did !== undefined
+          )
+          const toIndex = toRecordFormRecipients(to, ourDids).findIndex((did) => ourDids.includes(did))
+          return { candidate, toIndex }
+        })
+        .filter(({ toIndex }) => toIndex !== -1)
+        // Storage returns connections in no set order, so `to` and then age chooses between them, as findByDids does
+        .sort(
+          (a, b) =>
+            Number(a.candidate.theirDid !== signerDid) - Number(b.candidate.theirDid !== signerDid) ||
+            a.toIndex - b.toIndex ||
+            a.candidate.createdAt.getTime() - b.candidate.createdAt.getTime()
+        )
+        .map(({ candidate }) => candidate)
+      const found = signedFor[0] ?? (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
+
+      // DIDComm v2.1 DID Rotation: messages sent before a rotation that arrive after it MUST be ignored
+      if (found && this.isSupersededTheirDid(found, signerDid)) {
+        this.logger.debug('Ignoring v2 signed message from a superseded peer DID', {
+          connectionId: found.id,
+          senderDid: signerDid,
+        })
+        return
+      }
+
+      // Nothing but `to` ties a signature to a recipient, so a message signed for someone else gets no connection:
+      // https://identity.foundation/didcomm-messaging/spec/v2.1/#didcomm-signed-messages
+      const isSignedForUs = found !== null && signedFor.includes(found)
+      const signerIsPeer = found?.theirDid !== undefined && found.theirDid === signerDid
       // As for encrypted messages, only a ready connection reaches the handlers
-      connection = found?.isReady ? found : undefined
+      connection = found?.isReady && signerIsPeer && isSignedForUs ? found : undefined
+      if (found && !connection) {
+        this.logger.debug('Processing v2 signed message without its connection', {
+          connectionId: found.id,
+          senderDid: signerDid,
+          signerIsPeer,
+          isSignedForUs,
+        })
+      }
     }
 
-    const message = await this.transformAndValidate(agentContext, plaintextMessage, connection)
+    // As for an encrypted message, handlers get our DID in `to` in the form of its stored record
+    const ourDids = [connection?.did, ...(connection?.previousDids ?? [])].filter(
+      (did): did is string => did !== undefined
+    )
+    const message = await this.transformAndValidate(
+      agentContext,
+      ourDids.length > 0 && plaintextMessage.to !== undefined
+        ? { ...plaintextMessage, to: toRecordFormRecipients(plaintextMessage.to, ourDids) }
+        : plaintextMessage,
+      connection
+    )
     const messageContext = new DidCommInboundMessageContext(message, {
       connection,
       senderDid: signerDid,
       agentContext,
       receivedAt,
+      didcommVersion: 'v2',
     })
     await this.dispatcher.dispatch(messageContext)
   }
@@ -254,8 +312,8 @@ export class DidCommMessageReceiver {
         }
       }
 
-      const inboundTo = Array.isArray(plaintextMessage.to) ? (plaintextMessage.to as string[]) : undefined
-      if (inboundTo?.length) {
+      const inboundTo = getRecipientDids(plaintextMessage)
+      if (inboundTo.length) {
         await didRotateV2Service.clearPendingRotationIfAcknowledged(agentContext, connection, inboundTo)
       }
     }
@@ -266,15 +324,22 @@ export class DidCommMessageReceiver {
     const senderIsPeer =
       envelope.version === 'v1' ||
       (authenticatedSenderDid !== undefined &&
-        [connection?.theirDid, theirDidBeforeFromPrior].some(
-          (did) => did !== undefined && areEquivalentDidPeer4Forms(did, authenticatedSenderDid)
-        ))
+        [connection?.theirDid, theirDidBeforeFromPrior].includes(authenticatedSenderDid))
     const peerConnection = senderIsPeer ? connection : null
     if (connection && !senderIsPeer) {
       this.logger.debug('Processing v2 message without its connection, the sender is not the peer', {
         connectionId: connection.id,
         senderDid: authenticatedSenderDid,
       })
+    }
+
+    // After each side has acknowledged the did:peer:4 of the other, the messages name the DIDs by their short form
+    if (
+      authenticatedSenderDid &&
+      peerConnection?.isReady &&
+      (await updateDidPeer4ShortFormState(agentContext, peerConnection, decryptedMessage.wireTo))
+    ) {
+      await this.connectionService.update(agentContext, peerConnection)
     }
 
     const message = await this.transformAndValidate(agentContext, plaintextMessage, peerConnection)
@@ -303,6 +368,7 @@ export class DidCommMessageReceiver {
       agentContext,
       receivedAt,
       encryptedMessage,
+      didcommVersion: envelope.version,
     })
 
     // We want to save a session if there is a chance of returning outbound message via inbound transport.
@@ -387,8 +453,7 @@ export class DidCommMessageReceiver {
   }
 
   private isSupersededTheirDid(connection: DidCommConnectionRecord, senderDid: string): boolean {
-    if (connection.theirDid && areEquivalentDidPeer4Forms(connection.theirDid, senderDid)) return false
-    return connection.previousTheirDids.some((did) => areEquivalentDidPeer4Forms(did, senderDid))
+    return connection.theirDid !== senderDid && connection.previousTheirDids.includes(senderDid)
   }
 
   private async findConnection(
@@ -403,7 +468,7 @@ export class DidCommMessageReceiver {
 
     // DIDComm v2: an anoncrypt `from` is unauthenticated, so only the authcrypt sender selects a connection.
     const from = authenticatedSenderDid
-    const to = Array.isArray(plaintextMessage.to) ? plaintextMessage.to : undefined
+    const to = getRecipientDids(plaintextMessage)
     const fromPriorJws = plaintextMessage.from_prior as string | undefined
 
     if (from !== undefined) {
@@ -522,7 +587,7 @@ export class DidCommMessageReceiver {
         agentContext,
         firstMessageConnectionId(recipient, from)
       )
-      if (racedConnection?.theirDid && areEquivalentDidPeer4Forms(racedConnection.theirDid, from)) {
+      if (racedConnection?.theirDid === from) {
         return { connection: racedConnection }
       }
     }
@@ -612,7 +677,7 @@ export class DidCommMessageReceiver {
       }
 
       const existing = await this.connectionService.getById(agentContext, connection.id)
-      if (existing.theirDid && areEquivalentDidPeer4Forms(existing.theirDid, props.theirDid)) {
+      if (existing.theirDid === props.theirDid) {
         if (routing && connection.did) await this.discardUnusedDid(agentContext, connection.did, routing)
         return { connection: existing, created: false }
       }

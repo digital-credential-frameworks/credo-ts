@@ -1,6 +1,7 @@
-import { getAgentConfig, getAgentContext } from '../../../../../tests/helpers'
+import { getAgentConfig, getAgentContext, mockDereferenceVerificationMethod } from '../../../../../tests/helpers'
 import type { AgentContext } from '../../../../agent/context'
 import { CredoError } from '../../../../error'
+import { MultiBaseEncoder } from '../../../../utils'
 import { DidDocument, DidResolverService, DidsApi, VerificationMethod } from '../../../dids'
 import { KeyManagementApi } from '../../../kms'
 import { Ed25519PublicJwk } from '../../../kms/jwk'
@@ -11,9 +12,11 @@ import {
   type W3cDataIntegrityVerifyFailure as DataIntegrityVerifyFailure,
   EddsaJcs2022Cryptosuite,
 } from '../../../w3c-di/internal'
+import { DEFAULT_CONTEXTS } from '../../jsonld/contexts'
 import { defaultDocumentLoader } from '../../jsonld/documentLoader'
 import { JsonLdModuleConfig } from '../../jsonld/JsonLdModuleConfig'
 import { ClaimFormat } from '../../models'
+import { W3cV2Presentation } from '../../models/presentation/W3cV2Presentation'
 import type {
   W3cV2DiVerifyCredentialOptions,
   W3cV2DiVerifyPresentationOptions,
@@ -22,7 +25,8 @@ import { W3cV2CredentialsModuleConfig } from '../../W3cV2CredentialsModuleConfig
 import type { W3cV2DataIntegrityContextValidationResult } from '../W3cV2DataIntegrityContextValidator'
 import { W3cV2DataIntegrityContextValidator } from '../W3cV2DataIntegrityContextValidator'
 import { W3cV2DataIntegrityCredentialService } from '../W3cV2DataIntegrityCredentialService'
-import { CredoDidKeyDiExampleCredentialToSign } from './fixtures/credo-di-vc'
+import { W3cV2DataIntegrityVerifiableCredential } from '../W3cV2DataIntegrityVerifiableCredential'
+import { CredoDidKeyDiExampleCredentialToSign, CredoDidKeyDiVc } from './fixtures/credo-di-vc'
 
 function createDidDocument(
   did: string,
@@ -45,6 +49,29 @@ function createDidDocument(
 }
 
 describe('W3cV2DataIntegrityCredentialService', () => {
+  test('getExpandedTypesForCredential expands the types with the JSON-LD contexts', async () => {
+    // The bundled contexts, without the DID resolution of the default loader
+    const documentLoader = () => async (url: string) => ({
+      contextUrl: null,
+      documentUrl: url,
+      document: DEFAULT_CONTEXTS[url as keyof typeof DEFAULT_CONTEXTS],
+    })
+    const agentContext = getAgentContext({
+      registerInstances: [[JsonLdModuleConfig, new JsonLdModuleConfig({ documentLoader })]],
+    })
+    const service = new W3cV2DataIntegrityCredentialService({} as never, {} as never)
+
+    const credential = W3cV2DataIntegrityVerifiableCredential.fromObject({
+      ...CredoDidKeyDiVc,
+      '@context': ['https://www.w3.org/ns/credentials/v2', { '@vocab': 'https://example.org/vocab#' }],
+    })
+
+    await expect(service.getExpandedTypesForCredential(agentContext, credential)).resolves.toEqual([
+      'https://www.w3.org/2018/credentials#VerifiableCredential',
+      'https://example.org/vocab#ExampleCredential',
+    ])
+  })
+
   test('verifyCredential falls back to default error message when no DI issues are present', async () => {
     const verificationFailure = {
       verified: false,
@@ -258,13 +285,13 @@ describe('W3cV2DataIntegrityCredentialService', () => {
       config: { validitySkewSeconds: 30 },
       dependencyManager: {
         resolve: vi.fn().mockReturnValue({
-          resolveDidDocument: vi.fn().mockResolvedValue({
+          dereferenceVerificationMethod: mockDereferenceVerificationMethod(async () => ({
             id: testIssuerDid,
-            dereferenceKey: vi.fn().mockReturnValue({
+            getVerificationMethod: vi.fn().mockReturnValue({
               id: testIssuerVerificationMethod,
               controller: testIssuerDid,
             }),
-          }),
+          })),
         }),
       },
     } as never
@@ -571,6 +598,67 @@ describe('W3cV2DataIntegrityCredentialService', () => {
     expect(createProofOptions.unsecuredDocument['@context']).toEqual(['https://www.w3.org/ns/credentials/v2'])
   })
 
+  describe('signPresentation without a cryptosuite', () => {
+    const holderDid = 'did:key:z6MkhaXgBZDvotDkL5257faWxcERCqyLmqwK8PrMUA34yPv1'
+    const verificationMethodId = `${holderDid}#z6MkhaXgBZDvotDkL5257faWxcERCqyLmqwK8PrMUA34yPv1`
+
+    const signPresentation = async (cryptosuiteRegistry: DataIntegrityCryptosuiteRegistry) => {
+      const didDocument = new DidDocument({
+        id: holderDid,
+        verificationMethod: [
+          new VerificationMethod({
+            id: verificationMethodId,
+            type: 'JsonWebKey2020',
+            controller: holderDid,
+            publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' },
+          }),
+        ],
+        authentication: [verificationMethodId],
+      })
+      const agentContext = getAgentContext({
+        registerInstances: [
+          [DidsApi, { dereferenceVerificationMethod: mockDereferenceVerificationMethod(async () => didDocument) }],
+          [DataIntegrityCryptosuiteRegistry, cryptosuiteRegistry],
+        ],
+      })
+      const createProof = vi.fn().mockResolvedValue({ created: true, proof: { type: 'DataIntegrityProof' } })
+      const service = new W3cV2DataIntegrityCredentialService({ createProof } as never, {} as never)
+
+      await service.signPresentation(agentContext, {
+        format: ClaimFormat.DiVp,
+        presentation: new W3cV2Presentation({ holder: holderDid }),
+        verificationMethod: verificationMethodId,
+        challenge: 'challenge',
+      })
+
+      return createProof
+    }
+
+    test('uses the first registered cryptosuite that supports the key of the verification method', async () => {
+      const createProof = await signPresentation(
+        new DataIntegrityCryptosuiteRegistry([
+          { cryptosuiteClass: EddsaJcs2022Cryptosuite, cryptosuite: 'not-for-this-key', supportedPublicJwkTypes: [] },
+          {
+            cryptosuiteClass: EddsaJcs2022Cryptosuite,
+            cryptosuite: 'eddsa-jcs-2022',
+            supportedPublicJwkTypes: [Ed25519PublicJwk],
+          },
+        ])
+      )
+
+      expect(createProof).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: verificationMethodId })
+      )
+    })
+
+    test('throws when no registered cryptosuite supports the key', async () => {
+      await expect(signPresentation(new DataIntegrityCryptosuiteRegistry([]))).rejects.toThrow(
+        `No Data Integrity cryptosuite supports the key of verification method '${verificationMethodId}'`
+      )
+    })
+  })
+
   test('verifyPresentation returns CredoError with DI context for proof verification failures', async () => {
     const proofService = {
       verifyProof: vi.fn().mockResolvedValue({
@@ -806,7 +894,9 @@ describe('W3cV2DataIntegrityCredentialService', () => {
         config: {},
         dependencyManager: {
           resolve: vi.fn().mockReturnValue({
-            resolveDidDocument: vi.fn(async (didUrl: string) => documents[didUrl.split('#')[0]]),
+            dereferenceVerificationMethod: mockDereferenceVerificationMethod(
+              async (didUrl) => documents[didUrl.split('#')[0]]
+            ),
           }),
         },
       } as never
@@ -931,7 +1021,9 @@ describe('W3cV2DataIntegrityCredentialService', () => {
       return {
         dependencyManager: {
           resolve: vi.fn().mockReturnValue({
-            resolveDidDocument: vi.fn(async (didUrl: string) => documents[didUrl.split('#')[0]]),
+            dereferenceVerificationMethod: mockDereferenceVerificationMethod(
+              async (didUrl) => documents[didUrl.split('#')[0]]
+            ),
           }),
         },
       } as never
@@ -1014,23 +1106,19 @@ describe('W3cV2DataIntegrityCredentialService', () => {
         registerInstances: [[DidResolverService, {}]],
       })
 
+      const resolveDidDocument = vi.fn().mockResolvedValue({
+        id: verificationMethod.split('#')[0],
+        getVerificationMethod: vi.fn().mockReturnValue({
+          id: verificationMethod,
+          controller: verificationMethod.split('#')[0],
+          type: 'JsonWebKey2020',
+          publicKeyJwk: publicJwk,
+        }),
+      })
       const mockDidsApi = {
         getCreatedDids: vi.fn().mockResolvedValue([]),
-        resolveDidDocument: vi.fn().mockResolvedValue({
-          id: verificationMethod.split('#')[0],
-          dereferenceKey: vi.fn().mockReturnValue({
-            id: verificationMethod,
-            controller: verificationMethod.split('#')[0],
-            type: 'JsonWebKey2020',
-            publicKeyJwk: publicJwk,
-          }),
-          dereferenceVerificationMethod: vi.fn().mockReturnValue({
-            id: verificationMethod,
-            controller: verificationMethod.split('#')[0],
-            type: 'JsonWebKey2020',
-            publicKeyJwk: publicJwk,
-          }),
-        }),
+        resolveDidDocument,
+        dereferenceVerificationMethod: mockDereferenceVerificationMethod(resolveDidDocument),
       }
 
       const mockKeyManagementApi = {
@@ -1114,6 +1202,53 @@ describe('W3cV2DataIntegrityCredentialService', () => {
       expect(verifyResult.isValid).toBe(false)
       expect(verifyResult.validations.signature?.error).toBeDefined()
       expect(verifyResult.validations.signature?.error?.message).toContain('PROOF_VERIFICATION_ERROR')
+    })
+
+    const changedContext = [
+      'https://www.w3.org/ns/credentials/v2',
+      { ExampleCredential: 'https://example.org/vocab#OtherCredential' },
+    ]
+
+    test.each([
+      ['the only proof', (proof: Record<string, unknown>) => proof],
+      ['one of the proofs', (proof: Record<string, unknown>) => [proof, { ...proof, '@context': changedContext }]],
+    ])('verify fails when %s does not cover a top-level context', async (_, getProof) => {
+      const { securedCredential } = await diCredentialService.signCredential(agentContext, {
+        credential: CredoDidKeyDiExampleCredentialToSign as never,
+        format: ClaimFormat.DiVc,
+        cryptosuite: 'eddsa-jcs-2022',
+        verificationMethod,
+      })
+
+      const verifyResult = await diCredentialService.verifyCredential(agentContext, {
+        credential: W3cV2DataIntegrityVerifiableCredential.fromObject({
+          ...securedCredential,
+          '@context': changedContext,
+          proof: getProof(securedCredential.proof as Record<string, unknown>),
+        }),
+      })
+
+      expect(verifyResult.isValid).toBe(false)
+      expect(verifyResult.validations.signature?.error?.message).toContain(
+        'The @context has a value that the proof does not cover'
+      )
+    })
+
+    test('verify passes when the proof has no @context', async () => {
+      const verifyResult = await diCredentialService.verifyCredential(agentContext, {
+        credential: W3cV2DataIntegrityVerifiableCredential.fromObject({
+          ...CredoDidKeyDiExampleCredentialToSign,
+          proof: {
+            type: 'DataIntegrityProof',
+            cryptosuite: 'eddsa-jcs-2022',
+            proofPurpose: 'assertionMethod',
+            verificationMethod,
+            proofValue: MultiBaseEncoder.encode(new Uint8Array(64), 'base58btc'),
+          },
+        }),
+      })
+
+      expect(verifyResult.isValid).toBe(true)
     })
 
     test('verify fails when an unknown top-level context is present after signing', async () => {

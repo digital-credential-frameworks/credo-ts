@@ -174,7 +174,10 @@ describe('out of band with mediation', () => {
     expect(aliceFaberConnection).toBeConnectedWith(faberAliceConnection)
     expect(faberAliceConnection).toBeConnectedWith(aliceFaberConnection)
 
-    const { threadId } = await aliceAgent.didcomm.basicMessages.sendMessage(aliceFaberConnection.id, 'hello')
+    const { threadId } = await aliceAgent.didcomm.basicMessages.sendMessage({
+      connectionId: aliceFaberConnection.id,
+      content: 'hello',
+    })
     const basicMessage = await waitForBasicMessageSubject(faberReplay, { threadId })
 
     expect(basicMessage.content).toBe('hello')
