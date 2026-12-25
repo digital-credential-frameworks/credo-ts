@@ -3,7 +3,7 @@ import { EventEmitter } from '../../../agent/EventEmitter'
 import { InjectionSymbols } from '../../../constants'
 import { inject, injectable } from '../../../plugins'
 import { Repository } from '../../../storage/Repository'
-import type { StorageService } from '../../../storage/StorageService'
+import type { QueryOptions, StorageService } from '../../../storage/StorageService'
 import { PublicJwk } from '../../kms'
 import type { DidDocumentKey } from '../DidsApiOptions'
 import type { DidDocument } from '../domain'
@@ -64,12 +64,20 @@ export class DidRepository extends Repository<DidRecord> {
     })
   }
 
-  public getCreatedDids(agentContext: AgentContext, { method, did }: { method?: string; did?: string }) {
-    return this.findByQuery(agentContext, {
-      role: DidDocumentRole.Created,
-      method,
-      $or: did ? [{ alternativeDids: [did] }, { did }] : undefined,
-    })
+  public getCreatedDids(
+    agentContext: AgentContext,
+    { method, did }: { method?: string; did?: string },
+    queryOptions?: QueryOptions
+  ) {
+    return this.findByQuery(
+      agentContext,
+      {
+        role: DidDocumentRole.Created,
+        method,
+        $or: did ? [{ alternativeDids: [did] }, { did }] : undefined,
+      },
+      queryOptions
+    )
   }
 
   public async storeCreatedDid(

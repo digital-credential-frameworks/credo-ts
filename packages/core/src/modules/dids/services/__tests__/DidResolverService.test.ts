@@ -462,9 +462,11 @@ describe('DidResolverService', () => {
     })
 
     expect(didRepositoryMock.getCreatedDids).toHaveBeenCalledTimes(1)
-    expect(didRepositoryMock.getCreatedDids).toHaveBeenCalledWith(agentContext, {
-      did: 'did:record:stored',
-    })
+    expect(didRepositoryMock.getCreatedDids).toHaveBeenCalledWith(
+      agentContext,
+      { did: 'did:record:stored' },
+      { limit: 1 }
+    )
   })
 
   it('should resolve an alternative did of a created did record with its resolver, not from the record', async () => {

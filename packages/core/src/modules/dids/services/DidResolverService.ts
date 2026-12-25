@@ -116,9 +116,7 @@ export class DidResolverService {
     // TODO: we should store the document for future reference
     if (resolver.allowsLocalDidRecord && useLocalCreatedDidRecord && !hasSelector) {
       // TODO: did should have tag whether a did document is present in the did record
-      const [didRecord] = await this.didRepository.getCreatedDids(agentContext, {
-        did: parsed.did,
-      })
+      const [didRecord] = await this.didRepository.getCreatedDids(agentContext, { did: parsed.did }, { limit: 1 })
 
       // A record found by one of its alternative dids holds the document of its own did
       if (didRecord?.didDocument && didRecord.did === parsed.did) {
@@ -273,7 +271,7 @@ export class DidResolverService {
    * the form of `did` and the resolver of the method allows it, or no resolver supports the method.
    */
   public async resolveCreatedDidDocumentWithKeys(agentContext: AgentContext, did: string) {
-    const [didRecord] = await this.didRepository.getCreatedDids(agentContext, { did })
+    const [didRecord] = await this.didRepository.getCreatedDids(agentContext, { did }, { limit: 1 })
     if (!didRecord) {
       throw new RecordNotFoundError(`Created did '${did}' not found`, { recordType: DidRecord.type })
     }

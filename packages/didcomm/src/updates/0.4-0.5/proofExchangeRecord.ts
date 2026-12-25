@@ -71,14 +71,18 @@ export async function getProofRole(agent: BaseAgent, proofRecord: DidCommProofEx
   // Fetch any of the associated proof messages that we can use to determine the role
   // Either one of these MUST be present or we can't determine the role.
   const didCommMessageRepository = agent.dependencyManager.resolve(DidCommMessageRepository)
-  const [didCommMessageRecord] = await didCommMessageRepository.findByQuery(agent.context, {
-    associatedRecordId: proofRecord.id,
-    $or: [
-      // We can't be certain which messages will be present.
-      { messageName: DidCommProposePresentationV2Message.type.messageName },
-      { messageName: DidCommRequestPresentationV2Message.type.messageName },
-    ],
-  })
+  const [didCommMessageRecord] = await didCommMessageRepository.findByQuery(
+    agent.context,
+    {
+      associatedRecordId: proofRecord.id,
+      $or: [
+        // We can't be certain which messages will be present.
+        { messageName: DidCommProposePresentationV2Message.type.messageName },
+        { messageName: DidCommRequestPresentationV2Message.type.messageName },
+      ],
+    },
+    { limit: 1 }
+  )
 
   if (!didCommMessageRecord) {
     throw new CredoError(
