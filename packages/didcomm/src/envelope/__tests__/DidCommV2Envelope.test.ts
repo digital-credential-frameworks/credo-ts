@@ -3,15 +3,20 @@ import {
   DidKey,
   didDocumentToNumAlgo2Did,
   didToNumAlgo2DidDocument,
-  getDidPeer4ShortFormForEquivalence,
   getEd25519VerificationKey2018,
   getPublicJwkFromVerificationMethod,
+  getShortFormDidPeer4,
   getX25519KeyAgreementKey2019,
   Kms,
   NewDidCommV2Service,
   NewDidCommV2ServiceEndpoint,
+  PeerDidNumAlgo,
+  type PeerDidNumAlgo4CreateOptions,
+  parseDid,
   TypedArrayEncoder,
+  toAbsoluteDidUrl,
   utils,
+  VerificationMethod,
 } from '@credo-ts/core'
 import { Agent } from '../../../../core/src/agent/Agent'
 import { JsonEncoder } from '../../../../core/src/utils/JsonEncoder'
@@ -19,17 +24,14 @@ import { getAgentOptions } from '../../../../core/tests/helpers'
 import { DidCommTrustPingMessage } from '../../modules/connections/messages'
 import { DidCommDidExchangeRole, DidCommDidExchangeState } from '../../modules/connections/models'
 import { DidCommConnectionRecord } from '../../modules/connections/repository'
-import {
-  findOwnKeyAgreementKey,
-  toAbsoluteDidUrl,
-  toKeyAgreementDidUrl,
-} from '../../modules/connections/services/helpers'
+import { findOwnKeyAgreementKey, toKeyAgreementDidUrl } from '../../modules/connections/services/helpers'
 import { DidCommMediatorService } from '../../modules/routing/services/DidCommMediatorService'
 import { DidCommDocumentService } from '../../services/DidCommDocumentService'
 import {
   type DidCommV2EncryptedMessage,
   DidCommV2EnvelopeService,
   type DidCommV2KeyAgreementJwk,
+  DidCommV2KeyResolver,
   type DidCommV2PlaintextMessage,
 } from '../../v2'
 import { computeApu, computeApv } from '../../v2/apuApv'
@@ -95,11 +97,68 @@ describe('DidCommV2Envelope', () => {
     expect(plaintextMessage.from).toBe(current.did)
   })
 
+  it('names our DID by its long form when the kid names our key in the short form and the lookup gives no DID', async () => {
+    const recipient = await createKeyAgreementDid()
+    const shortFormDid = getShortFormDidPeer4(recipient.did)
+    expect(shortFormDid).not.toBe(recipient.did)
+    const encrypted = await agent.dependencyManager.resolve(DidCommV2EnvelopeService).packAnoncrypt(
+      agent.context,
+      { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, to: [recipient.did] },
+      {
+        recipients: [
+          { key: recipient.publicJwk, kid: `${shortFormDid}${recipient.didUrl.slice(recipient.did.length)}` },
+        ],
+      }
+    )
+    // The mediator routing and did:key lookups find our key without the DID it belongs to
+    const resolveRecipientKey = DidCommV2KeyResolver.prototype.resolveRecipientKey
+    const withoutRecipientDid = vi
+      .spyOn(DidCommV2KeyResolver.prototype, 'resolveRecipientKey')
+      .mockImplementation(async function (this: DidCommV2KeyResolver, ...args) {
+        const resolved = await resolveRecipientKey.apply(this, args)
+        return resolved && { ...resolved, recipientDid: undefined }
+      })
+
+    try {
+      const { recipientDid, plaintextMessage } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(recipientDid).toBe(recipient.did)
+      expect(plaintextMessage.to).toEqual([recipient.did])
+    } finally {
+      withoutRecipientDid.mockRestore()
+    }
+  })
+
+  it('finds our recipient key after the kid of another recipient that is a malformed did:key', async () => {
+    const recipient = await createKeyAgreementDid()
+    const encrypted = await agent.dependencyManager
+      .resolve(DidCommV2EnvelopeService)
+      .packAnoncrypt(
+        agent.context,
+        { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, to: [recipient.did] },
+        { recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }] }
+      )
+    encrypted.recipients.unshift({ header: { kid: 'did:key:zNotAKey#zNotAKey' }, encrypted_key: '' })
+
+    const resolved = await agent.dependencyManager
+      .resolve(DidCommV2KeyResolver)
+      .resolveRecipientKey(agent.context, encrypted)
+
+    expect(resolved?.matchedKid).toBe(recipient.didUrl)
+  })
+
   it('keeps the addressed key when the current DID has no key on the peer curve', async () => {
     const current = await createKeyAgreementDid()
-    const createP256Key = async () =>
-      Kms.PublicJwk.fromPublicJwk((await agent.kms.createKey({ type: { kty: 'EC', crv: 'P-256' } })).publicJwk)
-    const addressedKey = await createP256Key()
+    const createP256Key = async (keyId?: string) => {
+      const { publicJwk } = await agent.kms.createKey({ keyId, type: { kty: 'EC', crv: 'P-256' } })
+      const key = Kms.PublicJwk.fromPublicJwk(publicJwk)
+      key.keyId = publicJwk.kid
+      return key
+    }
+    // A KMS key id can look like a DID URL, and still must not name the key on the wire
+    const addressedKey = await createP256Key(`did:example:${utils.uuid()}#key-1`)
     const peerKey = await createP256Key()
 
     const connection = new DidCommConnectionRecord({
@@ -118,7 +177,7 @@ describe('DidCommV2Envelope', () => {
     })
 
     expect(keys.senderKey?.fingerprint).toBe(addressedKey.fingerprint)
-    expect(keys.senderKeySkid).toBe(toKeyAgreementDidUrl(addressedKey))
+    expect(keys.senderKeySkid).toBe(`${new DidKey(addressedKey).did}#${addressedKey.fingerprint}`)
   })
 
   it('sets from to the skid DID on a connectionless authcrypt message', async () => {
@@ -226,7 +285,7 @@ describe('DidCommV2Envelope', () => {
     const current = await createKeyAgreementDid()
     const peer = await createKeyAgreementDid()
     peer.publicJwk.keyId = peer.didUrl
-    const shortForm = getDidPeer4ShortFormForEquivalence(current.did)
+    const shortForm = getShortFormDidPeer4(current.did)
     expect(shortForm).toBeDefined()
     expect(shortForm).not.toBe(current.did)
 
@@ -505,6 +564,33 @@ describe('DidCommV2Envelope', () => {
     expect(plaintextMessage.next).toBe(new DidKey(recipient.publicJwk).did)
   })
 
+  it('resolves no recipient of a message with more recipients than the maximum', async () => {
+    const recipient = { header: { kid: 'did:example:alice#key-1' }, encrypted_key: '' }
+    const messageWithRecipients = (count: number): DidCommV2EncryptedMessage => ({
+      protected: JsonEncoder.toBase64Url({ typ: 'application/didcomm-encrypted+json', alg: 'ECDH-ES+A256KW' }),
+      recipients: Array(count).fill(recipient),
+      iv: 'iv',
+      ciphertext: 'ciphertext',
+      tag: 'tag',
+    })
+    const envelope = agent.dependencyManager.resolve(DidCommV2Envelope)
+    const resolveRecipientKey = vi.spyOn(DidCommV2KeyResolver.prototype, 'resolveRecipientKey').mockResolvedValue(null)
+
+    try {
+      await expect(envelope.unpack(agent.context, messageWithRecipients(9))).rejects.toThrow(
+        'has 9 recipients, the maximum is 8'
+      )
+      expect(resolveRecipientKey).not.toHaveBeenCalled()
+
+      await expect(envelope.unpack(agent.context, messageWithRecipients(8))).rejects.toThrow(
+        'No matching recipient key found'
+      )
+      expect(resolveRecipientKey).toHaveBeenCalledTimes(1)
+    } finally {
+      resolveRecipientKey.mockRestore()
+    }
+  })
+
   describe('authcrypt sender binding', () => {
     const packAuthcrypt = async (
       plaintext: Omit<DidCommV2PlaintextMessage, 'id' | 'type'>,
@@ -631,6 +717,155 @@ describe('DidCommV2Envelope', () => {
       )
     })
 
+    it('rejects a skid that is a bare DID, as it names no keyAgreement key', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const encrypted = await packAuthcryptWithHeaders({
+        sender,
+        recipient,
+        skid: sender.did,
+        apuSkid: sender.did,
+        enc: 'A256CBC-HS512',
+      })
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'Could not resolve sender key for skid'
+      )
+    })
+
+    it('rejects a skid whose query could select another version of the sender document', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const skid = `${sender.did}?versionId=1#${parseDid(sender.didUrl).fragment}`
+      const encrypted = await packAuthcryptWithHeaders({ sender, recipient, skid, apuSkid: skid, enc: 'A256CBC-HS512' })
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'Could not resolve sender key for skid'
+      )
+    })
+
+    // A did:peer:4 keeps its document, so its keyAgreement key is published as a jwk with a kid
+    const createDidPeer4WithJwkKid = async () => {
+      const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'X25519' } })
+      const didDocument = new DidDocumentBuilder('')
+        .addKeyAgreement(
+          new VerificationMethod({
+            id: '#key-1',
+            type: 'JsonWebKey2020',
+            controller: '#id',
+            publicKeyJwk: { ...publicJwk, kid: keyId },
+          })
+        )
+        .build()
+      const { didState } = await agent.dids.create<PeerDidNumAlgo4CreateOptions>({
+        method: 'peer',
+        didDocument,
+        options: {
+          numAlgo: PeerDidNumAlgo.ShortFormAndLongForm,
+          keys: [{ didDocumentRelativeKeyId: '#key-1', kmsKeyId: keyId }],
+        },
+      })
+      if (!didState.did) throw new Error(`Unable to create did: ${JSON.stringify(didState)}`)
+
+      const senderKey = Kms.PublicJwk.fromPublicJwk(publicJwk)
+      senderKey.keyId = keyId
+      return { longFormDid: didState.did, shortFormDid: getShortFormDidPeer4(didState.did), publicJwk: senderKey }
+    }
+
+    it('names the sender key by its verification method, not by the kid of its published jwk', async () => {
+      const { longFormDid, publicJwk } = await createDidPeer4WithJwkKid()
+      const recipient = await createKeyAgreementDid()
+      const encrypted = await packAuthcrypt(
+        { from: longFormDid, to: [recipient.did] },
+        { did: longFormDid, didUrl: `${longFormDid}#key-1`, publicJwk },
+        recipient
+      )
+
+      const { senderKey } = await agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)
+
+      expect(senderKey?.keyId).toBe(`${longFormDid}#key-1`)
+    })
+
+    it('names a sender that uses the short form of its did:peer:4 by the long form', async () => {
+      const { longFormDid, shortFormDid, publicJwk } = await createDidPeer4WithJwkKid()
+      const recipient = await createKeyAgreementDid()
+      const encrypted = await packAuthcrypt(
+        { from: shortFormDid, to: [recipient.did] },
+        { did: shortFormDid, didUrl: `${shortFormDid}#key-1`, publicJwk },
+        recipient
+      )
+
+      const { senderKey, authenticatedSenderDid, plaintextMessage } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(authenticatedSenderDid).toBe(longFormDid)
+      expect(plaintextMessage.from).toBe(longFormDid)
+      expect(senderKey?.keyId).toBe(`${longFormDid}#key-1`)
+    })
+
+    it('rejects a sender that uses the short form of a did:peer:4 whose long form is not stored', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      // The short form of the did:peer:4 spec example, which this agent has never stored
+      const skid = 'did:peer:4zQmd8CpeFPci817KDsbSAKWcXAE2mjvCQSasRewvbSF54Bd#key-1'
+      const encrypted = await packAuthcryptWithHeaders({ sender, recipient, skid, apuSkid: skid, enc: 'A256CBC-HS512' })
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'Could not resolve sender key for skid'
+      )
+    })
+
+    it.each([
+      ['a path', '/keys/1'],
+      ['a query', '?key=1'],
+    ])('names keys whose verification method ids have %s by their DID URL on the wire', async (_, id) => {
+      const createDid = async () => {
+        const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'X25519' } })
+        const { didState } = await agent.dids.create<PeerDidNumAlgo4CreateOptions>({
+          method: 'peer',
+          didDocument: new DidDocumentBuilder('')
+            .addKeyAgreement(
+              getX25519KeyAgreementKey2019({ id, publicJwk: Kms.PublicJwk.fromPublicJwk(publicJwk), controller: '#id' })
+            )
+            .addService(
+              new NewDidCommV2Service({
+                id: '#dm',
+                serviceEndpoint: new NewDidCommV2ServiceEndpoint({ uri: 'https://example.com' }),
+              })
+            )
+            .build(),
+          options: {
+            numAlgo: PeerDidNumAlgo.ShortFormAndLongForm,
+            keys: [{ didDocumentRelativeKeyId: id, kmsKeyId: keyId }],
+          },
+        })
+        if (!didState.did) throw new Error(`Unable to create did: ${JSON.stringify(didState)}`)
+        const { didDocument, keys } = await agent.dids.resolveCreatedDidDocumentWithKeys(didState.did)
+        const keyAgreement = findOwnKeyAgreementKey(didDocument, keys)
+        if (!keyAgreement) throw new Error(`No keyAgreement key in ${didState.did}`)
+        return { did: didState.did, ...keyAgreement }
+      }
+      const sender = await createDid()
+      const recipient = await createDid()
+      expect(sender.didUrl).toBe(`${sender.did}${id}`)
+
+      const [service] = await agent.dependencyManager
+        .resolve(DidCommDocumentService)
+        .resolveServicesFromDid(agent.context, recipient.did)
+      expect(toKeyAgreementDidUrl(service.recipientKeys[0])).toBe(`${recipient.did}${id}`)
+
+      const encrypted = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      expect(JsonEncoder.fromBase64Url(encrypted.protected).skid).toBe(sender.didUrl)
+      expect(encrypted.recipients[0].header.kid).toBe(recipient.didUrl)
+
+      const { senderKey, authenticatedSenderDid } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+      expect(authenticatedSenderDid).toBe(sender.did)
+      expect(senderKey?.keyId).toBe(sender.didUrl)
+    })
+
     it('rejects authcrypt with A256GCM content encryption', async () => {
       const sender = await createKeyAgreementDid()
       const recipient = await createKeyAgreementDid()
@@ -656,6 +891,33 @@ describe('DidCommV2Envelope', () => {
       const recipient = await createKeyAgreementDid()
       const victim = await createKeyAgreementDid()
       const encrypted = await packAuthcrypt({ from: victim.did, to: [recipient.did] }, sender, recipient)
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        /plaintext 'from' .* does not match the authcrypt sender/
+      )
+    })
+
+    it('accepts a from that is a DID URL without a fragment, and names the sender by its DID', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const encrypted = await packAuthcrypt(
+        { from: `${sender.did}?service=dm`, to: [recipient.did] },
+        sender,
+        recipient
+      )
+
+      const { authenticatedSenderDid, plaintextMessage } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(authenticatedSenderDid).toBe(sender.did)
+      expect(plaintextMessage.from).toBe(sender.did)
+    })
+
+    it('rejects a from that is a DID URL with a fragment, such as the skid', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const encrypted = await packAuthcrypt({ from: sender.didUrl, to: [recipient.did] }, sender, recipient)
 
       await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
         /plaintext 'from' .* does not match the authcrypt sender/
@@ -714,6 +976,26 @@ describe('DidCommV2Envelope', () => {
         recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
       })
 
+    it('verifies a signed message whose from is a DID URL without a fragment', async () => {
+      const signer = await createKeyAgreementDid()
+      const signed = await signWithDid(signer.did, { from: `${signer.did}?service=dm` })
+
+      const { plaintextMessage, signerDid } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpackSigned(agent.context, signed)
+
+      expect(signerDid).toBe(signer.did)
+      expect(plaintextMessage.from).toBe(signer.did)
+    })
+
+    it('does not sign a message whose from is a DID URL with a fragment', async () => {
+      const signer = await createKeyAgreementDid()
+
+      await expect(signWithDid(signer.did, { from: `${signer.did}#key-1` })).rejects.toThrow(
+        /does not match signer DID/
+      )
+    })
+
     it('rejects a nested signature by someone other than the authcrypt sender', async () => {
       const sender = await createKeyAgreementDid()
       const recipient = await createKeyAgreementDid()
@@ -740,6 +1022,75 @@ describe('DidCommV2Envelope', () => {
       expect(plaintextMessage.to).toEqual([recipient.did])
     })
 
+    it('names a signer that uses the short form of its did:peer:4 by the long form', async () => {
+      const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+      const { didState } = await agent.dids.create<PeerDidNumAlgo4CreateOptions>({
+        method: 'peer',
+        didDocument: new DidDocumentBuilder('')
+          .addAuthentication(
+            getEd25519VerificationKey2018({
+              id: '#key-1',
+              publicJwk: Kms.PublicJwk.fromPublicJwk(publicJwk) as Kms.PublicJwk<Kms.Ed25519PublicJwk>,
+              controller: '#id',
+            })
+          )
+          .build(),
+        options: {
+          numAlgo: PeerDidNumAlgo.ShortFormAndLongForm,
+          keys: [{ didDocumentRelativeKeyId: '#key-1', kmsKeyId: keyId }],
+        },
+      })
+      if (!didState.did) throw new Error(`Unable to create did: ${JSON.stringify(didState)}`)
+      const shortFormDid = getShortFormDidPeer4(didState.did)
+      const signed = await agent.dependencyManager
+        .resolve(DidCommV2EnvelopeService)
+        .signPlaintext(
+          agent.context,
+          { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, from: shortFormDid },
+          { key: { keyId }, kid: `${shortFormDid}#key-1`, alg: 'EdDSA' }
+        )
+
+      const { plaintextMessage, signerDid } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpackSigned(agent.context, signed)
+
+      expect(signerDid).toBe(didState.did)
+      expect(plaintextMessage.from).toBe(didState.did)
+    })
+
+    it.each([
+      ['a path', '/keys/1'],
+      ['a query', '?key=1'],
+    ])('verifies a signed message whose authentication method id has %s', async (_, id) => {
+      const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+      const { didState } = await agent.dids.create<PeerDidNumAlgo4CreateOptions>({
+        method: 'peer',
+        didDocument: new DidDocumentBuilder('')
+          .addAuthentication(
+            getEd25519VerificationKey2018({
+              id,
+              publicJwk: Kms.PublicJwk.fromPublicJwk(publicJwk) as Kms.PublicJwk<Kms.Ed25519PublicJwk>,
+              controller: '#id',
+            })
+          )
+          .build(),
+        options: {
+          numAlgo: PeerDidNumAlgo.ShortFormAndLongForm,
+          keys: [{ didDocumentRelativeKeyId: id, kmsKeyId: keyId }],
+        },
+      })
+      if (!didState.did) throw new Error(`Unable to create did: ${JSON.stringify(didState)}`)
+      const signed = await signWithDid(didState.did, { from: didState.did })
+      expect(signed.signatures[0].header?.kid).toBe(`${didState.did}${id}`)
+
+      const { plaintextMessage, signerDid } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpackSigned(agent.context, signed)
+
+      expect(signerDid).toBe(didState.did)
+      expect(plaintextMessage.from).toBe(didState.did)
+    })
+
     it.each([
       { case: 'is absent', to: undefined },
       { case: 'names only another DID', to: ['did:example:someone-else'] },
@@ -751,6 +1102,73 @@ describe('DidCommV2Envelope', () => {
 
       await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
         /signed and encrypted message 'to' does not contain the DID/
+      )
+    })
+
+    const packAnoncryptTo = (
+      payload: DidCommV2PlaintextMessage | DidCommV2EncryptedMessage,
+      recipient: Awaited<ReturnType<typeof createKeyAgreementDid>>
+    ) =>
+      agent.dependencyManager
+        .resolve(DidCommV2EnvelopeService)
+        .packAnoncrypt(agent.context, JsonEncoder.toUint8Array(payload), {
+          recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+        })
+
+    it('unwraps an authcrypt envelope nested in an anoncrypt one (protect_sender)', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const authcrypted = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      const encrypted = await packAnoncryptTo(authcrypted, recipient)
+
+      const { authenticatedSenderDid, plaintextMessage, senderKey } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(authenticatedSenderDid).toBe(sender.did)
+      expect(plaintextMessage['@type']).toBe(DidCommTrustPingMessage.type.messageTypeUri)
+      expect(plaintextMessage.from).toBe(sender.did)
+      expect(senderKey?.fingerprint).toBe(sender.publicJwk.fingerprint)
+    })
+
+    it('rejects an anoncrypt envelope nested in an anoncrypt one', async () => {
+      const recipient = await createKeyAgreementDid()
+      const inner = await packAnoncryptTo(
+        { id: utils.uuid(), type: DidCommTrustPingMessage.type.messageTypeUri, to: [recipient.did] },
+        recipient
+      )
+      const encrypted = await packAnoncryptTo(inner, recipient)
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'only accepts an authcrypt envelope nested in an anoncrypt envelope'
+      )
+    })
+
+    it('rejects an envelope nested in an authcrypt one', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const inner = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      const encrypted = await agent.dependencyManager
+        .resolve(DidCommV2EnvelopeService)
+        .pack(agent.context, JsonEncoder.toUint8Array(inner), {
+          senderKey: sender.publicJwk,
+          senderKeySkid: sender.didUrl,
+          recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+        })
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'only accepts an authcrypt envelope nested in an anoncrypt envelope'
+      )
+    })
+
+    it('rejects anoncrypt(anoncrypt(authcrypt)) nesting', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const authcrypted = await packAuthcrypt({ from: sender.did, to: [recipient.did] }, sender, recipient)
+      const encrypted = await packAnoncryptTo(await packAnoncryptTo(authcrypted, recipient), recipient)
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        'only accepts an authcrypt envelope nested in an anoncrypt envelope'
       )
     })
 

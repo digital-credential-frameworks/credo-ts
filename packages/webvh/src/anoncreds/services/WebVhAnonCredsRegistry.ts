@@ -24,15 +24,16 @@ import {
   type AgentContext,
   CredoError,
   DidRepository,
+  getDidDocumentKeyForVerificationMethod,
   getPublicJwkFromVerificationMethod,
   JsonTransformer,
   Kms,
-  keyDidEd25519,
   MultiBaseEncoder,
   MultiHashEncoder,
   type Proof,
   parseDid,
   TypedArrayEncoder,
+  toAbsoluteDidUrl,
   type VerificationMethod,
   W3cDataIntegrityApi,
   type W3cDataIntegritySingleProofSecuredDocument,
@@ -835,10 +836,6 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
       throw new CredoError(`No did document stored on the did record for issuer ${issuerId}`)
     }
 
-    // Relative references ('#key-1') are valid within a did document, but a proof's
-    // verificationMethod must resolve on its own, so we always return an absolute did url.
-    const toAbsoluteId = (id: string) => (id.startsWith('#') ? `${didDocument.id}${id}` : id)
-
     // Multikey and JsonWebKey2020 can hold any key type, so check the key itself: eddsa-jcs-2022
     // can only sign with Ed25519.
     const isEd25519 = (method: VerificationMethod) => {
@@ -852,7 +849,7 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
     if (explicitVerificationMethod) {
       let method: VerificationMethod
       try {
-        method = didDocument.dereferenceKey(explicitVerificationMethod, [ATTESTED_RESOURCE_PROOF_PURPOSE])
+        method = didDocument.getVerificationMethod(explicitVerificationMethod, [ATTESTED_RESOURCE_PROOF_PURPOSE])
       } catch (error) {
         throw new CredoError(
           `Verification method '${explicitVerificationMethod}' is not authorized for '${ATTESTED_RESOURCE_PROOF_PURPOSE}' in the did document of issuer ${issuerId}`,
@@ -866,18 +863,18 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
         )
       }
 
-      return toAbsoluteId(method.id)
+      // A proof's verificationMethod must resolve on its own, so a relative id is made absolute
+      return toAbsoluteDidUrl(didDocument.id, method.id)
     }
 
     const authorizedMethods = didDocument
-      .findVerificationMethodsByTypeAndPurpose(keyDidEd25519.supportedVerificationMethodTypes, [
-        ATTESTED_RESOURCE_PROOF_PURPOSE,
-      ])
-      .filter(isEd25519)
-      .sort((a, b) => Number(b.type === 'Multikey') - Number(a.type === 'Multikey'))
-    const authorizedIds = authorizedMethods.map((method) => toAbsoluteId(method.id))
+      .findPublicKeysByPurpose([ATTESTED_RESOURCE_PROOF_PURPOSE])
+      .filter(({ publicJwk }) => publicJwk.is(Kms.Ed25519PublicJwk))
+      .sort(
+        (a, b) => Number(b.verificationMethod.type === 'Multikey') - Number(a.verificationMethod.type === 'Multikey')
+      )
 
-    if (authorizedIds.length === 0) {
+    if (authorizedMethods.length === 0) {
       throw new CredoError(
         `No Ed25519 verification method authorized for '${ATTESTED_RESOURCE_PROOF_PURPOSE}' found in the did document of issuer ${issuerId}`
       )
@@ -886,10 +883,12 @@ export class WebVhAnonCredsRegistry implements AnonCredsRegistry {
     // Prefer a verification method this agent holds the key for. Did records created before keys
     // were tracked have none, and signing those still resolves the key id from the public key, so
     // the first authorized method remains the fallback rather than an error.
-    return (
-      authorizedIds.find((id) => didRecord.keys?.some((key) => id.endsWith(key.didDocumentRelativeKeyId))) ??
-      authorizedIds[0]
-    )
+    const method =
+      authorizedMethods.find(({ verificationMethod }) =>
+        getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, didRecord.keys)
+      ) ?? authorizedMethods[0]
+
+    return method.verificationMethodId
   }
 }
 

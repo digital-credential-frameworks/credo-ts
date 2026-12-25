@@ -6,6 +6,7 @@ import { DID_V1 } from './did_v1'
 import { ED25519_2020_V1 } from './ed25519_2020_v1'
 import { ED25519_V1 } from './ed25519_v1'
 import { JWK_V1 } from './jwk_v1'
+import { JWS_2020_V1 } from './jws_2020_v1'
 import { LINKED_VP_V1 } from './linkedvp_v1'
 import { MULTIKEY_V1 } from './multikey_v1'
 import { ODRL } from './odrl'
@@ -15,6 +16,7 @@ import { SECP256K1_V1 } from './secp256k1_v1'
 import { SECURITY_V1 } from './security_v1'
 import { SECURITY_V2 } from './security_v2'
 import { PRESENTATION_SUBMISSION } from './submission'
+import { UNDEFINED_TERMS_V2 } from './undefined_terms_v2'
 import { VC_REVOCATION_LIST_2020 } from './vc_revocation_list_2020'
 import { X25519_V1 } from './X25519_v1'
 
@@ -25,10 +27,12 @@ export const DEFAULT_CONTEXTS = {
   'https://w3id.org/security/suites/ed25519-2018/v1': ED25519_V1,
   'https://w3id.org/security/suites/ed25519-2020/v1': ED25519_2020_V1,
   'https://w3id.org/security/suites/secp256k1-2019/v1': SECP256K1_V1,
+  'https://w3id.org/security/suites/jws-2020/v1': JWS_2020_V1,
   'https://w3id.org/security/multikey/v1': MULTIKEY_V1,
   'https://w3id.org/security/jwk/v1': JWK_V1,
   'https://www.w3.org/2018/credentials/v1': CREDENTIALS_V1,
   'https://www.w3.org/ns/credentials/v2': CREDENTIALS_V2,
+  'https://www.w3.org/ns/credentials/undefined-terms/v2': UNDEFINED_TERMS_V2,
   'https://www.w3.org/ns/cid/v1': CID_V1,
   'https://w3id.org/did/v1': DID_V1,
   'https://www.w3.org/ns/did/v1': DID_V1,

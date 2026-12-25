@@ -72,6 +72,7 @@ describe('DidCommConnectionsModule', () => {
         id: 'https://didcomm.org/did-rotate/1.0',
         roles: [DidCommDidRotateRole.RotatingParty, DidCommDidRotateRole.ObservingParty],
       }),
+      new DidCommProtocol({ id: 'https://didcomm.org/trust_ping/1.0', roles: ['sender', 'receiver'] }),
     ])
   })
 })

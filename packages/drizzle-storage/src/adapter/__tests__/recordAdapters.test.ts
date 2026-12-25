@@ -227,7 +227,11 @@ const testCases: AdapterTestCase[] = [
   {
     name: 'W3cV2CredentialRecord',
     drizzleRecord: w3cV2CredentialDrizzleRecord,
-    createRecord: () => new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoEs256DidJwkJwtVc }] }),
+    createRecord: () => {
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoEs256DidJwkJwtVc }] })
+      record.setTags({ expandedTypes: ['https://expanded.tag#1'] })
+      return record
+    },
     // Only set for data integrity credentials
     unsetColumns: ['cryptosuites'],
   },
@@ -324,6 +328,8 @@ const testCases: AdapterTestCase[] = [
         sentTime: '2026-01-01T00:00:00.000Z',
         threadId: 'thread-id',
         parentThreadId: 'parent-thread-id',
+        protocolVersion: 'v2',
+        lang: 'en',
       }),
   },
   {

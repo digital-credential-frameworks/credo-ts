@@ -1,15 +1,14 @@
 import type { SdJwtVcRecord } from '@credo-ts/core'
 import { CredoError, DidsApi, JwsService, JwtPayload, Kms, TypedArrayEncoder, utils } from '@credo-ts/core'
-import type { AuthorizationServerMetadata, Jwk, JwtSigner, SignJwtCallback } from '@openid4vc/oauth2'
+import type { AuthorizationServerMetadata, SignJwsCallback } from '@openid4vc/oauth2'
 import {
   clientAuthenticationDynamic,
   createDpopHeadersForRequest,
-  decodeJwt,
-  jwtHeaderFromJwtSigner,
   Oauth2AuthorizationServer,
   Oauth2Client,
 } from '@openid4vc/oauth2'
 import { AuthorizationFlow } from '@openid4vc/openid4vci'
+import { decodeJwt, type Jwk, type JwsSigner, jwsHeaderFromSigner, signJwt } from '@owf/jose'
 import { randomUUID } from 'crypto'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
@@ -177,28 +176,23 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       },
     })
     const idpServerJwk = Kms.PublicJwk.fromPublicJwk(idpServerKey.publicJwk)
-    const idpSignJwt: SignJwtCallback = async (_signer, { header, payload }) => {
-      const jwsService = issuer.agent.dependencyManager.resolve(JwsService)
-      const compact = await jwsService.createJwsCompact(issuer.agent.context, {
-        key: { keyId: idpServerKey.keyId },
-        payload: JwtPayload.fromJson(payload),
-        protectedHeaderOptions: {
-          ...header,
-          jwk: undefined,
-          alg: 'ES256',
-          kid: 'first',
-        },
+    const idpSignJws: SignJwsCallback = async (_signer, { signingInputBytes }) => {
+      const { signature } = await issuer.agent.kms.sign({
+        keyId: idpServerKey.keyId,
+        algorithm: 'ES256',
+        data: signingInputBytes,
+        expectedPublicJwk: idpServerKey.publicJwk,
       })
 
       return {
-        jwt: compact,
+        signature: TypedArrayEncoder.toBase64Url(signature),
         signerJwk: idpServerKey.publicJwk as Jwk,
       }
     }
     const idpServer = new Oauth2AuthorizationServer({
       callbacks: {
         ...getOid4vcCallbacks(issuer.agent.context),
-        signJwt: idpSignJwt,
+        signJws: idpSignJws,
       },
     })
 
@@ -247,7 +241,7 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       }
 
       if (
-        TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64Url(authorizationHeader[1])) !==
+        TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64(authorizationHeader[1])) !==
         `${idpClientId}:${idpClientSecret}`
       ) {
         return res.status(401).json({
@@ -290,15 +284,10 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       }
 
       // Create id_token
-      const signer = {
-        method: 'jwk',
-        publicJwk: idpServerJwk.toJson() as Jwk,
-        alg: 'ES256',
-      } satisfies JwtSigner
+      const signer = { method: 'custom', alg: 'ES256', kid: 'first' } satisfies JwsSigner
 
       const header = {
-        ...jwtHeaderFromJwtSigner(signer),
-        alg: 'ES256',
+        ...jwsHeaderFromSigner(signer),
         typ: 'JWT',
       }
 
@@ -313,10 +302,7 @@ describe('OpenId4Vc (Chained Authorization)', () => {
         website: 'https://example.com',
       }
 
-      const { jwt } = await idpSignJwt(signer, {
-        header,
-        payload,
-      })
+      const { jwt } = await signJwt({ header, payload, signer, signJwsCallback: idpSignJws })
 
       const accessToken = await issuer.agent.dependencyManager
         .resolve(JwsService)
@@ -518,28 +504,23 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       },
     })
     const idpServerJwk = Kms.PublicJwk.fromPublicJwk(idpServerKey.publicJwk)
-    const idpSignJwt: SignJwtCallback = async (_signer, { header, payload }) => {
-      const jwsService = issuer.agent.dependencyManager.resolve(JwsService)
-      const compact = await jwsService.createJwsCompact(issuer.agent.context, {
-        key: { keyId: idpServerKey.keyId },
-        payload: JwtPayload.fromJson(payload),
-        protectedHeaderOptions: {
-          ...header,
-          jwk: undefined,
-          alg: 'ES256',
-          kid: 'first',
-        },
+    const idpSignJws: SignJwsCallback = async (_signer, { signingInputBytes }) => {
+      const { signature } = await issuer.agent.kms.sign({
+        keyId: idpServerKey.keyId,
+        algorithm: 'ES256',
+        data: signingInputBytes,
+        expectedPublicJwk: idpServerKey.publicJwk,
       })
 
       return {
-        jwt: compact,
+        signature: TypedArrayEncoder.toBase64Url(signature),
         signerJwk: idpServerKey.publicJwk as Jwk,
       }
     }
     const idpServer = new Oauth2AuthorizationServer({
       callbacks: {
         ...getOid4vcCallbacks(issuer.agent.context),
-        signJwt: idpSignJwt,
+        signJws: idpSignJws,
       },
     })
 
@@ -588,7 +569,7 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       }
 
       if (
-        TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64Url(authorizationHeader[1])) !==
+        TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64(authorizationHeader[1])) !==
         `${idpClientId}:${idpClientSecret}`
       ) {
         return res.status(401).json({
@@ -598,15 +579,10 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       }
 
       // Create id_token
-      const signer = {
-        method: 'jwk',
-        publicJwk: idpServerJwk.toJson() as Jwk,
-        alg: 'ES256',
-      } satisfies JwtSigner
+      const signer = { method: 'custom', alg: 'ES256', kid: 'first' } satisfies JwsSigner
 
       const header = {
-        ...jwtHeaderFromJwtSigner(signer),
-        alg: 'ES256',
+        ...jwsHeaderFromSigner(signer),
         typ: 'JWT',
       }
 
@@ -621,10 +597,7 @@ describe('OpenId4Vc (Chained Authorization)', () => {
         website: 'https://example.com',
       }
 
-      const { jwt } = await idpSignJwt(signer, {
-        header,
-        payload,
-      })
+      const { jwt } = await signJwt({ header, payload, signer, signJwsCallback: idpSignJws })
 
       return res.json(
         await idpServer.createAccessTokenResponse({
@@ -634,11 +607,7 @@ describe('OpenId4Vc (Chained Authorization)', () => {
           expiresInSeconds: 5000,
           subject: 'externalIdpSubject',
           scope: 'MappedUniversityDegreeCredential openid',
-          signer: {
-            method: 'jwk',
-            publicJwk: idpServerJwk.toJson() as Jwk,
-            alg: 'ES256',
-          },
+          signer: { method: 'custom', alg: 'ES256', kid: 'first' },
           additionalAccessTokenResponsePayload: {
             id_token: jwt,
           },

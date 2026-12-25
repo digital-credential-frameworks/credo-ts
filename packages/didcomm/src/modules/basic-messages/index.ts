@@ -1,6 +1,7 @@
 export * from './DidCommBasicMessageEvents'
 export * from './DidCommBasicMessageRole'
 export * from './DidCommBasicMessagesApi'
+export * from './DidCommBasicMessagesApiOptions'
 export * from './DidCommBasicMessagesModule'
 export * from './DidCommBasicMessagesModuleConfig'
 export * from './protocol'

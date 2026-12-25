@@ -1,8 +1,9 @@
 import type { SdJwtVcRecord } from '@credo-ts/core'
-import { CredoError, DidsApi, JwsService, JwtPayload, Kms, TypedArrayEncoder } from '@credo-ts/core'
-import type { AuthorizationServerMetadata, Jwk, JwtSigner, SignJwtCallback } from '@openid4vc/oauth2'
-import { jwtHeaderFromJwtSigner, Oauth2AuthorizationServer } from '@openid4vc/oauth2'
+import { CredoError, DidsApi, Kms, TypedArrayEncoder } from '@credo-ts/core'
+import type { AuthorizationServerMetadata, SignJwsCallback } from '@openid4vc/oauth2'
+import { Oauth2AuthorizationServer } from '@openid4vc/oauth2'
 import { AuthorizationFlow } from '@openid4vc/openid4vci'
+import { type Jwk, type JwsSigner, jwsHeaderFromSigner, signJwt } from '@owf/jose'
 import { randomUUID } from 'crypto'
 import express, { type Express } from 'express'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
@@ -134,18 +135,18 @@ describe('OpenId4Vc (Wallet Initiated Issuance)', () => {
       type: { kty: 'EC', crv: 'P-256' },
     })
     const idpServerJwk = Kms.PublicJwk.fromPublicJwk(idpServerKey.publicJwk)
-    const idpSignJwt: SignJwtCallback = async (_signer, { header, payload }) => {
-      const jwsService = issuer.agent.dependencyManager.resolve(JwsService)
-      const compact = await jwsService.createJwsCompact(issuer.agent.context, {
-        key: { keyId: idpServerKey.keyId },
-        payload: JwtPayload.fromJson(payload),
-        protectedHeaderOptions: { ...header, jwk: undefined, alg: 'ES256', kid: 'first' },
+    const idpSignJws: SignJwsCallback = async (_signer, { signingInputBytes }) => {
+      const { signature } = await issuer.agent.kms.sign({
+        keyId: idpServerKey.keyId,
+        algorithm: 'ES256',
+        data: signingInputBytes,
+        expectedPublicJwk: idpServerKey.publicJwk,
       })
 
-      return { jwt: compact, signerJwk: idpServerKey.publicJwk as Jwk }
+      return { signature: TypedArrayEncoder.toBase64Url(signature), signerJwk: idpServerKey.publicJwk as Jwk }
     }
     const idpServer = new Oauth2AuthorizationServer({
-      callbacks: { ...getOid4vcCallbacks(issuer.agent.context), signJwt: idpSignJwt },
+      callbacks: { ...getOid4vcCallbacks(issuer.agent.context), signJws: idpSignJws },
     })
 
     const idpApp = express()
@@ -180,19 +181,17 @@ describe('OpenId4Vc (Wallet Initiated Issuance)', () => {
       if (
         authorizationHeader?.[0] !== 'Basic' ||
         authorizationHeader.length !== 2 ||
-        TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64Url(authorizationHeader[1])) !==
+        TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64(authorizationHeader[1])) !==
           `${idpClientId}:${idpClientSecret}`
       ) {
         return res.status(401).json({ error: 'invalid_client', error_description: 'Invalid authorization header' })
       }
 
-      const signer = {
-        method: 'jwk',
-        publicJwk: idpServerJwk.toJson() as Jwk,
-        alg: 'ES256',
-      } satisfies JwtSigner
-      const { jwt } = await idpSignJwt(signer, {
-        header: { ...jwtHeaderFromJwtSigner(signer), alg: 'ES256', typ: 'JWT' },
+      const signer = { method: 'custom', alg: 'ES256', kid: 'first' } satisfies JwsSigner
+      const { jwt } = await signJwt({
+        signer,
+        signJwsCallback: idpSignJws,
+        header: { ...jwsHeaderFromSigner(signer), typ: 'JWT' },
         payload: {
           iss: 'http://localhost:4747',
           aud: [idpClientId],

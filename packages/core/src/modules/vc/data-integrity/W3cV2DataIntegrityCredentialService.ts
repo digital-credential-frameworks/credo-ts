@@ -3,12 +3,20 @@ import { TrustedIssuerContext } from '../../../agent/TrustedIssuerContext'
 import { CredoError } from '../../../error'
 import { injectable } from '../../../plugins'
 import { JsonTransformer, MessageValidator } from '../../../utils'
+import { asArray } from '../../../utils/array'
+import { areObjectsEqual } from '../../../utils/objectEquality'
+import { DidsApi, getPublicJwkFromVerificationMethod } from '../../dids'
 import {
   createW3cDataIntegrityCredoError as createDataIntegrityCredoError,
+  createProofVerificationIssue,
+  W3cDataIntegrityCryptosuiteRegistry as DataIntegrityCryptosuiteRegistry,
   type W3cDataIntegrityIssueList as DataIntegrityIssueList,
   W3cDataIntegrityProofService as DataIntegrityProofService,
+  type W3cDataIntegrityProofSet as DataIntegrityProofSet,
 } from '../../w3c-di/internal'
 import { CREDENTIALS_CONTEXT_V2_URL } from '../constants'
+import { JsonLdModuleConfig } from '../jsonld/JsonLdModuleConfig'
+import jsonld from '../jsonld/jsonld'
 import { ClaimFormat } from '../models/ClaimFormat'
 import { W3cV2Credential } from '../models/credential/W3cV2Credential'
 import type { W3cV2VerifiableCredential } from '../models/credential/W3cV2VerifiableCredential'
@@ -81,6 +89,21 @@ export class W3cV2DataIntegrityCredentialService {
     })
   }
 
+  /**
+   * The expanded JSON-LD types of the credential, as a DCQL `ldp_vc` query names them in `type_values`.
+   */
+  public async getExpandedTypesForCredential(
+    agentContext: AgentContext,
+    credential: W3cV2DataIntegrityVerifiableCredential
+  ): Promise<string[]> {
+    const { proof: _proof, ...unsecuredCredential } = credential.securedCredential
+    const [expandedCredential] = await jsonld.expand(unsecuredCredential, {
+      documentLoader: agentContext.dependencyManager.resolve(JsonLdModuleConfig).documentLoader(agentContext),
+    })
+
+    return asArray((expandedCredential?.['@type'] as string | string[] | undefined) ?? [])
+  }
+
   public async verifyCredential(
     agentContext: AgentContext,
     options: W3cV2DiVerifyCredentialOptions
@@ -98,6 +121,19 @@ export class W3cV2DataIntegrityCredentialService {
 
     if (!verificationResult.verified) {
       return this.invalidResult(verificationResult.errors, 'credential')
+    }
+
+    // The JCS cryptosuites also verify a credential with contexts that were added after signing
+    const hasUncoveredContext = asArray(securedCredential.proof as DataIntegrityProofSet).some(
+      (proof) =>
+        proof['@context'] !== undefined &&
+        !areObjectsEqual(asArray(securedCredential['@context']), asArray(proof['@context']))
+    )
+    if (hasUncoveredContext) {
+      return this.invalidResult(
+        [createProofVerificationIssue('The @context has a value that the proof does not cover')],
+        'credential'
+      )
     }
 
     const contextResult = await this.contextValidator.validate(agentContext, securedCredential)
@@ -177,7 +213,9 @@ export class W3cV2DataIntegrityCredentialService {
       unsecuredDocument: unsecuredPresentation,
       verificationMethod: options.verificationMethod,
       proofPurpose: 'authentication',
-      cryptosuite: options.cryptosuite,
+      cryptosuite:
+        options.cryptosuite ??
+        (await this.getCryptosuiteForVerificationMethod(agentContext, options.verificationMethod)),
       challenge: options.challenge,
       domain: options.domain,
     })
@@ -195,6 +233,24 @@ export class W3cV2DataIntegrityCredentialService {
       securedPresentation,
       resolvedPresentation: JsonTransformer.fromJSON(securedPresentation, W3cV2Presentation, { validate: false }),
     })
+  }
+
+  // FIXME: a verifier's supported cryptosuites should narrow this choice
+  private async getCryptosuiteForVerificationMethod(agentContext: AgentContext, verificationMethodId: string) {
+    const { verificationMethod } = await agentContext.dependencyManager
+      .resolve(DidsApi)
+      .dereferenceVerificationMethod(verificationMethodId)
+
+    const [cryptosuite] = agentContext.dependencyManager
+      .resolve(DataIntegrityCryptosuiteRegistry)
+      .getAllByPublicJwkType(getPublicJwkFromVerificationMethod(verificationMethod))
+    if (!cryptosuite) {
+      throw new CredoError(
+        `No Data Integrity cryptosuite supports the key of verification method '${verificationMethodId}'`
+      )
+    }
+
+    return cryptosuite.cryptosuite
   }
 
   public async verifyPresentation(

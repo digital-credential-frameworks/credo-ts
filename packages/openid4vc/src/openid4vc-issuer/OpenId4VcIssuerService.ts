@@ -2,6 +2,8 @@ import {
   AgentContext,
   ClaimFormat,
   CredoError,
+  DidJwk,
+  type DistributiveOmit,
   EventEmitter,
   injectable,
   JwsService,
@@ -14,6 +16,7 @@ import {
   type Query,
   type QueryOptions,
   SdJwtVcApi,
+  type SdJwtVcHolderBinding,
   TypedArrayEncoder,
   utils,
   W3cCredentialService,
@@ -23,11 +26,6 @@ import {
   type AccessTokenProfileJwtPayload,
   type AuthorizationServerMetadata,
   authorizationCodeGrantIdentifier,
-  calculateJwkThumbprint,
-  HashAlgorithm,
-  type Jwk,
-  type JwtSignerJwk,
-  type JwtSignerWithJwk,
   Oauth2AuthorizationServer,
   Oauth2Client,
   Oauth2ErrorCodes,
@@ -53,6 +51,7 @@ import {
   Openid4vciVersion,
   type ParseCredentialRequestReturn,
 } from '@openid4vc/openid4vci'
+import { calculateJwkThumbprint, type Jwk, type JwsSignerJwk, type JwsSignerWithJwk } from '@owf/jose'
 import { OpenId4VcVerifierApi } from '../openid4vc-verifier'
 import type {
   OpenId4VciCredentialConfigurationSupportedWithFormats,
@@ -82,7 +81,7 @@ import {
   decodeJwtIssuer,
   encodeJwtIssuer,
   getJwkSignerKey,
-  getPublicJwkFromDid,
+  getPublicJwkFromDidUrl,
   getPublishedJwk,
   getThumbprintKid,
   supportedResponseEncryptionContentAlgorithms,
@@ -117,6 +116,7 @@ import type {
   OpenId4VciReceiveNotificationOptions,
   OpenId4VciSignCredentials,
   OpenId4VciSignW3cCredentials,
+  OpenId4VciVerifiedRequestHandlerOptions,
   OpenId4VcUpdateIssuanceSessionWithLockOptions,
   OpenId4VcUpdateIssuerOptions,
 } from './OpenId4VcIssuerServiceOptions'
@@ -714,6 +714,14 @@ export class OpenId4VcIssuerService {
       credentialConfigurationId,
     })
 
+    await this.handleVerifiedRequest(agentContext, {
+      type: 'credentialRequest',
+      issuanceSession,
+      credentialRequest,
+      credentialConfigurationId,
+      holderBinding: verifiedCredentialRequestProofs,
+    })
+
     const mapper =
       options.credentialRequestToCredentialMapper ?? this.openId4VcIssuerConfig.credentialRequestToCredentialMapper
 
@@ -809,6 +817,7 @@ export class OpenId4VcIssuerService {
         issuanceSession,
         credentialConfiguration,
         expectedLength: verifiedCredentialRequestProofs.keys.length,
+        holderBinding: verifiedCredentialRequestProofs,
       })
 
       const openId4VciVersion = getOpenId4VciVersion(issuanceSession, parsedCredentialRequest)
@@ -987,6 +996,7 @@ export class OpenId4VcIssuerService {
         issuanceSession,
         credentialConfiguration,
         expectedLength: transaction.numberOfCredentials,
+        holderBinding: transaction.holderBinding,
       })
 
       const notificationId = this.openId4VcIssuerConfig.enableNotificationEndpoint ? utils.uuid() : undefined
@@ -1270,16 +1280,13 @@ export class OpenId4VcIssuerService {
           }
         }),
         proofType: 'attestation',
-
-        // It's up to the credential request mapper to ensure we trust the key attestation signer
-        // For x5c it's kinda covered already.
-        keyAttestation,
+        keyAttestation: { ...keyAttestation, jwt: keyAttestationJwt },
       }
     }
 
     if (proofType === 'jwt') {
       let firstNonce: string | undefined
-      const proofSigners: Array<(JwtSignerWithJwk & { method: 'did' }) | JwtSignerJwk> = []
+      const proofSigners: Array<(JwsSignerWithJwk & { method: 'did' }) | JwsSignerJwk> = []
 
       for (const jwt of proofValue) {
         const { signer, payload, header, keyAttestation } = await vcIssuer.verifyCredentialRequestJwtProof({
@@ -1411,7 +1418,7 @@ export class OpenId4VcIssuerService {
           })
         }
 
-        if (keyAttestation) {
+        if (keyAttestation && header.key_attestation) {
           return {
             proofType: 'jwt',
             bindingMethod: 'jwk',
@@ -1421,14 +1428,14 @@ export class OpenId4VcIssuerService {
                 jwk: Kms.PublicJwk.fromUnknown(attestedKey),
               }
             }),
-            keyAttestation,
+            keyAttestation: { ...keyAttestation, jwt: header.key_attestation },
           }
         }
         proofSigners.push(signer)
       }
 
       if (proofSigners[0].method === 'did') {
-        const signers = proofSigners as Array<JwtSignerWithJwk & { method: 'did' }>
+        const signers = proofSigners as Array<JwsSignerWithJwk & { method: 'did' }>
         return {
           proofType: 'jwt',
           bindingMethod: 'did',
@@ -1443,7 +1450,7 @@ export class OpenId4VcIssuerService {
       return {
         proofType: 'jwt',
         bindingMethod: 'jwk',
-        keys: (proofSigners as JwtSignerJwk[]).map((signer) => {
+        keys: (proofSigners as JwsSignerJwk[]).map((signer) => {
           return {
             method: 'jwk',
             jwk: Kms.PublicJwk.fromUnknown(signer.publicJwk),
@@ -2007,7 +2014,7 @@ export class OpenId4VcIssuerService {
 
     const dpopJkt = options.dpop
       ? await calculateJwkThumbprint({
-          hashAlgorithm: HashAlgorithm.Sha256,
+          hashAlgorithm: 'sha-256',
           hashCallback: getOid4vcCallbacks(agentContext).hash,
           jwk: options.dpop.jwk,
         })
@@ -2386,6 +2393,36 @@ export class OpenId4VcIssuerService {
     })
   }
 
+  /**
+   * Calls the `verifiedRequestHandler`, if configured. When it rejects the request, its error response is thrown, after
+   * moving the session to `Error` if the handler ends the session.
+   */
+  public async handleVerifiedRequest(
+    agentContext: AgentContext,
+    request: DistributiveOmit<OpenId4VciVerifiedRequestHandlerOptions, 'agentContext'>
+  ) {
+    const verifiedRequestHandler = this.openId4VcIssuerConfig.verifiedRequestHandler
+    if (!verifiedRequestHandler) return
+
+    const result = await verifiedRequestHandler({ ...request, agentContext })
+    if (!result) {
+      throw new Oauth2ServerErrorResponseError(
+        { error: Oauth2ErrorCodes.ServerError },
+        { internalMessage: 'verifiedRequestHandler returned no result', status: 500 }
+      )
+    }
+    if (result.success) return
+
+    if (!result.endSession) throw new OpenId4VcIssuanceSessionStateError(result.errorResponse)
+
+    await this.updateStateToError(
+      agentContext,
+      request.issuanceSession,
+      result.errorResponse.error_description ?? result.errorResponse.error
+    )
+    throw new Oauth2ServerErrorResponseError(result.errorResponse)
+  }
+
   public emitStateChangedEvent(
     agentContext: AgentContext,
     issuanceSession: OpenId4VcIssuanceSessionRecord,
@@ -2606,12 +2643,14 @@ export class OpenId4VcIssuerService {
       issuanceSession: OpenId4VcIssuanceSessionRecord
       credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
       expectedLength: number
+      // Not stored on deferred transactions created before 0.6.3
+      holderBinding?: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>
     }
   ): Promise<{
     credentials: string[] | Record<string, unknown>[]
     format: `${OpenId4VciCredentialFormatProfile}`
   }> {
-    const { credentialConfiguration, expectedLength } = options
+    const { credentialConfiguration, expectedLength, holderBinding } = options
 
     // NOTE: we may want to allow a mismatch between this (as there is a match batch length), but for now it needs to match
     if (signOptions.credentials.length !== expectedLength) {
@@ -2635,6 +2674,20 @@ export class OpenId4VcIssuerService {
     if (signOptions.format !== expectedClaimFormat) {
       throw new CredoError(
         `Invalid credential format returned by sign options. Expected '${expectedClaimFormat}', received '${signOptions.format}'.`
+      )
+    }
+
+    // Without binding methods in the metadata, key binding isn't required
+    const unboundIndex = holderBinding
+      ? findCredentialNotBoundToHolderBindingKey(
+          signOptions,
+          holderBinding,
+          credentialConfiguration.cryptographic_binding_methods_supported !== undefined
+        )
+      : -1
+    if (unboundIndex !== -1) {
+      throw new CredoError(
+        `Credential request to credential mapper returned credential ${unboundIndex}, which is not bound to 'holderBinding.keys[${unboundIndex}]'. Make sure to bind each credential to the holder binding key at the same index`
       )
     }
 
@@ -2725,7 +2778,7 @@ export class OpenId4VcIssuerService {
     options: OpenId4VciSignW3cCredentials['credentials'][number]
   ) {
     if (format === ClaimFormat.JwtVc) {
-      const publicJwk = await getPublicJwkFromDid(agentContext, options.verificationMethod)
+      const publicJwk = await getPublicJwkFromDidUrl(agentContext, options.verificationMethod)
       return await this.w3cCredentialService.signCredential(agentContext, {
         format: ClaimFormat.JwtVc,
         credential: options.credential,
@@ -2756,6 +2809,61 @@ export class OpenId4VcIssuerService {
       )
     }
   }
+}
+
+/**
+ * Index of the first credential to sign that is not bound to the holder binding key at the same index, or -1. When
+ * binding isn't required, a credential without a holder or subject DID is accepted too.
+ */
+function findCredentialNotBoundToHolderBindingKey(
+  signOptions: OpenId4VciSignCredentials,
+  holderBinding: VerifiedOpenId4VcCredentialHolderBinding<string | undefined>,
+  bindingRequired: boolean
+) {
+  type HolderBindingKey = VerifiedOpenId4VcCredentialHolderBinding['keys'][number]
+  const { keys } = holderBinding
+
+  const isBoundToKey = (holder: SdJwtVcHolderBinding | undefined, key: HolderBindingKey) => {
+    if (!holder) return !bindingRequired
+    // A did proof key also has a jwk, the key its DID resolved to
+    return holder.method === 'did' ? key.method === 'did' && key.didUrl === holder.didUrl : key.jwk.equals(holder.jwk)
+  }
+
+  // A W3C credential can be bound without a key, to the DID of a credential subject. A jwk proof key as a did:jwk.
+  const isSubjectOfKey = (credential: { credentialSubjectIds: string[] }, key: HolderBindingKey) => {
+    const subjectDids = credential.credentialSubjectIds.filter((subjectId) => subjectId.startsWith('did:'))
+    if (subjectDids.length === 0) return !bindingRequired
+
+    return subjectDids.some((subjectDid) =>
+      key.method === 'did'
+        ? parseDid(subjectDid).did === parseDid(key.didUrl).did
+        : subjectDid.startsWith('did:jwk:') && DidJwk.fromDid(subjectDid).publicJwk.equals(key.jwk)
+    )
+  }
+
+  if (signOptions.format === ClaimFormat.SdJwtDc) {
+    return signOptions.credentials.findIndex((credential, index) => !isBoundToKey(credential.holder, keys[index]))
+  }
+
+  if (signOptions.format === ClaimFormat.SdJwtW3cVc) {
+    return signOptions.credentials.findIndex((credential, index) =>
+      credential.holder
+        ? !isBoundToKey(credential.holder, keys[index])
+        : !isSubjectOfKey(credential.credential, keys[index])
+    )
+  }
+
+  if (signOptions.format === ClaimFormat.MsoMdoc) {
+    return signOptions.credentials.findIndex(
+      (credential, index) => !isBoundToKey({ method: 'jwk', jwk: credential.holderKey }, keys[index])
+    )
+  }
+
+  if (signOptions.format === ClaimFormat.JwtVc || signOptions.format === ClaimFormat.LdpVc) {
+    return signOptions.credentials.findIndex(({ credential }, index) => !isSubjectOfKey(credential, keys[index]))
+  }
+
+  throw new CredoError(`Unsupported credential format ${signOptions.format}`)
 }
 
 function getCredentialResponseEncryptionMetadata(agentContext: AgentContext, issuerRecord: OpenId4VcIssuerRecord) {

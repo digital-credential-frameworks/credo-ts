@@ -103,7 +103,10 @@ describe('E2E Pick Up protocol', () => {
     )
 
     const message = 'hello pickup V1'
-    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage(mediatorRecipientConnection.id, message)
+    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage({
+      connectionId: mediatorRecipientConnection.id,
+      content: message,
+    })
 
     await recipientAgent.didcomm.messagePickup.pickupMessages({
       connectionId: recipientMediatorConnection.id,
@@ -173,7 +176,10 @@ describe('E2E Pick Up protocol', () => {
     )
 
     const message = 'hello pickup V1'
-    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage(mediatorRecipientConnection.id, message)
+    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage({
+      connectionId: mediatorRecipientConnection.id,
+      content: message,
+    })
 
     const basicMessagePromise = waitForBasicMessageSubject(recipientBasicMessageReplay, {
       threadId,
@@ -245,7 +251,10 @@ describe('E2E Pick Up protocol', () => {
 
     const message = 'hello pickup V2'
 
-    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage(mediatorRecipientConnection.id, message)
+    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage({
+      connectionId: mediatorRecipientConnection.id,
+      content: message,
+    })
 
     // `pickupMessages` triggers the whole exchange, so subscribe to all events before calling it
     const [recipientReplay, mediatorReplay] = setupEventReplaySubjects(
@@ -349,7 +358,10 @@ describe('E2E Pick Up protocol', () => {
 
     const message = 'hello pickup V2'
 
-    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage(mediatorRecipientConnection.id, message)
+    const { threadId } = await mediatorAgent.didcomm.basicMessages.sendMessage({
+      connectionId: mediatorRecipientConnection.id,
+      content: message,
+    })
 
     const basicMessagePromise = waitForBasicMessageSubject(recipientBasicMessageReplay, {
       threadId,
@@ -424,16 +436,16 @@ describe('E2E Pick Up protocol', () => {
       })
 
     for (let i = 0; i < 11; i++) {
-      await mediatorAgent.didcomm.basicMessages.sendMessage(mediatorRecipientConnection.id, `hello pickup V4 ${i}`)
+      await mediatorAgent.didcomm.basicMessages.sendMessage({
+        connectionId: mediatorRecipientConnection.id,
+        content: `hello pickup V4 ${i}`,
+      })
     }
     expect(await queuedCount()).toBe(11)
 
     const [recipientBasicMessageReplay] = setupEventReplaySubjects(
       [recipientAgent],
-      [
-        DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-        DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-      ]
+      [DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
     )
     const basicMessagePromise = waitForBasicMessageSubject(recipientBasicMessageReplay, {
       content: 'hello pickup V4 10',

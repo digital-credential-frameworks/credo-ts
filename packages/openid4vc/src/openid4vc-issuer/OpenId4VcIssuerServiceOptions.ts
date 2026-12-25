@@ -8,7 +8,20 @@ import type {
   W3cCredential,
   W3cV2SignCredentialOptions,
 } from '@credo-ts/core'
-import type { AccessTokenProfileJwtPayload, RequestLike, TokenIntrospectionResponse } from '@openid4vc/oauth2'
+import type {
+  AccessTokenProfileJwtPayload,
+  AuthorizationChallengeRequest,
+  AuthorizationCodeGrantIdentifier,
+  AuthorizationRequest,
+  ClientAttestationJwtHeader,
+  ClientAttestationJwtPayload,
+  Oauth2AuthorizationServer,
+  Oauth2ErrorResponse,
+  PreAuthorizedCodeGrantIdentifier,
+  RefreshTokenGrantIdentifier,
+  RequestLike,
+  TokenIntrospectionResponse,
+} from '@openid4vc/oauth2'
 import type {
   OpenId4VcVerificationSessionRecord,
   OpenId4VpCreateAuthorizationRequestReturn,
@@ -690,10 +703,10 @@ export interface OpenId4VciCredentialRequestToCredentialMapperOptions {
 
   /**
    * Verified key binding material entries that should be included in the credential(s)
-   * A separate credential should be returned for each holder binding entry.
+   * A separate credential should be returned for each holder binding entry, bound to one of the `keys`.
    *
    * All keys and dids have a verified proof, or in the case a key attestation is provided
-   * are attested by a key attestation. Ensure the issuer of the key attestation is trusted.
+   * are attested by a key attestation. The signer of a key attestation is checked against the trusted issuers.
    */
   holderBinding: VerifiedOpenId4VcCredentialHolderBinding
 
@@ -744,6 +757,78 @@ export interface OpenId4VciDeferredCredentialRequestToCredentialMapperOptions {
 export type OpenId4VciDeferredCredentialRequestToCredentialMapper = (
   options: OpenId4VciDeferredCredentialRequestToCredentialMapperOptions
 ) => CanBePromise<OpenId4VciSignCredentials | OpenId4VciDeferredCredentials>
+
+// TODO: export from oid4vc-ts
+type AccessTokenRequest = ReturnType<Oauth2AuthorizationServer['parseAccessTokenRequest']>['accessTokenRequest']
+
+interface OpenId4VciVerifiedRequestHandlerOptionsBase {
+  agentContext: AgentContext
+
+  /**
+   * The issuance session of the request. It is not yet updated with the request.
+   */
+  issuanceSession: OpenId4VcIssuanceSessionRecord
+}
+
+interface OpenId4VciVerifiedAuthorizationServerRequestHandlerOptions
+  extends OpenId4VciVerifiedRequestHandlerOptionsBase {
+  /**
+   * The client attestation of the request, if Credo verified one.
+   */
+  clientAttestation?: {
+    jwt: string
+    header: ClientAttestationJwtHeader
+    payload: ClientAttestationJwtPayload
+  }
+
+  /**
+   * The DPoP key of the request, from its verified DPoP proof or its `dpop_jkt` parameter.
+   */
+  dpop?: {
+    jwkThumbprint: string
+  }
+}
+
+export type OpenId4VciVerifiedRequestHandlerOptions =
+  | (OpenId4VciVerifiedAuthorizationServerRequestHandlerOptions & {
+      type: 'pushedAuthorizationRequest'
+      authorizationRequest: AuthorizationRequest
+    })
+  | (OpenId4VciVerifiedAuthorizationServerRequestHandlerOptions & {
+      type: 'authorizationChallengeRequest'
+      authorizationChallengeRequest: AuthorizationChallengeRequest
+    })
+  | (OpenId4VciVerifiedAuthorizationServerRequestHandlerOptions & {
+      type: 'accessTokenRequest'
+      accessTokenRequest: AccessTokenRequest
+      grantType: PreAuthorizedCodeGrantIdentifier | AuthorizationCodeGrantIdentifier | RefreshTokenGrantIdentifier
+    })
+  | (OpenId4VciVerifiedRequestHandlerOptionsBase & {
+      type: 'credentialRequest'
+      credentialRequest: OpenId4VciCredentialRequest
+      credentialConfigurationId: string
+      holderBinding: VerifiedOpenId4VcCredentialHolderBinding
+    })
+
+export type OpenId4VciVerifiedRequestHandlerResult =
+  | { success: true }
+  | {
+      success: false
+
+      /**
+       * Whether the issuance session moves to `Error`. Otherwise it stays as it was, so the wallet can retry.
+       */
+      endSession: boolean
+
+      /**
+       * The OAuth error response the wallet gets.
+       */
+      errorResponse: Oauth2ErrorResponse
+    }
+
+export type OpenId4VciVerifiedRequestHandler = (
+  options: OpenId4VciVerifiedRequestHandlerOptions
+) => CanBePromise<OpenId4VciVerifiedRequestHandlerResult>
 
 export type OpenId4VciSignCredentials =
   | OpenId4VciSignSdJwtCredentials

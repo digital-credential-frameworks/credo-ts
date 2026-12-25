@@ -2,6 +2,7 @@ import { AgentContext, injectable } from '@credo-ts/core'
 
 import type { AskarStoreExportOptions, AskarStoreImportOptions, AskarStoreRotateKeyOptions } from './AskarApiOptions'
 import { AskarModuleConfig } from './AskarModuleConfig'
+import type { AskarPostgresCredentials } from './AskarStorageConfig'
 import { AskarStoreManager } from './AskarStoreManager'
 
 @injectable()
@@ -78,6 +79,16 @@ export class AskarApi {
    */
   public async deleteStore(): Promise<void> {
     await this.askarStoreManager.deleteStore(this.agentContext)
+  }
+
+  /**
+   * Sets the postgres credentials, e.g. a new IAM token or a rotated user. It applies to the open stores, including
+   * those of tenants, and to the stores opened later. Open connections keep working.
+   *
+   * @throws {AskarStoreError} if the store doesn't use postgres or setting the credentials fails
+   */
+  public async setDatabaseCredentials(credentials: AskarPostgresCredentials): Promise<void> {
+    await this.askarStoreManager.setDatabaseCredentials(this.agentContext, credentials)
   }
 
   /**

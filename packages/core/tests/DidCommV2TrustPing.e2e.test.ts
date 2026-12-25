@@ -187,15 +187,15 @@ describe('DIDComm trust-ping (v1 and v2)', () => {
 
       const [faberReplay] = setupEventReplaySubjects(
         [faberAgent],
-        [
-          ...trustPingEventTypes,
-          DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged,
-          DidCommBasicMessageEventTypes.DidCommBasicMessageV2StateChanged,
-        ]
+        [...trustPingEventTypes, DidCommBasicMessageEventTypes.DidCommBasicMessageStateChanged]
       )
-      await aliceAgent.didcomm.basicMessages.sendMessage(connectionRecord.id, 'hello', 'custom-pthid')
+      await aliceAgent.didcomm.basicMessages.sendMessage({
+        connectionId: connectionRecord.id,
+        content: 'hello',
+        parentThreadId: 'custom-pthid',
+      })
       const basicMessageReceived = await waitForBasicMessageSubject(faberReplay, { content: 'hello' })
-      expect(basicMessageReceived.thread?.parentThreadId).toBe('custom-pthid')
+      expect(basicMessageReceived.parentThreadId).toBe('custom-pthid')
       expect(
         (await aliceAgent.didcomm.connections.getById(connectionRecord.id)).metadata.get(
           DidCommConnectionMetadataKeys.OutOfBandV2ParentThreadId

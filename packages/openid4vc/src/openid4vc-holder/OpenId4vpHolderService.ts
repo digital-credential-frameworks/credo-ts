@@ -20,7 +20,7 @@ import {
   Kms,
   TypedArrayEncoder,
 } from '@credo-ts/core'
-import { type Jwk, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 import {
   extractEncryptionJwkFromJwks,
   getOpenid4vpClientId,
@@ -36,6 +36,7 @@ import {
   parseTransactionData,
   type VpToken,
 } from '@openid4vc/openid4vp'
+import type { Jwk } from '@owf/jose'
 import type { OpenId4VpVersion } from '../openid4vc-verifier'
 import type { OpenId4VpAuthorizationRequestPayload } from '../shared'
 import { getOid4vcCallbacks } from '../shared/callbacks'
@@ -172,7 +173,7 @@ export class OpenId4VpHolderService {
     })
     const { params } = openid4vpClient.parseOpenid4vpAuthorizationRequest({ authorizationRequest })
 
-    const verifiedAuthorizationRequest = await openid4vpClient.resolveOpenId4vpAuthorizationRequest({
+    const verifiedAuthorizationRequest = await openid4vpClient.resolveOpenid4vpAuthorizationRequest({
       authorizationRequestPayload: params,
       responseMode: options?.origin
         ? {

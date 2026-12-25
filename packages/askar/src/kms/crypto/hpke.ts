@@ -1,5 +1,5 @@
+import { Key, KeyAlgorithm } from '@askar-ts/core'
 import { Kms } from '@credo-ts/core'
-import { Key, KeyAlgorithm } from '@openwallet-foundation/askar-shared'
 import {
   AEAD_AES_128_GCM,
   AEAD_AES_256_GCM,

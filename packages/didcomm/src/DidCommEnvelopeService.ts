@@ -1,6 +1,7 @@
 import {
   AgentContext,
   CredoError,
+  getDidDocumentKeyForVerificationMethod,
   InjectionSymbols,
   inject,
   injectable,
@@ -335,7 +336,12 @@ export class DidCommEnvelopeService {
       )
 
       const verificationMethod = didDocument.findVerificationMethodByPublicKey(publicKey)
-      const key = keys?.find(({ didDocumentRelativeKeyId }) => verificationMethod.id.endsWith(didDocumentRelativeKeyId))
+      if (!verificationMethod) {
+        throw new CredoError(
+          `No verification method of did '${didDocument.id}' has recipient key '${publicKey.fingerprint}'`
+        )
+      }
+      const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
 
       agentContext.config.logger.debug(
         `Found did '${didDocument.id}' for recipient key '${publicKey.fingerprint}' for incoming didcomm message`

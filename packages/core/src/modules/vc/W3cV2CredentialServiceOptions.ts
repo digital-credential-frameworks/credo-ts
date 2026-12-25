@@ -259,9 +259,10 @@ export interface W3cV2DiSignPresentationOptions extends W3cV2SignPresentationOpt
   verificationMethod: string
 
   /**
-   * The cryptosuite to use for signing (e.g., 'eddsa-jcs-2022')
+   * The cryptosuite to use for signing (e.g., 'eddsa-jcs-2022'). When omitted, the first registered cryptosuite
+   * that supports the key of the verification method is used.
    */
-  cryptosuite: string
+  cryptosuite?: string
 }
 
 /**

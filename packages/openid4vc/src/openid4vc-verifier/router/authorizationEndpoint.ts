@@ -1,8 +1,9 @@
 import { AgentContext, TypedArrayEncoder } from '@credo-ts/core'
-import { decodeJwtHeader, Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
+import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 // FIXME: export parseOpenid4VpAuthorizationResponsePayload from openid4vp
 import { Openid4vpAuthorizationResponseError, zOpenid4vpAuthorizationResponse } from '@openid4vc/openid4vp'
-import { ValidationError } from '@openid4vc/utils'
+import { ValidationError } from '@owf/identity-common'
+import { decodeJwtHeader } from '@owf/jose'
 import type { NextFunction, Request, Response, Router } from 'express'
 import {
   getRequestContext,
