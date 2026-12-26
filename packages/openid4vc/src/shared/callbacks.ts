@@ -269,9 +269,6 @@ export function getOid4vcEncryptJweCallback(agentContext: AgentContext): Encrypt
     // TODO: we should probably add a key id or ference to the jweEncryptor/jwsSigner in
     // oid4vc-ts so we can keep a reference to the key
     const jwk = Kms.PublicJwk.fromUnknown(jweEncryptor.publicJwk)
-    if (!jwk.hasKeyId) {
-      throw new CredoError('Expected kid to be defined on the JWK')
-    }
 
     if (
       !supportedResponseEncryptionKeyAgreementAlgorithms.includes(

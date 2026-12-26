@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
 import type { AgentContext, KeyDidCreateOptions } from '@credo-ts/core'
-import { Agent, DidKey, JwtPayload, Kms, TypedArrayEncoder, utils, X509ModuleConfig } from '@credo-ts/core'
+import { Agent, DidKey, JsonEncoder, JwtPayload, Kms, TypedArrayEncoder, utils, X509ModuleConfig } from '@credo-ts/core'
 import { decodeJwt, type Jwk, type JwsSigner, signJwt } from '@owf/jose'
 import { InMemoryWalletModule } from '../../../../../tests/InMemoryWalletModule'
 import { agentDependencies } from '../../../../node/src'
@@ -314,6 +314,23 @@ describe('getOid4vcJwtVerifyCallback', () => {
       expect(result).toEqual(expect.objectContaining({ verified: true }))
       expect(getTrustedIssuersForVerification).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('getOid4vcEncryptJweCallback', () => {
+  test('encrypts to a jwk without a kid', async () => {
+    const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'EC', crv: 'P-256' } })
+    const { kid, ...publicJwkWithoutKid } = publicJwk
+
+    const { jwe } = await getOid4vcEncryptJweCallback(agent.context)(
+      { method: 'jwk', publicJwk: publicJwkWithoutKid as Jwk, alg: 'ECDH-ES', enc: 'A256GCM' },
+      'secret payload'
+    )
+
+    expect(JsonEncoder.fromBase64Url(jwe.split('.')[0])).not.toHaveProperty('kid')
+    await expect(
+      getOid4vcDecryptJweCallback(agent.context)(jwe, { jwk: { ...publicJwkWithoutKid, kid: keyId } as Jwk })
+    ).resolves.toMatchObject({ decrypted: true, payload: 'secret payload' })
   })
 })
 

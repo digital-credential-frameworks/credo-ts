@@ -980,7 +980,8 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
         credential_configuration_id: 'universityDegree',
         proofs: { jwt: [jwt] },
         credential_response_encryption: {
-          jwk: { ...responseEncryptionKey.publicJwk, alg: 'ECDH-ES' },
+          // The kid is optional
+          jwk: { ...responseEncryptionKey.publicJwk, kid: undefined, alg: 'ECDH-ES' },
           enc: 'A256GCM',
         },
       })
