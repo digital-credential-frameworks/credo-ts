@@ -27,14 +27,15 @@ import { DidCommDidRotateMessage, DidCommHangupMessage, DidCommTrustPingMessage 
 import { DidCommDidExchangeRole, DidCommDidExchangeState } from '../modules/connections/models'
 import { DidCommConnectionRecord, DidCommConnectionRepository } from '../modules/connections/repository'
 import { DidCommConnectionService } from '../modules/connections/services'
-import { toDidUrlOfDid } from '../modules/connections/services/helpers'
+import { DidCommDidRotateV2Service } from '../modules/connections/services/DidCommDidRotateV2Service'
+import { findOwnKeyAgreementKey, toDidUrlOfDid } from '../modules/connections/services/helpers'
 import { isDidCommV2EncryptedMessage, isDidCommV2SignedMessage } from '../util/didcommVersion'
 import { DidCommV2EnvelopeService, type DidCommV2PlaintextMessage } from '../v2'
 
 const signAs = async (
   agent: Agent,
   signerDid: string,
-  message: Pick<DidCommV2PlaintextMessage, 'type' | 'to' | 'body'>
+  message: Pick<DidCommV2PlaintextMessage, 'type' | 'to' | 'body' | 'from_prior'>
 ) => {
   const { didDocument, keys } = await agent.dids.resolveCreatedDidDocumentWithKeys(signerDid)
   const [authentication] = didDocument.findVerificationMethodsByPurpose(['authentication'])
@@ -192,7 +193,12 @@ describe('DidCommMessageReceiver', () => {
       const agentOptions = (name: string) =>
         getAgentOptions(
           `ReceiverSignedPeer ${name}`,
-          { didcommVersions: ['v1', 'v2'], endpoints: [`rxjs:signed-peer-${name}`] },
+          {
+            didcommVersions: ['v1', 'v2'],
+            endpoints: [`rxjs:signed-peer-${name}`],
+            // A message that opens a connection on its first message must not be able to through a signature alone
+            connections: { autoCreateConnectionOnFirstMessage: true },
+          },
           undefined,
           undefined,
           { requireDidcomm: true }
@@ -448,6 +454,95 @@ describe('DidCommMessageReceiver', () => {
         const connection = await bobAgent.didcomm.connections.getById(bobAliceConnection.id)
         expect(connection.theirDid).toBe(aliceBobConnection.did)
         expect(connection.state).toBe(DidCommDidExchangeState.Completed)
+      })
+
+      // Anyone holding a copy of a signed message can add the anoncrypt layer, so it proves what the signature proves
+      describe('anoncrypted', () => {
+        const anoncryptTo = async (recipientAgent: Agent, recipientDid: string, signed: unknown) => {
+          const { didDocument, keys } = await recipientAgent.dids.resolveCreatedDidDocumentWithKeys(recipientDid)
+          const keyAgreement = findOwnKeyAgreementKey(didDocument, keys)
+          if (!keyAgreement) throw new Error(`No keyAgreement key in ${recipientDid}`)
+          return aliceAgent.dependencyManager
+            .resolve(DidCommV2EnvelopeService)
+            .packAnoncrypt(aliceAgent.context, JsonEncoder.toUint8Array(signed), {
+              recipients: [{ key: keyAgreement.publicJwk, kid: keyAgreement.didUrl }],
+            })
+        }
+
+        it('goes with the connection with the signer', async () => {
+          const bobDid = bobAliceConnection.did as string
+          const signed = await signAs(aliceAgent, aliceBobConnection.did as string, { ...ping, to: [bobDid] })
+          const dispatch = vi
+            .spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch')
+            .mockResolvedValue()
+
+          await receive(await anoncryptTo(bobAgent, bobDid, signed))
+
+          const [messageContext] = dispatch.mock.calls[0]
+          expect(messageContext.connection?.id).toBe(bobAliceConnection.id)
+          expect(messageContext.senderDid).toBe(aliceBobConnection.did)
+          expect(messageContext.recipientDid).toBe(bobDid)
+          // The envelope names no key of the sender to encrypt a reply to
+          expect(messageContext.senderKeyAgreementKey).toBeUndefined()
+        })
+
+        it('goes without a connection that is not ready and leaves it as it is', async () => {
+          const bobDid = bobAliceConnection.did as string
+          const repository = bobAgent.dependencyManager.resolve(DidCommConnectionRepository)
+          bobAliceConnection.state = DidCommDidExchangeState.Abandoned
+          await repository.update(bobAgent.context, bobAliceConnection)
+          const signed = await signAs(aliceAgent, aliceBobConnection.did as string, { ...ping, to: [bobDid] })
+          const dispatch = vi
+            .spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch')
+            .mockResolvedValue()
+
+          await receive(await anoncryptTo(bobAgent, bobDid, signed))
+
+          const [messageContext] = dispatch.mock.calls[0]
+          expect(messageContext.connection).toBeUndefined()
+          expect((await bobAgent.didcomm.connections.getById(bobAliceConnection.id)).state).toBe(
+            DidCommDidExchangeState.Abandoned
+          )
+        })
+
+        it('opens no connection on a first message to an invitation DID', async () => {
+          const { outOfBandInvitation } = await bobAgent.didcomm.oob.createInvitation({ didCommVersion: 'v2' })
+          const invitationDid = outOfBandInvitation.v2Invitation?.from as string
+          const { outOfBandInvitation: aliceInvitation } = await aliceAgent.didcomm.oob.createInvitation({
+            didCommVersion: 'v2',
+          })
+          const signerDid = aliceInvitation.v2Invitation?.from as string
+          const signed = await signAs(aliceAgent, signerDid, { ...ping, to: [invitationDid] })
+          const connectionsBefore = await bobAgent.didcomm.connections.getAll()
+          const dispatch = vi
+            .spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch')
+            .mockResolvedValue()
+
+          await receive(await anoncryptTo(bobAgent, invitationDid, signed))
+
+          const [messageContext] = dispatch.mock.calls[0]
+          expect(messageContext.connection).toBeUndefined()
+          expect(messageContext.senderDid).toBe(signerDid)
+          expect(await bobAgent.didcomm.connections.getAll()).toHaveLength(connectionsBefore.length)
+        })
+
+        it('does not apply a from_prior', async () => {
+          const bobDid = bobAliceConnection.did as string
+          const signed = await signAs(aliceAgent, aliceBobConnection.did as string, {
+            ...ping,
+            to: [bobDid],
+            from_prior: 'eyJhbGciOiJFZERTQSJ9.e30.AA',
+          })
+          const didRotateV2Service = bobAgent.dependencyManager.resolve(DidCommDidRotateV2Service)
+          const processFromPrior = vi.spyOn(didRotateV2Service, 'processFromPrior')
+          const verifyFromPrior = vi.spyOn(didRotateV2Service, 'verifyFromPrior')
+          vi.spyOn(bobAgent.dependencyManager.resolve(DidCommDispatcher), 'dispatch').mockResolvedValue()
+
+          await receive(await anoncryptTo(bobAgent, bobDid, signed))
+
+          expect(processFromPrior).not.toHaveBeenCalled()
+          expect(verifyFromPrior).not.toHaveBeenCalled()
+        })
       })
     })
 
