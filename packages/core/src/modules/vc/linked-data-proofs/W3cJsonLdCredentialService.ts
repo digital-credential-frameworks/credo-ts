@@ -6,7 +6,7 @@ import { CredoError, RecordNotFoundError } from '../../../error'
 import { injectable } from '../../../plugins'
 import type { SingleOrArray } from '../../../types'
 import { asArray, JsonTransformer } from '../../../utils'
-import { type DidPurpose, DidsApi, parseDid } from '../../dids'
+import { DidDereferencingError, type DidPurpose, type DidResolutionOptions, DidsApi, parseDid } from '../../dids'
 import { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE } from '../anoncreds-w3c-credential'
 import { CREDENTIALS_CREDENTIAL_SUBJECT_URL } from '../constants'
 import { JsonLdModuleConfig } from '../jsonld'
@@ -26,6 +26,7 @@ import { W3cJsonLdVerifiableCredential } from './models/W3cJsonLdVerifiableCrede
 import { W3cJsonLdVerifiablePresentation } from './models/W3cJsonLdVerifiablePresentation'
 import { assertOnlyW3cJsonLdVerifiableCredentials } from './proof-ops/jsonldUtil'
 import { SignatureSuiteRegistry } from './SignatureSuiteRegistry'
+import { createVerificationMethodLoader, frameVerificationMethod } from './verificationMethodLoader'
 import { W3cJsonLdCredentialSigningNotSupportedError } from './W3cJsonLdCredentialSigningNotSupportedError'
 
 /**
@@ -221,17 +222,7 @@ export class W3cJsonLdCredentialService {
         proofs = proofs.filter((proof) => proof.proofPurpose === options.purpose.term)
       }
 
-      const presentationSuites = proofs.map((proof) => {
-        const SuiteClass = this.signatureSuiteRegistry.getByProofType(proof.type).suiteClass
-        return new SuiteClass({
-          LDKeyClass: WalletKeyPair,
-          proof: {
-            verificationMethod: proof.verificationMethod,
-          },
-          date: proof.created,
-          useNativeCanonize: false,
-        })
-      })
+      const presentationSuites = proofs.map((proof) => this.getVerificationSuite(agentContext, WalletKeyPair, proof))
 
       const credentials = asArray(options.presentation.verifiableCredential)
       assertOnlyW3cJsonLdVerifiableCredentials(credentials)
@@ -476,7 +467,7 @@ export class W3cJsonLdCredentialService {
     // Only an omitted proofType is inferred, so an empty one is still rejected as unsupported
     const requestedSuiteInfo = options.proofType !== undefined ? this.getSigningSuiteInfo(options.proofType) : undefined
 
-    const { verificationMethod: nativeVerificationMethod, publicJwk } = await this.resolveSigningVerificationMethod(
+    const resolved = await this.resolveSigningVerificationMethod(
       agentContext,
       options.verificationMethodId,
       options.allowedPurposes
@@ -484,13 +475,19 @@ export class W3cJsonLdCredentialService {
 
     // Without a requested proof type, pick the suite from the method resolved above instead of looking it up again
     const suiteInfo =
-      requestedSuiteInfo ?? this.signatureSuiteRegistry.getAllByVerificationMethod(nativeVerificationMethod)[0]
+      requestedSuiteInfo ?? this.signatureSuiteRegistry.getAllByVerificationMethod(resolved.verificationMethod)[0]
     if (!suiteInfo) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(
-        `No signature suite supports the verification method type '${nativeVerificationMethod.type}'`,
+        `No signature suite supports the verification method type '${resolved.verificationMethod.type}'`,
         'unsupported-verification-method-type'
       )
     }
+
+    const didResolutionOptions = { publicKeyFormat: suiteInfo.verificationMethodTypes[0] }
+    const signingMethod = suiteInfo.verificationMethodTypes.includes(resolved.verificationMethod.type)
+      ? resolved
+      : await this.resolveSigningVerificationMethodInFormat(agentContext, options, didResolutionOptions, resolved)
+    const { verificationMethod: nativeVerificationMethod, publicJwk } = signingMethod
 
     if (!suiteInfo.verificationMethodTypes.includes(nativeVerificationMethod.type)) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(
@@ -499,10 +496,10 @@ export class W3cJsonLdCredentialService {
       )
     }
 
-    const documentLoader = this.jsonLdModuleConfig.documentLoader(agentContext)
-    const loaderResult = await documentLoader(options.verificationMethodId)
-    const framedVerificationMethod =
-      typeof loaderResult.document === 'string' ? JSON.parse(loaderResult.document) : loaderResult.document
+    const framedVerificationMethod = await frameVerificationMethod(
+      signingMethod,
+      this.jsonLdModuleConfig.documentLoader(agentContext)
+    )
 
     const WalletKeyPair = createKmsKeyPairClass(agentContext)
 
@@ -547,6 +544,57 @@ export class W3cJsonLdCredentialService {
     return { suite, suiteInfo, keyPair, WalletKeyPair }
   }
 
+  /**
+   * Resolves the signing method again in the type the suite requires, for a did method that leaves the type of its
+   * methods to the resolver (did:key, with the `publicKeyFormat` resolution option). When the did can't give it in that
+   * type, the method as first resolved is returned, so the caller reports that the suite doesn't support its type.
+   * Any other error is thrown.
+   */
+  private async resolveSigningVerificationMethodInFormat(
+    agentContext: AgentContext,
+    options: { verificationMethodId: string; allowedPurposes: Array<DidPurpose | 'verificationMethod'> },
+    didResolutionOptions: DidResolutionOptions,
+    resolved: Awaited<ReturnType<W3cJsonLdCredentialService['resolveSigningVerificationMethod']>>
+  ) {
+    try {
+      return await agentContext
+        .resolve(DidsApi)
+        .resolveVerificationMethodFromCreatedDidRecord(
+          options.verificationMethodId,
+          options.allowedPurposes,
+          didResolutionOptions
+        )
+    } catch (error) {
+      if (!(error instanceof DidDereferencingError)) throw error
+      return resolved
+    }
+  }
+
+  /**
+   * A suite to verify proofs of the given type, which gets the verification method of a proof from the DIDs module, in
+   * the type the suite requires where the did method leaves it to the resolver (did:key).
+   */
+  private getVerificationSuite(
+    agentContext: AgentContext,
+    WalletKeyPair: ReturnType<typeof createKmsKeyPairClass>,
+    proof: { type: string; verificationMethod: string; created?: string }
+  ) {
+    const { suiteClass: SuiteClass, verificationMethodTypes } = this.signatureSuiteRegistry.getByProofType(proof.type)
+    return new SuiteClass({
+      LDKeyClass: WalletKeyPair,
+      proof: {
+        verificationMethod: proof.verificationMethod,
+      },
+      date: proof.created,
+      useNativeCanonize: false,
+      verificationMethodDocumentLoader: createVerificationMethodLoader(
+        agentContext,
+        this.jsonLdModuleConfig.documentLoader(agentContext),
+        verificationMethodTypes
+      ),
+    })
+  }
+
   private getSignatureSuitesForCredential(agentContext: AgentContext, credential: W3cJsonLdVerifiableCredential) {
     const WalletKeyPair = createKmsKeyPairClass(agentContext)
 
@@ -556,17 +604,7 @@ export class W3cJsonLdCredentialService {
       proofs = [proofs]
     }
 
-    return proofs.map((proof) => {
-      const SuiteClass = this.signatureSuiteRegistry.getByProofType(proof.type).suiteClass
-      return new SuiteClass({
-        LDKeyClass: WalletKeyPair,
-        proof: {
-          verificationMethod: proof.verificationMethod,
-        },
-        date: proof.created,
-        useNativeCanonize: false,
-      })
-    })
+    return proofs.map((proof) => this.getVerificationSuite(agentContext, WalletKeyPair, proof))
   }
 
   private assertNoAnonCredsW3cCredentialProof(

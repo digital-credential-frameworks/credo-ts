@@ -37,6 +37,15 @@ export interface DidResolutionOptions extends DIDResolutionOptions {
    * @default 300
    */
   cacheDurationInSeconds?: number
+
+  /**
+   * The verification method type to express the public keys of the document in, for a did method that leaves it to
+   * the resolver (did:key). A resolver that cannot express a key in this type returns the `unsupportedPublicKeyType`
+   * error. Resolvers of did methods whose documents state their method types ignore it.
+   *
+   * https://w3c-ccg.github.io/did-key-spec/#resolve
+   */
+  publicKeyFormat?: string
 }
 
 export interface DidResolutionMetadata extends DIDResolutionMetadata {

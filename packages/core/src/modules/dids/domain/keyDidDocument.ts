@@ -11,17 +11,53 @@ import {
 import { PublicJwk } from '../../kms/jwk/PublicJwk'
 import {
   SECURITY_ED25519_2018_CONTEXT_URL,
+  SECURITY_ED25519_2020_CONTEXT_URL,
   SECURITY_JWS_CONTEXT_URL,
   SECURITY_X25519_CONTEXT_URL,
 } from '../../vc/constants'
 import { DidDocumentBuilder } from './DidDocumentBuilder'
 import { convertPublicKeyToX25519 } from './key-type/ed25519'
-import { getEd25519VerificationKey2018, getJsonWebKey2020, getX25519KeyAgreementKey2019 } from './verificationMethod'
+import {
+  getEd25519VerificationKey2018,
+  getEd25519VerificationKey2020,
+  getJsonWebKey2020,
+  getX25519KeyAgreementKey2019,
+  VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
+  VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+  VERIFICATION_METHOD_TYPE_JSON_WEB_KEY_2020,
+  VERIFICATION_METHOD_TYPE_X25519_KEY_AGREEMENT_KEY_2019,
+} from './verificationMethod'
 import type { VerificationMethod } from './verificationMethod/VerificationMethod'
 
-export function getDidDocumentForPublicJwk(did: string, publicJwk: PublicJwk) {
+/**
+ * The verification method types the document of a public key can express it in, the default first. A did method that
+ * leaves the type to the resolver (did:key) takes one of them as the `publicKeyFormat` resolution option.
+ */
+export function getPublicKeyFormatsForPublicJwk(publicJwk: PublicJwk): string[] {
   if (publicJwk.is(Ed25519PublicJwk)) {
-    return getEd25519DidDoc(did, publicJwk as PublicJwk<Ed25519PublicJwk>)
+    return [
+      VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
+      VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
+    ]
+  }
+  if (publicJwk.is(X25519PublicJwk)) return [VERIFICATION_METHOD_TYPE_X25519_KEY_AGREEMENT_KEY_2019]
+
+  return [VERIFICATION_METHOD_TYPE_JSON_WEB_KEY_2020]
+}
+
+/**
+ * @param publicKeyFormat the verification method type of the key, one of {@link getPublicKeyFormatsForPublicJwk}.
+ * The default type when omitted.
+ */
+export function getDidDocumentForPublicJwk(did: string, publicJwk: PublicJwk, publicKeyFormat?: string) {
+  if (publicKeyFormat !== undefined && !getPublicKeyFormatsForPublicJwk(publicJwk).includes(publicKeyFormat)) {
+    throw new CredoError(
+      `Public key format '${publicKeyFormat}' is not supported for ${getJwkHumanDescription(publicJwk.toJson())}`
+    )
+  }
+
+  if (publicJwk.is(Ed25519PublicJwk)) {
+    return getEd25519DidDoc(did, publicJwk as PublicJwk<Ed25519PublicJwk>, publicKeyFormat)
   }
   if (publicJwk.is(X25519PublicJwk)) {
     return getX25519DidDoc(did, publicJwk as PublicJwk<X25519PublicJwk>)
@@ -66,8 +102,10 @@ export function getJsonWebKey2020DidDocument(did: string, publicJwk: PublicJwk) 
   return didDocumentBuilder.build()
 }
 
-function getEd25519DidDoc(did: string, publicJwk: PublicJwk<Ed25519PublicJwk>) {
-  const verificationMethod = getEd25519VerificationKey2018({
+function getEd25519DidDoc(did: string, publicJwk: PublicJwk<Ed25519PublicJwk>, publicKeyFormat?: string) {
+  const is2020 = publicKeyFormat === VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020
+  const getVerificationMethod = is2020 ? getEd25519VerificationKey2020 : getEd25519VerificationKey2018
+  const verificationMethod = getVerificationMethod({
     id: `${did}#${publicJwk.fingerprint}`,
     publicJwk,
     controller: did,
@@ -90,7 +128,7 @@ function getEd25519DidDoc(did: string, publicJwk: PublicJwk<Ed25519PublicJwk>) {
   const didDocBuilder = getSignatureKeyBase({ did, publicJwk, verificationMethod })
 
   didDocBuilder
-    .addContext(SECURITY_ED25519_2018_CONTEXT_URL)
+    .addContext(is2020 ? SECURITY_ED25519_2020_CONTEXT_URL : SECURITY_ED25519_2018_CONTEXT_URL)
     .addContext(SECURITY_X25519_CONTEXT_URL)
     .addKeyAgreement(x25519VerificationMethod)
 

@@ -800,6 +800,22 @@ describe('DidResolverService', () => {
       })
     })
 
+    it('throws a DidDereferencingError with the code of a failed resolution of a did document', async () => {
+      resolve.mockResolvedValue({
+        didDocument: null,
+        didDocumentMetadata: {},
+        didResolutionMetadata: { error: 'deactivatedByMethod', message: 'gone' },
+      })
+
+      const result = service.resolveDidDocument(context, did)
+      await expect(result).rejects.toBeInstanceOf(DidDereferencingError)
+      await expect(result).rejects.toMatchObject({
+        code: 'deactivatedByMethod',
+        didUrl: did,
+        message: `Unable to resolve did document for did '${did}': deactivatedByMethod gone`,
+      })
+    })
+
     it('throws a DidDereferencingError for a created did url with an unsupported parameter, before looking it up', async () => {
       await expect(
         service.resolveVerificationMethodFromCreatedDidRecord(context, `${did}?versionId=2#key`)

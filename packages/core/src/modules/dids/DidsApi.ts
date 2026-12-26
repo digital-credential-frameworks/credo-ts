@@ -233,16 +233,19 @@ export class DidsApi {
 
   /**
    * The verification method a did url names in a did this agent created, listed under one of `allowedPurposes` when
-   * given, with its public key bound to the kms key of the record for signing.
+   * given, with its public key bound to the kms key of the record for signing. `resolutionOptions` can ask for a
+   * public key format, see {@link DidResolutionOptions.publicKeyFormat}.
    */
   public resolveVerificationMethodFromCreatedDidRecord(
     didUrl: string,
-    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes']
+    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes'],
+    resolutionOptions?: DidResolutionOptions
   ) {
     return this.didResolverService.resolveVerificationMethodFromCreatedDidRecord(
       this.agentContext,
       didUrl,
-      allowedPurposes
+      allowedPurposes,
+      resolutionOptions
     )
   }
 

@@ -1,6 +1,6 @@
 import type { AgentContext } from '../../../agent'
 import { InjectionSymbols } from '../../../constants'
-import { CredoError, RecordNotFoundError } from '../../../error'
+import { RecordNotFoundError } from '../../../error'
 import type { Logger } from '../../../logger'
 import { inject, injectable } from '../../../plugins'
 import { JsonTransformer } from '../../../utils'
@@ -90,8 +90,9 @@ export class DidResolverService {
     } = options
     const { cacheKey, cacheScope } = this.getCacheKeyAndScope(parsed)
 
-    // A path or query may select another version, but the cache and local record hold only the current one
-    const hasSelector = parsed.path !== undefined || parsed.query !== undefined
+    // A path or query may select another version, and a public key format another form of the document, but the cache
+    // and local record hold only the current one in its own form
+    const hasSelector = parsed.path !== undefined || parsed.query !== undefined || options.publicKeyFormat !== undefined
 
     if (resolver.allowsCaching && useCache && !hasSelector) {
       const cache = agentContext.dependencyManager.resolve(CacheModuleConfig).cache
@@ -168,17 +169,21 @@ export class DidResolverService {
   }
 
   /**
-   * Resolve a did document. This uses the default resolution options, and thus
-   * will use caching if available.
+   * Resolve a did document. This uses the default resolution options unless others are given, and thus
+   * will use caching if available. Throws a {@link DidDereferencingError} with the resolution error if it fails.
    */
-  public async resolveDidDocument(agentContext: AgentContext, didUrl: string) {
+  public async resolveDidDocument(agentContext: AgentContext, didUrl: string, options?: DidResolutionOptions) {
     const {
       didDocument,
       didResolutionMetadata: { error, message },
-    } = await this.resolve(agentContext, didUrl)
+    } = await this.resolve(agentContext, didUrl, options)
 
     if (!didDocument) {
-      throw new CredoError(`Unable to resolve did document for did '${didUrl}': ${error} ${message}`)
+      throw new DidDereferencingError(
+        `Unable to resolve did document for did '${didUrl}': ${error} ${message}`,
+        error ?? 'notFound',
+        didUrl
+      )
     }
     return didDocument
   }
@@ -246,7 +251,8 @@ export class DidResolverService {
   public async resolveVerificationMethodFromCreatedDidRecord(
     agentContext: AgentContext,
     didUrl: string,
-    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes']
+    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes'],
+    resolutionOptions?: DidResolutionOptions
   ) {
     const parsed = this.parseForDereferencing(didUrl)
     if ('error' in parsed) {
@@ -257,7 +263,11 @@ export class DidResolverService {
       )
     }
 
-    const { didDocument, keys } = await this.resolveCreatedDidDocumentWithKeys(agentContext, parsed.did)
+    const { didDocument, keys } = await this.resolveCreatedDidDocumentWithKeys(
+      agentContext,
+      parsed.did,
+      resolutionOptions
+    )
     const verificationMethod = this.getVerificationMethod(didDocument, didUrl, didUrl, allowedPurposes)
     const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
     const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
@@ -270,18 +280,26 @@ export class DidResolverService {
 
   /**
    * The document of a did this agent created, with the kms keys of its record. The stored document is used when it has
-   * the form of `did` and the resolver of the method allows it, or no resolver supports the method.
+   * the form of `did` and the resolver of the method allows it, or no resolver supports the method, and no public key
+   * format is requested.
    */
-  public async resolveCreatedDidDocumentWithKeys(agentContext: AgentContext, did: string) {
+  public async resolveCreatedDidDocumentWithKeys(
+    agentContext: AgentContext,
+    did: string,
+    resolutionOptions?: DidResolutionOptions
+  ) {
     const [didRecord] = await this.didRepository.getCreatedDids(agentContext, { did })
     if (!didRecord) {
       throw new RecordNotFoundError(`Created did '${did}' not found`, { recordType: DidRecord.type })
     }
 
     const didDocument =
-      didRecord.didDocument && didRecord.did === did && this.allowsLocalDidRecord(did)
+      didRecord.didDocument &&
+      didRecord.did === did &&
+      this.allowsLocalDidRecord(did) &&
+      resolutionOptions?.publicKeyFormat === undefined
         ? didRecord.didDocument
-        : await this.resolveDidDocument(agentContext, did)
+        : await this.resolveDidDocument(agentContext, did, resolutionOptions)
 
     return { didDocument, keys: didRecord.keys }
   }

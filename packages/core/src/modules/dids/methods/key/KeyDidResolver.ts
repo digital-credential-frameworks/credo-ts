@@ -1,6 +1,6 @@
 import type { AgentContext } from '../../../../agent'
 import type { DidResolver } from '../../domain/DidResolver'
-import type { DidResolutionResult } from '../../types'
+import type { DidResolutionOptions, DidResolutionResult, ParsedDid } from '../../types'
 
 import { DidKey } from './DidKey'
 
@@ -18,11 +18,34 @@ export class KeyDidResolver implements DidResolver {
    */
   public readonly allowsLocalDidRecord = false
 
-  public async resolve(_agentContext: AgentContext, did: string): Promise<DidResolutionResult> {
+  /**
+   * The did:key method leaves the type of the verification method to the resolver: the `publicKeyFormat` resolution
+   * option picks one the key can take (an Ed25519 key is an `Ed25519VerificationKey2018` by default, or an
+   * `Ed25519VerificationKey2020`). Another type gives the `unsupportedPublicKeyType` error.
+   * https://w3c-ccg.github.io/did-key-spec/#resolve
+   */
+  public async resolve(
+    _agentContext: AgentContext,
+    did: string,
+    _parsed?: ParsedDid,
+    { publicKeyFormat }: DidResolutionOptions = {}
+  ): Promise<DidResolutionResult> {
     const didDocumentMetadata = {}
 
     try {
-      const didDocument = DidKey.fromDid(did).didDocument
+      const didKey = DidKey.fromDid(did)
+      if (publicKeyFormat !== undefined && !didKey.publicKeyFormats.includes(publicKeyFormat)) {
+        return {
+          didDocument: null,
+          didDocumentMetadata,
+          didResolutionMetadata: {
+            error: 'unsupportedPublicKeyType',
+            message: `The key of did '${did}' can not be expressed as '${publicKeyFormat}'. Supported formats are: ${didKey.publicKeyFormats.join(', ')}`,
+          },
+        }
+      }
+
+      const didDocument = didKey.getDidDocument({ publicKeyFormat })
 
       return {
         didDocument,
