@@ -346,6 +346,64 @@ describe('OpenId4VcVerifier', () => {
       expect(storedSession.metadata.get('custom/key')).toEqual({ templateId: 'abc' })
     })
 
+    describe('age of the key binding jwt of an sd-jwt vc', () => {
+      const verifyWithAge = async ({ agent, kid, jwk }: AgentType<typeof modules>, ageSeconds: number) => {
+        const { verifierId } = await agent.openid4vc.verifier.createVerifier()
+        const { authorizationRequestObject, verificationSession } =
+          await agent.openid4vc.verifier.createAuthorizationRequest({
+            requestSigner: { method: 'none' },
+            verifierId,
+            responseMode: 'direct_post',
+            dcql: { query: { credentials: [{ id: 'pid', format: 'dc+sd-jwt', meta: { vct_values: ['pid'] } }] } },
+          })
+
+        const sdJwtVc = await agent.sdJwtVc.sign({
+          payload: { vct: 'pid' },
+          issuer: { method: 'did', didUrl: kid },
+          holder: { method: 'jwk', jwk },
+        })
+        sdJwtVc.kmsKeyId = jwk.keyId
+        const presentation = await agent.sdJwtVc.present({
+          sdJwtVc,
+          verifierMetadata: {
+            issuedAt: utils.nowInSeconds() - ageSeconds,
+            audience: authorizationRequestObject.client_id as string,
+            nonce: authorizationRequestObject.nonce as string,
+          },
+        })
+
+        return agent.openid4vc.verifier.verifyAuthorizationResponse({
+          verificationSessionId: verificationSession.id,
+          authorizationResponse: { vp_token: { pid: [presentation] }, state: authorizationRequestObject.state },
+        })
+      }
+
+      it('is at most 5 minutes by default', async () => {
+        await expect(verifyWithAge(verifier, 300)).resolves.toMatchObject({ dcql: {} })
+        // The default validity skew is 30 seconds
+        await expect(verifyWithAge(verifier, 340)).rejects.toThrow('Key Binding JWT is too old')
+      })
+
+      it('can be configured', async () => {
+        const lenient = await createAgentFromModules(
+          {
+            openid4vc: new OpenId4VcModule({
+              verifier: { baseUrl: 'http://redirect-uri', keyBindingMaxAgeSeconds: 3600 },
+            }),
+            inMemory: new InMemoryWalletModule(),
+          },
+          '96213c3d7fc8d4d6754c7a0fd969598e'
+        )
+
+        try {
+          await expect(verifyWithAge(lenient, 3600)).resolves.toMatchObject({ dcql: {} })
+          await expect(verifyWithAge(lenient, 3640)).rejects.toThrow('Key Binding JWT is too old')
+        } finally {
+          await lenient.agent.shutdown()
+        }
+      })
+    })
+
     it('deletes a verification session by id', async () => {
       const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
       const { verificationSession } = await verifier.agent.openid4vc.verifier.createAuthorizationRequest({

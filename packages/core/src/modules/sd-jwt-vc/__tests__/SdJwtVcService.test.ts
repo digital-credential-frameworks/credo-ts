@@ -29,6 +29,7 @@ import nock from 'nock'
 import { type Mock, vi } from 'vitest'
 import { transformSeedToPrivateJwk } from '../../../../../askar/src'
 import { getAgentOptions, mockProperty } from '../../../../tests'
+import { nowInSeconds } from '../../../utils'
 import { PublicJwk } from '../../kms'
 import { decodeSdJwtVc } from '../decodeSdJwtVc'
 import {
@@ -1481,6 +1482,27 @@ describe('SdJwtVcService', () => {
       expect(
         await sdJwtVcService.verify(agent.context, { sdJwtVc, keyBinding: { audience: verifierDid, nonce: 'other' } })
       ).toMatchObject({ isValid: false })
+    })
+
+    test('Verify the age of the key binding jwt', async () => {
+      const verifyWithAge = async (ageSeconds: number, maxAgeSeconds?: number) =>
+        sdJwtVcService.verify(agent.context, {
+          sdJwtVc: await sdJwtVcService.present(agent.context, {
+            sdJwtVc: withHolderKey(simpleJwtVc),
+            presentationFrame: {},
+            verifierMetadata: { issuedAt: nowInSeconds() - ageSeconds, audience: verifierDid, nonce: 'salt' },
+          }),
+          keyBinding: { audience: verifierDid, nonce: 'salt', maxAgeSeconds },
+        })
+
+      // The default validity skew is 30 seconds
+      expect(await verifyWithAge(80, 60)).toMatchObject({ isValid: true })
+      expect(await verifyWithAge(100, 60)).toMatchObject({
+        isValid: false,
+        error: { message: expect.stringContaining('Key Binding JWT is too old') },
+      })
+
+      expect(await verifyWithAge(100)).toMatchObject({ isValid: true })
     })
 
     test('Verify sd-jwt-vc without disclosures', async () => {

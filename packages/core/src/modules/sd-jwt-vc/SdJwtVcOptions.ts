@@ -158,6 +158,12 @@ export type SdJwtVcVerifyOptions = {
      * exchange protocol used.
      */
     nonce: string
+
+    /**
+     * The maximum age of the KB-JWT in seconds, based on its `iat` and on top of the allowed clock skew. When not
+     * provided, the age is not checked, so a presentation can be verified again later.
+     */
+    maxAgeSeconds?: number
   }
 
   // TODO: update to requiredClaimFrame

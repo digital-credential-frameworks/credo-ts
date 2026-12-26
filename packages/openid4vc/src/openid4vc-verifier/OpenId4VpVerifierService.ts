@@ -1328,6 +1328,7 @@ export class OpenId4VpVerifierService {
           keyBinding: {
             audience: options.audience,
             nonce: options.nonce,
+            maxAgeSeconds: this.config.keyBindingMaxAgeSeconds,
           },
           trustedIssuers,
         })
