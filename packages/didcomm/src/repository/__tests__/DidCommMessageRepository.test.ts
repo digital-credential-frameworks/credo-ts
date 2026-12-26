@@ -75,7 +75,7 @@ describe('DidCommMessageRepository', () => {
           protocolName: 'trust_ping',
           protocolMajorVersion: '1',
         },
-        undefined
+        { limit: 2 }
       )
       expect(invitation).toBeInstanceOf(DidCommTrustPingMessage)
     })
@@ -99,7 +99,7 @@ describe('DidCommMessageRepository', () => {
           protocolName: 'trust_ping',
           protocolMajorVersion: '1',
         },
-        undefined
+        { limit: 2 }
       )
       expect(invitation).toBeInstanceOf(DidCommTrustPingMessage)
     })
@@ -121,7 +121,7 @@ describe('DidCommMessageRepository', () => {
           protocolName: 'trust_ping',
           protocolMajorVersion: '1',
         },
-        undefined
+        { limit: 2 }
       )
       expect(invitation).toBeNull()
     })
@@ -183,7 +183,7 @@ describe('DidCommMessageRepository', () => {
           protocolName: 'trust_ping',
           protocolMajorVersion: '1',
         },
-        undefined
+        { limit: 2 }
       )
       expect(storageMock.update).toHaveBeenCalledWith(agentContext, record)
     })

@@ -43,7 +43,7 @@ describe('TenantRoutingRepository', () => {
         {
           recipientKeyFingerprint: 'z6Mkk7yqnGF3YwTrLpqrW6PGsKci7dNqh1CjnvMbzrMerSeL',
         },
-        undefined
+        { limit: 2 }
       )
       expect(returnedRecord).toBe(tenantRoutingRecord)
     })
