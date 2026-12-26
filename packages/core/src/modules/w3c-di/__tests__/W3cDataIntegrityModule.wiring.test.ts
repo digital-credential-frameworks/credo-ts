@@ -2,6 +2,7 @@ import type { DependencyManager } from '../../../plugins'
 import { Ed25519PublicJwk, P256PublicJwk, P384PublicJwk } from '../../kms'
 import { EcdsaJcs2019Cryptosuite } from '../cryptosuites/ecdsa-jcs-2019/EcdsaJcs2019Cryptosuite'
 import { EddsaJcs2022Cryptosuite } from '../cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite'
+import { EddsaRdfc2022Cryptosuite } from '../cryptosuites/eddsa-rdfc-2022/EddsaRdfc2022Cryptosuite'
 import { W3cDataIntegrityCryptosuiteToken } from '../cryptosuites/types'
 import { W3cDataIntegrityApi } from '../W3cDataIntegrityApi'
 import { W3cDataIntegrityCryptosuiteRegistry } from '../W3cDataIntegrityCryptosuiteRegistry'
@@ -44,6 +45,29 @@ describe('W3cDataIntegrityModule wiring', () => {
       cryptosuite: 'ecdsa-jcs-2019',
       supportedPublicJwkTypes: [P256PublicJwk, P384PublicJwk],
     })
+  })
+
+  test('registers eddsa-rdfc-2022 for Ed25519 keys after eddsa-jcs-2022, so it is not the default', () => {
+    const module = new W3cDataIntegrityModule()
+
+    module.register(dependencyManager)
+
+    const registeredCryptosuites = vi
+      .mocked(dependencyManager.registerInstance)
+      .mock.calls.filter(([token]) => token === W3cDataIntegrityCryptosuiteToken)
+      .map(([, info]) => info)
+
+    expect(registeredCryptosuites).toContainEqual({
+      cryptosuiteClass: EddsaRdfc2022Cryptosuite,
+      cryptosuite: 'eddsa-rdfc-2022',
+      supportedPublicJwkTypes: [Ed25519PublicJwk],
+    })
+    const ed25519Cryptosuites = registeredCryptosuites
+      .filter((info) =>
+        (info as { supportedPublicJwkTypes: unknown[] }).supportedPublicJwkTypes.includes(Ed25519PublicJwk)
+      )
+      .map((info) => (info as { cryptosuite: string }).cryptosuite)
+    expect(ed25519Cryptosuites).toEqual(['eddsa-jcs-2022', 'eddsa-rdfc-2022'])
   })
 
   test('exposes W3cDataIntegrityApi', () => {
