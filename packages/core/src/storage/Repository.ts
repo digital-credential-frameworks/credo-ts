@@ -241,7 +241,8 @@ export class Repository<T extends BaseRecord<any, any, any>> {
       if (cachedRecord) return cachedRecord
     }
 
-    const records = await this.findByQuery(agentContext, query)
+    // A second record is enough to know the query matches multiple records
+    const records = await this.findByQuery(agentContext, query, { limit: 2 })
     if (records.length > 1) {
       throw new RecordDuplicateError(`Multiple records found for given query '${JSON.stringify(query)}'`, {
         recordType: this.recordClass.type,
