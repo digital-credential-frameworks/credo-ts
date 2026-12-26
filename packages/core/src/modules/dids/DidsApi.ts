@@ -121,9 +121,11 @@ export class DidsApi {
    * but this is only for documents that can't be resolved from the did itself or remotely.
    *
    * You can call `${@link DidsModule.resolve} to resolve the did document based on the did itself.
+   *
+   * Pass `limit` in the `queryOptions` when not all matching records are needed, e.g. `{ limit: 1 }` to get a single did.
    */
-  public getCreatedDids({ method, did }: { method?: string; did?: string } = {}) {
-    return this.didRepository.getCreatedDids(this.agentContext, { method, did })
+  public getCreatedDids({ method, did }: { method?: string; did?: string } = {}, queryOptions?: QueryOptions) {
+    return this.didRepository.getCreatedDids(this.agentContext, { method, did }, queryOptions)
   }
 
   /**

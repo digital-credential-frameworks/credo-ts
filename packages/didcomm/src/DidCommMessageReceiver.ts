@@ -510,7 +510,7 @@ export class DidCommMessageReceiver {
     }
 
     if (from !== undefined && recipient && this.connectionsModuleConfig.autoCreateConnectionOnFirstMessage) {
-      const [recipientDidRecord] = await agentContext.resolve(DidsApi).getCreatedDids({ did: recipient })
+      const [recipientDidRecord] = await agentContext.resolve(DidsApi).getCreatedDids({ did: recipient }, { limit: 1 })
       // Match every form of the DID (did:peer:4 short and long) so a sender cannot pick the untracked one.
       const recipientDids = recipientDidRecord
         ? [recipientDidRecord.did, ...(recipientDidRecord.getTags().alternativeDids ?? [])]

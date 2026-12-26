@@ -219,7 +219,7 @@ async function getCreatedSignerDids(agentContext: AgentContext, credentials: unk
   const signerDids = new Set(credentials.flatMap((credential) => getSignerDid(credential) ?? []))
   const createdDids = await Promise.all(
     Array.from(signerDids).map(async (did) =>
-      (await agentContext.resolve(DidsApi).getCreatedDids({ did })).length > 0 ? [did] : []
+      (await agentContext.resolve(DidsApi).getCreatedDids({ did }, { limit: 1 })).length > 0 ? [did] : []
     )
   )
   return createdDids.flat()
