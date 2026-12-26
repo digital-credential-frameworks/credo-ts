@@ -399,4 +399,14 @@ describe('DidsApi', () => {
     const [didRecord] = await agent.dids.getCreatedDids({ did })
     expect(didRecord.getTags().alternativeDids).toEqual([alternativeDid])
   })
+
+  test('getCreatedDids applies the query options', async () => {
+    const didRepository = agent.context.resolve(DidRepository)
+    for (const did of ['did:limited:first', 'did:limited:second']) {
+      await didRepository.storeCreatedDid(agent.context, { did, didDocument: new DidDocument({ id: did }) })
+    }
+
+    expect(await agent.dids.getCreatedDids({ method: 'limited' })).toHaveLength(2)
+    expect(await agent.dids.getCreatedDids({ method: 'limited' }, { limit: 1 })).toHaveLength(1)
+  })
 })

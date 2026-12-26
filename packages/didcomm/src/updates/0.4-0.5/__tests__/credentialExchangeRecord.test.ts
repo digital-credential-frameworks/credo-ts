@@ -160,14 +160,18 @@ describe('0.4-0.5 | Migration | Credential Exchange Record', () => {
 
       if (didCommMessage) {
         expect(didCommMessageRepository.findByQuery).toHaveBeenCalledTimes(1)
-        expect(didCommMessageRepository.findByQuery).toHaveBeenCalledWith(agent.context, {
-          associatedRecordId: record.id,
-          $or: [
-            { messageName: 'offer-credential' },
-            { messageName: 'propose-credential' },
-            { messageName: 'request-credential' },
-          ],
-        })
+        expect(didCommMessageRepository.findByQuery).toHaveBeenCalledWith(
+          agent.context,
+          {
+            associatedRecordId: record.id,
+            $or: [
+              { messageName: 'offer-credential' },
+              { messageName: 'propose-credential' },
+              { messageName: 'request-credential' },
+            ],
+          },
+          { limit: 1 }
+        )
       }
     })
   }
