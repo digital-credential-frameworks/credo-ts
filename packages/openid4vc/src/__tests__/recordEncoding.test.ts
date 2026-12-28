@@ -504,13 +504,13 @@ testRecordEncoding(path.join(__dirname, '__fixtures__/records'), {
 })
 
 describe('legacy OpenId4VcIssuanceSessionRecord', () => {
-  test('maps the removed CredentialIssued state to Error', () => {
+  test.each(['CredentialIssued', 'AccessTokenRequested'])('maps the removed %s state to Error', (state) => {
     const record = JsonTransformer.fromJSON(
       {
         id: 'legacy-issuance-session-id',
         createdAt: '2026-01-01T00:00:00.000Z',
         issuerId: 'issuer-id',
-        state: 'CredentialIssued',
+        state,
         issuedCredentials: [],
         credentialOfferPayload: {
           credential_issuer: 'https://issuer.example.com',

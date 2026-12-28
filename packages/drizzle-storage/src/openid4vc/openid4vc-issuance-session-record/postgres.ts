@@ -23,7 +23,6 @@ const openId4VcIssuanceSessionStates = exhaustiveArray(
     'OfferUriRetrieved',
     'AuthorizationInitiated',
     'AuthorizationGranted',
-    'AccessTokenRequested',
     'AccessTokenCreated',
     'CredentialRequestReceived',
     'CredentialsPartiallyIssued',

@@ -344,23 +344,6 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
         issuanceSession.walletAttestation.clientAttestationJwt = verifiedClientAttestation?.jwt
       }
 
-      // Do not update the session state if the grant type is refresh token. This
-      // avoids the session state going "backwards". Under a lock, so only one request can use the code.
-      if (grant.grantType !== refreshTokenGrantIdentifier) {
-        await openId4VcIssuerService.updateStateWithLock(agentContext, issuanceSession, {
-          newState: OpenId4VcIssuanceSessionState.AccessTokenRequested,
-          allowedStates: allowedStates,
-          update: (record) => {
-            record.walletAttestation = issuanceSession.walletAttestation
-            record.clientId = issuanceSession.clientId
-          },
-          error: new Oauth2ServerErrorResponseError({
-            error: Oauth2ErrorCodes.InvalidGrant,
-            error_description: 'Invalid authorization code',
-          }),
-        })
-      }
-
       // Before draft 15 the token response has a c_nonce, after that a wallet uses the nonce endpoint
       const nonce =
         getOpenId4VciVersion(issuanceSession) === 'v1.draft11-14'
@@ -416,12 +399,12 @@ export function handleTokenRequest(config: OpenId4VcIssuerModuleConfig) {
         cNonceExpiresIn: nonce?.cNonceExpiresInSeconds,
       })
 
-      // Under a lock, so a refresh doesn't overwrite the progress of a concurrent credential request, and a new
-      // token is only stored while the session waits for it
+      // Under a lock, so only one request can use the code, and a refresh doesn't overwrite the progress of a
+      // concurrent credential request
       const isRefresh = grant.grantType === refreshTokenGrantIdentifier
       const { walletAttestation, clientId } = issuanceSession
       const result = await openId4VcIssuerService.updateIssuanceSessionWithLock(agentContext, issuanceSession, {
-        allowedStates: isRefresh ? allowedStates : [OpenId4VcIssuanceSessionState.AccessTokenRequested],
+        allowedStates,
         update: (record) => {
           record.authorization = { ...record.authorization, subject }
           record.walletAttestation = walletAttestation

@@ -372,8 +372,8 @@ const openId4VcIssuanceSessionRecordEncodingSchema = createRecordEncodingSchema(
   expiresAt: zIsoDate.nullish(),
   issuerId: z.string().nullish(),
   state: zWithUpgrade(z.string(), (value) =>
-    // CredentialIssued is an old state that is no longer used. It should be mapped to Error.
-    value === 'CredentialIssued' ? OpenId4VcIssuanceSessionState.Error : value
+    // CredentialIssued and AccessTokenRequested are old states that are no longer used. They are mapped to Error.
+    value === 'CredentialIssued' || value === 'AccessTokenRequested' ? OpenId4VcIssuanceSessionState.Error : value
   ).nullish(),
   issuedCredentials: z.array(z.string()).nullish(),
   transactions: z

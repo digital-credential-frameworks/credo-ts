@@ -7,7 +7,6 @@ export enum OpenId4VcIssuanceSessionState {
   AuthorizationGranted = 'AuthorizationGranted',
 
   // Used with pre-auth and auth code flow where Credo is the auth server
-  AccessTokenRequested = 'AccessTokenRequested',
   AccessTokenCreated = 'AccessTokenCreated',
 
   CredentialRequestReceived = 'CredentialRequestReceived',
