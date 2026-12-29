@@ -20,7 +20,6 @@ const docType = 'org.iso.18013.5.1.mDL'
 const namespace = 'org.iso.18013.5.1'
 
 const verifierGeneratedNonce = 'abcdefg'
-const mdocGeneratedNonce = '123456'
 const clientId = 'Cq1anPb8vZU5j5C0d7hcsbuJLBpIawUJIDQRi2Ebwb4'
 const responseUri = 'http://localhost:4000/api/presentation_request/dc8999df-d6ea-4c84-9985-37a8b81a82ec/callback'
 
@@ -38,11 +37,10 @@ const dcqlQuery = {
 } satisfies DcqlQuery
 
 const sessionTranscriptOptions = {
-  type: 'openId4VpDraft18',
+  type: 'openId4Vp',
   clientId,
   responseUri,
   verifierGeneratedNonce,
-  mdocGeneratedNonce,
 } as const
 
 describe('mdoc device-response status list verification', () => {

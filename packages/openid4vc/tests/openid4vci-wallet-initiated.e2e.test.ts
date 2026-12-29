@@ -60,7 +60,7 @@ describe('OpenId4Vc (Wallet Initiated Issuance)', () => {
       throw new Error('No verification method found')
     }
 
-    if (credentialConfiguration.format === 'vc+sd-jwt' && credentialConfiguration.vct) {
+    if (credentialConfiguration.format === 'dc+sd-jwt') {
       return {
         type: 'credentials',
         format: 'dc+sd-jwt',

@@ -25,6 +25,15 @@ export type W3cV2CredentialRecordInstances = NonEmptyArray<{
   // no kmsKeyId for w3c credential record, since all credentials are bound to a DID
 }>
 
+// TagsBase keeps setTag open to other custom tags, as it was before this type existed
+export type CustomW3cV2CredentialTags = TagsBase & {
+  /**
+   * The expanded JSON-LD types of a Data Integrity credential, set when the credential is stored. A record stored
+   * before this tag existed does not have it.
+   */
+  expandedTypes?: Array<string>
+}
+
 export type DefaultW3cV2CredentialTags = {
   issuerId: string
   subjectIds: Array<string>
@@ -55,7 +64,7 @@ const w3cV2CredentialRecordEncodingSchema = createRecordEncodingSchema(
   }
 )
 
-export class W3cV2CredentialRecord extends BaseRecord<DefaultW3cV2CredentialTags> {
+export class W3cV2CredentialRecord extends BaseRecord<DefaultW3cV2CredentialTags, CustomW3cV2CredentialTags> {
   public static get encodingSchema(): z.ZodType {
     return w3cV2CredentialRecordEncodingSchema
   }
@@ -104,7 +113,7 @@ export class W3cV2CredentialRecord extends BaseRecord<DefaultW3cV2CredentialTags
     })
   }
 
-  public getTags(): Tags<DefaultW3cV2CredentialTags, TagsBase> {
+  public getTags(): Tags<DefaultW3cV2CredentialTags, CustomW3cV2CredentialTags> {
     const credential = this.firstCredential
     const resolvedCredential = credential.resolvedCredential
 
@@ -112,7 +121,7 @@ export class W3cV2CredentialRecord extends BaseRecord<DefaultW3cV2CredentialTags
     // so we filter out the objects before setting the tags.
     const stringContexts = resolvedCredential.contexts.filter((ctx): ctx is string => typeof ctx === 'string')
 
-    const tags: Tags<DefaultW3cV2CredentialTags, TagsBase> = {
+    const tags: Tags<DefaultW3cV2CredentialTags, CustomW3cV2CredentialTags> = {
       ...this._tags,
       issuerId: resolvedCredential.issuerId,
       subjectIds: resolvedCredential.credentialSubjectIds,

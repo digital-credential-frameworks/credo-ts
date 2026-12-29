@@ -3,7 +3,7 @@ import figlet from 'figlet'
 
 import { BaseInquirer } from './BaseInquirer'
 import { purpleText, Title } from './OutputClass'
-import { dcqls, presentationDefinitions, Verifier } from './Verifier'
+import { dcqls, Verifier } from './Verifier'
 
 export const runVerifier = async () => {
   clear()
@@ -49,17 +49,13 @@ export class VerifierInquirer extends BaseInquirer {
   }
 
   public async createProofRequest() {
-    const presentationDefinitionId = await this.pickOne([
-      ...presentationDefinitions.map((p) => p.id),
-      ...dcqls.map((d) => d.id),
-    ])
-    const presentationDefinition = presentationDefinitions.find((p) => p.id === presentationDefinitionId)
-    const dcql = dcqls.find((dcql) => dcql.id === presentationDefinitionId)?.dcql
-    if (!presentationDefinition && !dcql) throw new Error('No presentation definition, or dcql query found')
+    const dcqlId = await this.pickOne(dcqls.map((d) => d.id))
+    const dcql = dcqls.find((dcql) => dcql.id === dcqlId)?.dcql
+    if (!dcql) throw new Error('No dcql query found')
 
-    const proofRequest = await this.verifier.createProofRequest({ presentationDefinition, dcql })
+    const proofRequest = await this.verifier.createProofRequest(dcql)
 
-    console.log(purpleText(`Proof request for the presentation of an ${presentationDefinitionId}.\n'${proofRequest}'`))
+    console.log(purpleText(`Proof request for the presentation of an ${dcqlId}.\n'${proofRequest}'`))
   }
 
   public async exit() {

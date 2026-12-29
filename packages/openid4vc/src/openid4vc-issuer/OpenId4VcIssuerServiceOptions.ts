@@ -26,7 +26,6 @@ import type {
   OpenId4VcVerificationSessionRecord,
   OpenId4VpCreateAuthorizationRequestReturn,
   OpenId4VpVerifiedAuthorizationResponseDcql,
-  OpenId4VpVerifiedAuthorizationResponsePresentationExchange,
 } from '../openid4vc-verifier'
 import type {
   OpenId4VciCredentialConfigurationSupportedWithFormats,
@@ -34,7 +33,6 @@ import type {
   OpenId4VciCredentialIssuerMetadataDisplay,
   OpenId4VciCredentialOfferPayload,
   OpenId4VciCredentialRequest,
-  OpenId4VciCredentialRequestFormatSpecific,
   OpenId4VciDeferredCredentialRequest,
   OpenId4VciIssuerInfo,
   OpenId4VciNotificationEvent,
@@ -69,7 +67,7 @@ export interface OpenId4VciCredentialRequestAuthorization {
   }
 }
 
-export type OpenId4VciVersion = 'v1.draft11-14' | 'v1.draft15' | 'v1'
+export type OpenId4VciVersion = 'v1'
 
 export type OpenId4VcDpopRequirement = boolean | 'atTokenEndpoint'
 
@@ -155,17 +153,6 @@ interface OpenId4VciCreateCredentialOfferOptionsBase {
 
 export interface OpenId4VciCreateStatelessCredentialOfferOptions extends OpenId4VciCreateCredentialOfferOptionsBase {
   authorizationCodeFlowConfig: Required<Pick<OpenId4VciAuthorizationCodeFlowConfig, 'authorizationServerUrl'>>
-
-  /**
-   * For stateless credential offers we need an external authorization server, which also means we need to
-   * support `authorization_servers`.
-   *
-   * NOTE: `v1` credential is compatible with draft 13 credential offer as well. Only the issuer metadata
-   * is different, so ensure you configure the issuer metadata in a compatible way based on the provided draft version.
-   *
-   * @default v1
-   */
-  version?: 'v1'
 }
 
 export interface OpenId4VciCreateCredentialOfferOptions extends OpenId4VciCreateCredentialOfferOptionsBase {
@@ -668,16 +655,8 @@ export interface OpenId4VciCredentialRequestToCredentialMapperOptions {
    */
   verification?: {
     session: OpenId4VcVerificationSessionRecord
-  } & (
-    | {
-        presentationExchange: OpenId4VpVerifiedAuthorizationResponsePresentationExchange
-        dcql?: never
-      }
-    | {
-        dcql: OpenId4VpVerifiedAuthorizationResponseDcql
-        presentationExchange?: never
-      }
-  )
+    dcql: OpenId4VpVerifiedAuthorizationResponseDcql
+  }
 
   /**
    * The issuance session associated with the credential request. You can extract the
@@ -689,12 +668,6 @@ export interface OpenId4VciCredentialRequestToCredentialMapperOptions {
    * The credential request received from the wallet
    */
   credentialRequest: OpenId4VciCredentialRequest
-
-  /**
-   * Contains format specific credential request data. This will only be
-   * defined if a credential was requested using the `format` syntax
-   */
-  credentialRequestFormat?: OpenId4VciCredentialRequestFormatSpecific
 
   /**
    * The offer associated with the credential request
@@ -713,9 +686,6 @@ export interface OpenId4VciCredentialRequestToCredentialMapperOptions {
   /**
    * The credential configurations supported entry from the issuer metadata
    * that was offered and matches the incoming request.
-   *
-   * If multiple offered configuration match the request (which is possible pre-draft 15)
-   * the first configuration that has not been issued yet will be passed.
    */
   credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
 

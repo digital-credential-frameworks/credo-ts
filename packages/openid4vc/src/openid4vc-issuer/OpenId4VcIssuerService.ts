@@ -40,13 +40,10 @@ import {
 } from '@openid4vc/oauth2'
 import {
   type CredentialConfigurationSupportedWithFormats,
-  type CredentialConfigurationsSupportedWithFormats,
   type CredentialIssuerMetadata,
-  type CredentialRequestFormatSpecific,
   type CredentialResponse,
   type DeferredCredentialResponse,
   extractScopesForCredentialConfigurationIds,
-  getCredentialConfigurationsMatchingRequestFormat,
   Openid4vciIssuer,
   Openid4vciVersion,
   type ParseCredentialRequestReturn,
@@ -61,12 +58,11 @@ import type {
   OpenId4VcJwtIssuer,
   VerifiedOpenId4VcCredentialHolderBinding,
 } from '../shared'
-import { keyAttestationLevelSatisfies, OpenId4VciCredentialFormatProfile } from '../shared'
+import { keyAttestationLevelSatisfies, OpenId4VcCredentialFormatProfile } from '../shared'
 import { dynamicOid4vciClientAuthentication, getOid4vcCallbacks } from '../shared/callbacks'
 import { getDpopOptions } from '../shared/dpop'
 import {
   assertW3cCredentialTypeMatchesConfiguration,
-  getCredentialConfigurationsSupportedForScopes,
   getOfferedCredentials,
   getScopesFromCredentialConfigurationsSupported,
 } from '../shared/issuerMetadataUtils'
@@ -104,7 +100,6 @@ import type {
   OpenId4VciCreateDeferredCredentialResponseOptions,
   OpenId4VciCreateIssuerOptions,
   OpenId4VciCreateStatelessCredentialOfferOptions,
-  OpenId4VciCredentialRequestAuthorization,
   OpenId4VciCredentialRequestEncryptionOptions,
   OpenId4VciCredentialRequestToCredentialMapperOptions,
   OpenId4VciDynamicIssuanceAuthorizationFlow,
@@ -133,7 +128,6 @@ import {
 } from './repository'
 import { offerUsesInternalAuthorizationServer } from './util/authorizationServer'
 import { credentialRequestStates, unfinishedStates } from './util/issuanceSessionState'
-import { getOpenId4VciVersion } from './util/openId4VciVersion'
 import { generateTxCode } from './util/txCode'
 
 /**
@@ -301,10 +295,7 @@ export class OpenId4VcIssuerService {
       grants,
       credentialOfferUri: hostedCredentialOfferUri,
       credentialOfferScheme: options.baseUri,
-      issuerMetadata: {
-        ...issuerMetadata,
-        originalDraftVersion: version === 'v1.draft11-14' ? Openid4vciVersion.Draft11 : Openid4vciVersion.Draft15,
-      },
+      issuerMetadata,
     })
 
     const createdAt = new Date()
@@ -523,16 +514,16 @@ export class OpenId4VcIssuerService {
       throw new CredoError('You need to bind at least one credential configuration to the issuance session.')
     }
 
+    const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
+
     const invalidConfigurationId = credentialConfigurationIds.find(
-      (id) => !issuer.credentialConfigurationsSupported[id]
+      (id) => !issuerMetadata.credentialIssuer.credential_configurations_supported[id]
     )
     if (invalidConfigurationId) {
       throw new CredoError(
         `Credential configuration id '${invalidConfigurationId}' is not part of the 'credentialConfigurationsSupported' of issuer '${issuer.issuerId}'.`
       )
     }
-
-    const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
 
     let chainedIdentity: OpenId4VcIssuanceSessionRecord['chainedIdentity']
     let presentation: OpenId4VcIssuanceSessionRecord['presentation']
@@ -667,10 +658,9 @@ export class OpenId4VcIssuerService {
     const { issuanceSession } = options
     const issuer = await this.getIssuerForIssuanceSession(agentContext, issuanceSession, options.issuer)
     const vcIssuer = this.getIssuer(agentContext, { issuanceSession })
-    const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
 
     const { parsedCredentialRequest } = options
-    const { credentialRequest, credentialIdentifier, format } = parsedCredentialRequest
+    const { credentialRequest, credentialIdentifier } = parsedCredentialRequest
 
     if (credentialIdentifier) {
       throw new Oauth2ServerErrorResponseError({
@@ -679,32 +669,63 @@ export class OpenId4VcIssuerService {
       })
     }
 
-    if (credentialRequest.format && !format && !parsedCredentialRequest.credentialConfigurationId) {
+    // The `format` request and the single `proof` are from OpenID4VCI drafts before 1.0
+    if (credentialRequest.proof) {
       throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.UnsupportedCredentialFormat,
-        error_description: `Unsupported credential request based on format '${credentialRequest.format}'`,
+        error: Oauth2ErrorCodes.InvalidCredentialRequest,
+        error_description: `Credential request must use 'proofs' instead of 'proof'`,
       })
     }
 
-    if (parsedCredentialRequest.credentialConfigurationId && !parsedCredentialRequest.credentialConfiguration) {
+    if (!parsedCredentialRequest.credentialConfigurationId) {
       throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.UnsupportedCredentialFormat,
-        error_description: `Unsupported credential request based on credential configuration id ${credentialRequest.credential_configuration_id}`,
+        error: Oauth2ErrorCodes.InvalidCredentialRequest,
+        error_description: `Credential request is missing 'credential_configuration_id'`,
       })
     }
 
-    const { credentialConfiguration, credentialConfigurationId } = this.getCredentialConfigurationsForRequest({
-      issuanceSession,
-      issuerMetadata,
-      requestFormat: format,
-      credentialConfigurations:
-        parsedCredentialRequest.credentialConfiguration && parsedCredentialRequest.credentialConfigurationId
-          ? {
-              [parsedCredentialRequest.credentialConfigurationId]: parsedCredentialRequest.credentialConfiguration,
-            }
-          : undefined,
-      authorization: options.authorization,
-    })
+    if (!parsedCredentialRequest.credentialConfiguration) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.UnknownCredentialConfiguration,
+        error_description: `Credential configuration '${credentialRequest.credential_configuration_id}' is unknown`,
+      })
+    }
+
+    const { credentialConfigurationId, credentialConfiguration } = parsedCredentialRequest
+
+    if (!issuanceSession.credentialOfferPayload.credential_configuration_ids.includes(credentialConfigurationId)) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidCredentialRequest,
+        error_description: 'Credential request does not match any credential configurations from credential offer',
+      })
+    }
+
+    if (
+      issuanceSession.issuedCredentials.includes(credentialConfigurationId) ||
+      issuanceSession.transactions.some((tx) => tx.credentialConfigurationId === credentialConfigurationId)
+    ) {
+      throw new OpenId4VcIssuanceSessionStateError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
+        error_description:
+          'Credential request does not match any credential configurations from credential offer that have not been issued yet',
+      })
+    }
+
+    // Scopes are only checked in the authorization code flow, so a pre-authorized offer doesn't need a scope per configuration
+    const scopes = options.authorization.accessToken.payload.scope?.split(' ') ?? []
+    if (
+      !options.authorization.accessToken.payload['pre-authorized_code'] &&
+      !(credentialConfiguration.scope && scopes.includes(credentialConfiguration.scope))
+    ) {
+      throw new Oauth2ServerErrorResponseError(
+        {
+          error: Oauth2ErrorCodes.InsufficientScope,
+          error_description:
+            'Scope does not grant issuance for any requested credential configurations from credential offer',
+        },
+        { status: 403 }
+      )
+    }
 
     const verifiedCredentialRequestProofs = await this.verifyCredentialRequestProofs(agentContext, {
       issuanceSession,
@@ -739,20 +760,14 @@ export class OpenId4VcIssuerService {
         issuanceSession.presentation.openId4VcVerificationSessionId
       )
 
-      if (response.presentationExchange) {
-        verification = {
-          session,
-          presentationExchange: response.presentationExchange,
-        }
-      } else if (response.dcql) {
-        verification = {
-          session,
-          dcql: response.dcql,
-        }
-      } else {
+      if (!response.dcql) {
         throw new CredoError(
-          `Verified authorization response for verification session with id '${session.id}' does not have presentationExchange or dcql defined.`
+          `Verified authorization response for verification session with id '${session.id}' does not have dcql defined.`
         )
+      }
+      verification = {
+        session,
+        dcql: response.dcql,
       }
     }
 
@@ -765,7 +780,6 @@ export class OpenId4VcIssuerService {
       verification,
 
       credentialRequest,
-      credentialRequestFormat: format,
 
       // Matching credential configuration
       credentialConfiguration,
@@ -779,15 +793,10 @@ export class OpenId4VcIssuerService {
     let credentialResponseJwt: string | undefined
     let applyResult: (record: OpenId4VcIssuanceSessionRecord) => void
 
-    // NOTE: nonce in credential response is deprecated in newer drafts, but for now we keep it in
-    const { cNonce, cNonceExpiresInSeconds } = await this.createNonce(agentContext, issuer)
-
     if (signOptionsOrDeferral.type === 'deferral') {
       const deferralResult = await vcIssuer.createCredentialResponse({
         transactionId: signOptionsOrDeferral.transactionId,
         interval: signOptionsOrDeferral.interval,
-        cNonce,
-        cNonceExpiresInSeconds,
         credentialRequest: parsedCredentialRequest,
         credentialResponseEncryption: parsedCredentialRequest.credentialResponseEncryption,
       })
@@ -820,18 +829,9 @@ export class OpenId4VcIssuerService {
         holderBinding: verifiedCredentialRequestProofs,
       })
 
-      const openId4VciVersion = getOpenId4VciVersion(issuanceSession, parsedCredentialRequest)
-
       const notificationId = this.openId4VcIssuerConfig.enableNotificationEndpoint ? utils.uuid() : undefined
       const immediateResult = await vcIssuer.createCredentialResponse({
-        credential: credentialRequest.proof ? credentials.credentials[0] : undefined,
-        credentials: credentialRequest.proofs
-          ? openId4VciVersion === 'v1' || openId4VciVersion === 'v1.draft15'
-            ? credentials.credentials.map((c) => ({ credential: c }))
-            : credentials.credentials
-          : undefined,
-        cNonce,
-        cNonceExpiresInSeconds,
+        credentials: credentials.credentials.map((c) => ({ credential: c })),
         credentialRequest: parsedCredentialRequest,
         credentialResponseEncryption: parsedCredentialRequest.credentialResponseEncryption,
         notificationId,
@@ -938,11 +938,15 @@ export class OpenId4VcIssuerService {
     }
 
     const credentialConfigurationId = transaction.credentialConfigurationId
-    const credentialConfiguration = issuer.credentialConfigurationsSupported[transaction.credentialConfigurationId]
+    // The served metadata leaves out configurations that can no longer be issued, such as an SD-JWT VC with 'vc+sd-jwt'
+    // deferred before Credo 0.8
+    const { credentialIssuer } = await this.getIssuerMetadata(agentContext, issuer)
+    const credentialConfiguration = credentialIssuer.credential_configurations_supported[credentialConfigurationId]
     if (!credentialConfiguration) {
-      throw new CredoError(
-        'Issuer does not contain credential configuration for the given credential configuration id.'
-      )
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.CredentialRequestDenied,
+        error_description: `Credential configuration '${credentialConfigurationId}' can no longer be issued`,
+      })
     }
 
     const mapper =
@@ -1121,16 +1125,6 @@ export class OpenId4VcIssuerService {
     const vcIssuer = this.getIssuer(agentContext, { issuanceSession })
     const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
 
-    // Before draft 15 there is no nonce endpoint or invalid_nonce error, so a wallet gets the next c_nonce from an
-    // invalid_proof error response
-    const isLegacyVersion = getOpenId4VciVersion(issuanceSession, parsedCredentialRequest) === 'v1.draft11-14'
-    const legacyErrorNonce = async () => {
-      if (!isLegacyVersion) return {}
-
-      const { cNonce, cNonceExpiresInSeconds } = await this.createNonce(agentContext, issuer)
-      return { c_nonce: cNonce, c_nonce_expires_in: cNonceExpiresInSeconds }
-    }
-
     const allowedProofTypes = credentialConfiguration.proof_types_supported ?? {
       jwt: {
         proof_signing_alg_values_supported: agentContext
@@ -1144,7 +1138,6 @@ export class OpenId4VcIssuerService {
       throw new Oauth2ServerErrorResponseError({
         error: Oauth2ErrorCodes.InvalidProof,
         error_description: 'Missing required proof(s) in credential request',
-        ...(await legacyErrorNonce()),
       })
     }
 
@@ -1229,7 +1222,6 @@ export class OpenId4VcIssuerService {
           error: Oauth2ErrorCodes.InvalidProof,
           error_description:
             'Missing nonce in attestation proof in credential request. If no nonce is present in the attestation, use the jwt proof type instead',
-          ...(await legacyErrorNonce()),
         })
       }
 
@@ -1258,12 +1250,11 @@ export class OpenId4VcIssuerService {
         }
       }
 
-      await this.verifyNonce(agentContext, issuer, keyAttestation.payload.nonce).catch(async (error) => {
+      await this.verifyNonce(agentContext, issuer, keyAttestation.payload.nonce).catch((error) => {
         throw new Oauth2ServerErrorResponseError(
           {
-            error: isLegacyVersion ? Oauth2ErrorCodes.InvalidProof : Oauth2ErrorCodes.InvalidNonce,
+            error: Oauth2ErrorCodes.InvalidNonce,
             error_description: 'Invalid nonce in credential request',
-            ...(await legacyErrorNonce()),
           },
           {
             cause: error,
@@ -1381,7 +1372,6 @@ export class OpenId4VcIssuerService {
           throw new Oauth2ServerErrorResponseError({
             error: Oauth2ErrorCodes.InvalidProof,
             error_description: 'Missing nonce in proof(s) in credential request',
-            ...(await legacyErrorNonce()),
           })
         }
 
@@ -1397,12 +1387,11 @@ export class OpenId4VcIssuerService {
 
         // The first nonce is verified, the nonces of the other proofs must be equal to it
         if (!firstNonce) {
-          await this.verifyNonce(agentContext, issuer, payload.nonce).catch(async (error) => {
+          await this.verifyNonce(agentContext, issuer, payload.nonce).catch((error) => {
             throw new Oauth2ServerErrorResponseError(
               {
-                error: isLegacyVersion ? Oauth2ErrorCodes.InvalidProof : Oauth2ErrorCodes.InvalidNonce,
+                error: Oauth2ErrorCodes.InvalidNonce,
                 error_description: 'Invalid nonce in credential request',
-                ...(await legacyErrorNonce()),
               },
               {
                 cause: error,
@@ -1414,7 +1403,6 @@ export class OpenId4VcIssuerService {
           throw new Oauth2ServerErrorResponseError({
             error: Oauth2ErrorCodes.InvalidProof,
             error_description: 'Not all nonce values in proofs are equal',
-            ...(await legacyErrorNonce()),
           })
         }
 
@@ -1534,6 +1522,7 @@ export class OpenId4VcIssuerService {
     options?: OpenId4VcUpdateIssuerOptions
   ) {
     assertCredentialEncryptionConfiguration(issuer)
+    assertCredentialConfigurationsSupported(issuer.credentialConfigurationsSupported)
     warnMissingIssuerKmsBackends(agentContext, issuer, options?.metadataSigner)
 
     // An explicitly provided signer takes precedence (including `null` to remove it). Otherwise the
@@ -1563,6 +1552,7 @@ export class OpenId4VcIssuerService {
   public async createIssuer(agentContext: AgentContext, options: OpenId4VciCreateIssuerOptions) {
     const credentialRequestEncryption = toCredentialRequestEncryptionRecord(options.credentialRequestEncryption)
     assertCredentialEncryptionConfiguration({ ...options, credentialRequestEncryption })
+    assertCredentialConfigurationsSupported(options.credentialConfigurationsSupported)
     warnMissingIssuerKmsBackends(agentContext, options, options.metadataSigner)
 
     // TODO: ideally we can store additional data with a key, such as:
@@ -1691,6 +1681,24 @@ export class OpenId4VcIssuerService {
     issuerRecord: OpenId4VcIssuerRecord,
     fetchExternalAuthorizationServerMetadata = false
   ) {
+    // Issuer records stored before Credo 0.8 may have an SD-JWT VC configuration with 'vc+sd-jwt'. It is left out,
+    // so it can't be offered or issued, and the issuer's other configurations keep working.
+    const storedCredentialConfigurations = Object.entries(issuerRecord.credentialConfigurationsSupported ?? {})
+    const credentialConfigurationsSupported = Object.fromEntries(
+      storedCredentialConfigurations.filter(
+        ([, configuration]) =>
+          !(configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration)
+      )
+    )
+    if (Object.keys(credentialConfigurationsSupported).length !== storedCredentialConfigurations.length) {
+      const legacyIds = storedCredentialConfigurations
+        .map(([id]) => id)
+        .filter((id) => !credentialConfigurationsSupported[id])
+      agentContext.config.logger.warn(
+        `Issuer '${issuerRecord.issuerId}' has credential configurations '${legacyIds.join("', '")}' with format 'vc+sd-jwt' and a 'vct', which are left out of the issuer metadata. Change them to format 'dc+sd-jwt' with 'updateIssuerMetadata'.`
+      )
+    }
+
     const config = agentContext.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
     const issuerUrl = joinUriParts(config.baseUrl, [issuerRecord.issuerId])
     const oauth2Client = this.getOauth2Client(agentContext)
@@ -1724,7 +1732,7 @@ export class OpenId4VcIssuerService {
       notification_endpoint: config.enableNotificationEndpoint
         ? joinUriParts(issuerUrl, [config.notificationEndpointPath])
         : undefined,
-      credential_configurations_supported: issuerRecord.credentialConfigurationsSupported ?? {},
+      credential_configurations_supported: credentialConfigurationsSupported,
       authorization_servers: authorizationServers,
       display: issuerRecord.display,
       issuer_info: issuerRecord.issuerInfo,
@@ -1807,8 +1815,7 @@ export class OpenId4VcIssuerService {
     const issuerMetadata = await this.getIssuerMetadata(agentContext, issuer)
     const jwsService = agentContext.dependencyManager.resolve(JwsService)
 
-    const cNonceExpiresInSeconds = this.openId4VcIssuerConfig.cNonceExpiresInSeconds
-    const cNonceExpiresAt = utils.addSecondsToDate(new Date(), cNonceExpiresInSeconds)
+    const cNonceExpiresAt = utils.addSecondsToDate(new Date(), this.openId4VcIssuerConfig.cNonceExpiresInSeconds)
 
     const key = issuer.resolvedAccessTokenPublicJwk
     const cNonce = await jwsService.createJwsCompact(agentContext, {
@@ -1824,11 +1831,7 @@ export class OpenId4VcIssuerService {
       },
     })
 
-    return {
-      cNonce,
-      cNonceExpiresAt,
-      cNonceExpiresInSeconds,
-    }
+    return { cNonce }
   }
 
   /**
@@ -2530,112 +2533,6 @@ export class OpenId4VcIssuerService {
     return requestedScopes.flatMap((scope) => scopesMapping[scope])
   }
 
-  private getCredentialConfigurationsForRequest(options: {
-    issuerMetadata: OpenId4VciMetadata
-    issuanceSession: OpenId4VcIssuanceSessionRecord
-    authorization: OpenId4VciCredentialRequestAuthorization
-    requestFormat?: CredentialRequestFormatSpecific
-    credentialConfigurations?: CredentialConfigurationsSupportedWithFormats
-  }): { credentialConfigurationId: string; credentialConfiguration: CredentialConfigurationSupportedWithFormats } {
-    const { requestFormat, issuanceSession, issuerMetadata, authorization, credentialConfigurations } = options
-
-    // Check against all credential configurations
-    const configurationsMatchingRequest = credentialConfigurations
-      ? credentialConfigurations
-      : requestFormat
-        ? getCredentialConfigurationsMatchingRequestFormat({
-            requestFormat,
-            issuerMetadata,
-          })
-        : undefined
-
-    if (!configurationsMatchingRequest) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidCredentialRequest,
-        error_description: `Either 'credential_configuration_id' or 'format' needs to be defined'`,
-      })
-    }
-
-    if (Object.keys(configurationsMatchingRequest).length === 0) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidCredentialRequest,
-        error_description: 'Credential request does not match any credential configuration',
-      })
-    }
-
-    // Limit to offered configurations
-    const configurationsMatchingRequestAndOffer = getOfferedCredentials(
-      issuanceSession.credentialOfferPayload.credential_configuration_ids,
-      configurationsMatchingRequest,
-      { ignoreNotFoundIds: true }
-    )
-    if (Object.keys(configurationsMatchingRequestAndOffer).length === 0) {
-      throw new Oauth2ServerErrorResponseError({
-        error: Oauth2ErrorCodes.InvalidCredentialRequest,
-        error_description: 'Credential request does not match any credential configurations from credential offer',
-      })
-    }
-
-    // Limit to not-issued and not-deferred configurations
-    const deferredCredentialConfigurationIds = issuanceSession.transactions.map((tx) => tx.credentialConfigurationId)
-    const configurationsMatchingRequestAndOfferNotIssued = getOfferedCredentials(
-      issuanceSession.credentialOfferPayload.credential_configuration_ids.filter(
-        (id) => !issuanceSession.issuedCredentials.includes(id) && !deferredCredentialConfigurationIds.includes(id)
-      ),
-      configurationsMatchingRequestAndOffer,
-      { ignoreNotFoundIds: true }
-    )
-    if (Object.keys(configurationsMatchingRequestAndOfferNotIssued).length === 0) {
-      throw new OpenId4VcIssuanceSessionStateError({
-        error: Oauth2ErrorCodes.CredentialRequestDenied,
-        error_description:
-          'Credential request does not match any credential configurations from credential offer that have not been issued yet',
-      })
-    }
-
-    // For pre-auth we allow all ids from the offer
-    if (authorization.accessToken.payload['pre-authorized_code']) {
-      // We return the first one that matches all checks. Pre draft 15 it could be multiple entries, but only if you offer
-      // multiple credentials of the same type. We need to do checks on this, so we pick the first one
-      const [credentialConfigurationId, credentialConfiguration] = Object.entries(
-        configurationsMatchingRequestAndOfferNotIssued
-      )[0]
-      return {
-        credentialConfigurationId,
-        credentialConfiguration,
-      }
-    }
-
-    // Limit to scopes from the token
-    // We only do this for auth flow, so it's not required to add a scope for every configuration.
-    const configurationsMatchingRequestOfferScope = getCredentialConfigurationsSupportedForScopes(
-      configurationsMatchingRequestAndOfferNotIssued,
-      authorization.accessToken.payload.scope?.split(' ') ?? []
-    )
-    if (Object.keys(configurationsMatchingRequestOfferScope).length === 0) {
-      throw new Oauth2ServerErrorResponseError(
-        {
-          error: Oauth2ErrorCodes.InsufficientScope,
-          error_description:
-            'Scope does not grant issuance for any requested credential configurations from credential offer',
-        },
-        {
-          status: 403,
-        }
-      )
-    }
-
-    // We return the first one that matches all checks. Pre draft 15 it could be multiple entries, but only if you offer
-    // multiple credentials of the same type. We need to do checks on this, so we pick the first one
-    const [credentialConfigurationId, credentialConfiguration] = Object.entries(
-      configurationsMatchingRequestOfferScope
-    )[0]
-    return {
-      credentialConfigurationId,
-      credentialConfiguration: credentialConfiguration as CredentialConfigurationSupportedWithFormats,
-    }
-  }
-
   private async getSignedCredentials(
     agentContext: AgentContext,
     signOptions: OpenId4VciSignCredentials,
@@ -2648,7 +2545,7 @@ export class OpenId4VcIssuerService {
     }
   ): Promise<{
     credentials: string[] | Record<string, unknown>[]
-    format: `${OpenId4VciCredentialFormatProfile}`
+    format: `${OpenId4VcCredentialFormatProfile}`
   }> {
     const { credentialConfiguration, expectedLength, holderBinding } = options
 
@@ -2660,15 +2557,12 @@ export class OpenId4VcIssuerService {
     }
 
     const claimFormats: Record<string, ClaimFormat> = {
-      [OpenId4VciCredentialFormatProfile.JwtVcJson]: ClaimFormat.JwtVc,
-      [OpenId4VciCredentialFormatProfile.JwtVcJsonLd]: ClaimFormat.JwtVc,
-      [OpenId4VciCredentialFormatProfile.LdpVc]: ClaimFormat.LdpVc,
-      [OpenId4VciCredentialFormatProfile.MsoMdoc]: ClaimFormat.MsoMdoc,
-      [OpenId4VciCredentialFormatProfile.SdJwtDc]: ClaimFormat.SdJwtDc,
-      // A vc+sd-jwt configuration with a vct is an SD-JWT VC, otherwise a W3C VC secured with SD-JWT
-      [OpenId4VciCredentialFormatProfile.SdJwtVc]: credentialConfiguration.vct
-        ? ClaimFormat.SdJwtDc
-        : ClaimFormat.SdJwtW3cVc,
+      [OpenId4VcCredentialFormatProfile.JwtVcJson]: ClaimFormat.JwtVc,
+      [OpenId4VcCredentialFormatProfile.JwtVcJsonLd]: ClaimFormat.JwtVc,
+      [OpenId4VcCredentialFormatProfile.LdpVc]: ClaimFormat.LdpVc,
+      [OpenId4VcCredentialFormatProfile.MsoMdoc]: ClaimFormat.MsoMdoc,
+      [OpenId4VcCredentialFormatProfile.SdJwtDc]: ClaimFormat.SdJwtDc,
+      [OpenId4VcCredentialFormatProfile.SdJwtW3cVc]: ClaimFormat.SdJwtW3cVc,
     }
     const expectedClaimFormat = claimFormats[credentialConfiguration.format]
     if (signOptions.format !== expectedClaimFormat) {
@@ -2720,14 +2614,7 @@ export class OpenId4VcIssuerService {
         credentials: await Promise.all(
           signOptions.credentials.map((credential) =>
             sdJwtVcApi
-              .sign({
-                ...credential,
-                // Set header type based on the oid4vci format
-                headerType:
-                  credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc
-                    ? OpenId4VciCredentialFormatProfile.SdJwtVc
-                    : OpenId4VciCredentialFormatProfile.SdJwtDc,
-              })
+              .sign({ ...credential, headerType: OpenId4VcCredentialFormatProfile.SdJwtDc })
               .then((signed) => signed.compact)
           )
         ),
@@ -2744,7 +2631,7 @@ export class OpenId4VcIssuerService {
 
       const mdocApi = agentContext.dependencyManager.resolve(MdocApi)
       return {
-        format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+        format: OpenId4VcCredentialFormatProfile.MsoMdoc,
         credentials: await Promise.all(
           signOptions.credentials.map((credential) => mdocApi.sign(credential).then((signed) => signed.base64Url))
         ),
@@ -2911,7 +2798,7 @@ export function toCredentialRequestEncryptionRecord(
 }
 
 function toCredentialRequestEncryptionJwk({ publicJwk }: OpenId4VcIssuerRecordKey) {
-  return { ...getPublishedJwk(publicJwk), use: 'enc', alg: 'ECDH-ES' }
+  return { ...getPublishedJwk(publicJwk), use: 'enc', alg: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES }
 }
 
 /**
@@ -3001,6 +2888,22 @@ function warnMissingIssuerKmsBackends(
   ])
 }
 
+/**
+ * Rejects credential configurations that OpenID4VCI 1.0 doesn't allow. An SD-JWT VC uses format 'dc+sd-jwt',
+ * 'vc+sd-jwt' is only for a W3C VC secured with SD-JWT.
+ */
+export function assertCredentialConfigurationsSupported(
+  credentialConfigurationsSupported: OpenId4VcIssuerRecord['credentialConfigurationsSupported'] | undefined
+) {
+  for (const [id, configuration] of Object.entries(credentialConfigurationsSupported ?? {})) {
+    if (configuration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc && 'vct' in configuration) {
+      throw new CredoError(
+        `Credential configuration '${id}' has format 'vc+sd-jwt' with a 'vct'. Use format 'dc+sd-jwt' for an SD-JWT VC, 'vc+sd-jwt' is only for a W3C VCDM 2.0 secured with SD-JWT.`
+      )
+    }
+  }
+}
+
 export function assertCredentialEncryptionConfiguration(
   options: Pick<OpenId4VcIssuerRecord, 'credentialRequestEncryption' | 'credentialResponseEncryption'>
 ) {
@@ -3032,7 +2935,8 @@ export function assertCredentialEncryptionConfiguration(
   }
 
   const unsupportedKey = requestEncryptionKeys.find(
-    ({ publicJwk }) => !Kms.allowedKeyDerivationAlgsForKey(publicJwk).includes('ECDH-ES')
+    ({ publicJwk }) =>
+      !Kms.allowedKeyDerivationAlgsForKey(publicJwk).includes(Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES)
   )
   if (unsupportedKey) {
     throw new CredoError(

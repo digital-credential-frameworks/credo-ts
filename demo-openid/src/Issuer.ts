@@ -17,11 +17,11 @@ import {
 } from '@credo-ts/core'
 import { NodeInMemoryKeyManagementStorage, NodeKeyManagementService } from '@credo-ts/node'
 import {
+  OpenId4VcCredentialFormatProfile,
   type OpenId4VcIssuerModuleConfigOptions,
   OpenId4VcIssuerRecord,
   type OpenId4VciAuthorizationServerConfig,
   type OpenId4VciCredentialConfigurationsSupportedWithFormats,
-  OpenId4VciCredentialFormatProfile,
   type OpenId4VciCredentialRequestToCredentialMapper,
   type OpenId4VciSignMdocCredentials,
   type OpenId4VciSignSdJwtCredentials,
@@ -55,7 +55,7 @@ const getNextMonth = () => {
 
 export const credentialConfigurationsSupported = {
   PresentationAuthorization: {
-    format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+    format: OpenId4VcCredentialFormatProfile.SdJwtDc,
     vct: 'PresentationAuthorization',
     scope: 'openid4vc:credential:PresentationAuthorization',
     cryptographic_binding_methods_supported: ['jwk', 'did:key', 'did:jwk'],
@@ -73,7 +73,7 @@ export const credentialConfigurationsSupported = {
     },
   },
   'UniversityDegreeCredential-jwtvcjson': {
-    format: OpenId4VciCredentialFormatProfile.JwtVcJson,
+    format: OpenId4VcCredentialFormatProfile.JwtVcJson,
     scope: 'openid4vc:credential:OpenBadgeCredential',
     // TODO: we should validate this against what is supported by credo
     // as otherwise it's very easy to create invalid configurations?
@@ -95,7 +95,7 @@ export const credentialConfigurationsSupported = {
     },
   },
   'UniversityDegreeCredential-sdjwt': {
-    format: OpenId4VciCredentialFormatProfile.SdJwtVc,
+    format: OpenId4VcCredentialFormatProfile.SdJwtDc,
     vct: 'UniversityDegreeCredential',
     scope: 'openid4vc:credential:OpenBadgeCredential',
     cryptographic_binding_methods_supported: ['jwk'],
@@ -110,7 +110,7 @@ export const credentialConfigurationsSupported = {
     },
   },
   'UniversityDegreeCredential-mdoc': {
-    format: OpenId4VciCredentialFormatProfile.MsoMdoc,
+    format: OpenId4VcCredentialFormatProfile.MsoMdoc,
     doctype: 'UniversityDegreeCredential',
     scope: 'openid4vc:credential:OpenBadgeCredential',
     cryptographic_binding_methods_supported: ['jwk'],
@@ -155,7 +155,7 @@ function getCredentialRequestToCredentialMapper({
     }
 
     if (
-      credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtDc &&
+      credentialConfiguration.format === OpenId4VcCredentialFormatProfile.SdJwtDc &&
       credentialConfigurationId === 'PresentationAuthorization'
     ) {
       return {
@@ -178,7 +178,7 @@ function getCredentialRequestToCredentialMapper({
       } satisfies OpenId4VciSignSdJwtCredentials
     }
 
-    if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJson) {
+    if (credentialConfiguration.format === OpenId4VcCredentialFormatProfile.JwtVcJson) {
       assertDidBasedHolderBinding(holderBinding)
 
       return {
@@ -206,7 +206,7 @@ function getCredentialRequestToCredentialMapper({
       } satisfies OpenId4VciSignW3cCredentials
     }
 
-    if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc && credentialConfiguration.vct) {
+    if (credentialConfiguration.format === OpenId4VcCredentialFormatProfile.SdJwtDc) {
       return {
         type: 'credentials',
         format: ClaimFormat.SdJwtDc,
@@ -227,7 +227,7 @@ function getCredentialRequestToCredentialMapper({
       } satisfies OpenId4VciSignSdJwtCredentials
     }
 
-    if (credentialConfiguration.format === OpenId4VciCredentialFormatProfile.MsoMdoc) {
+    if (credentialConfiguration.format === OpenId4VcCredentialFormatProfile.MsoMdoc) {
       assertJwkBasedHolderBinding(holderBinding)
 
       return {

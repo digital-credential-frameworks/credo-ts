@@ -74,7 +74,7 @@ export type DcqlCredentialsForRequest = Record<
         useMode?: CredentialMultiInstanceUseMode
       }
     | {
-        claimFormat: ClaimFormat.JwtW3cVc
+        claimFormat: ClaimFormat.JwtW3cVc | ClaimFormat.DiVc
         credentialRecord: W3cV2CredentialRecord
         disclosedPayload: JsonObject
 

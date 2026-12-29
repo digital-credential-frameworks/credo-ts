@@ -405,7 +405,7 @@ describe('Repository', () => {
         agentContext,
         TestRecord,
         { something: 'interesting' },
-        undefined
+        { limit: 2 }
       )
       expect(returnValue).toBe(record)
     })
@@ -419,7 +419,7 @@ describe('Repository', () => {
         agentContext,
         TestRecord,
         { something: 'interesting' },
-        undefined
+        { limit: 2 }
       )
       expect(returnValue).toBeNull()
     })
@@ -436,7 +436,7 @@ describe('Repository', () => {
         agentContext,
         TestRecord,
         { something: 'interesting' },
-        undefined
+        { limit: 2 }
       )
     })
   })
@@ -452,7 +452,7 @@ describe('Repository', () => {
         agentContext,
         TestRecord,
         { something: 'interesting' },
-        undefined
+        { limit: 2 }
       )
       expect(returnValue).toBe(record)
     })
@@ -467,7 +467,7 @@ describe('Repository', () => {
         agentContext,
         TestRecord,
         { something: 'interesting' },
-        undefined
+        { limit: 2 }
       )
     })
 
@@ -483,7 +483,7 @@ describe('Repository', () => {
         agentContext,
         TestRecord,
         { something: 'interesting' },
-        undefined
+        { limit: 2 }
       )
     })
   })

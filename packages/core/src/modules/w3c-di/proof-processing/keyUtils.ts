@@ -21,7 +21,7 @@ export async function kmsPublicJwkFromVerificationMethodId(
   verificationMethodId: string
 ): Promise<PublicJwk> {
   const didApi = agentContext.dependencyManager.resolve(DidsApi)
-  const [didRecord] = await didApi.getCreatedDids({ did: parseDid(verificationMethodId).did })
+  const [didRecord] = await didApi.getCreatedDids({ did: parseDid(verificationMethodId).did }, { limit: 1 })
 
   const didDocument = await didApi.resolveDidDocument(verificationMethodId)
   const verificationMethod = didDocument.getVerificationMethod(verificationMethodId)

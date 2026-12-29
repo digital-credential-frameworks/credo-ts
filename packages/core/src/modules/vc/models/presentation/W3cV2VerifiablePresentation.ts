@@ -22,8 +22,16 @@ import { isEmbeddedDataIntegrityPresentationEntry, W3cV2Presentation } from './W
 
 export const decodeW3cV2VerifiablePresentation = (value: unknown) => {
   try {
+    // A Data Integrity presentation is a JSON object, as in an OpenID4VP `vp_token`
+    if (isEmbeddedDataIntegrityPresentationEntry(value)) {
+      return new W3cV2DataIntegrityVerifiablePresentation({
+        securedPresentation: value,
+        resolvedPresentation: JsonTransformer.fromJSON(value, W3cV2Presentation, { validate: false }),
+      })
+    }
+
     if (typeof value !== 'string') {
-      throw new CredoError('Expected a plain string encoding')
+      throw new CredoError('Expected a plain string encoding or a Data Integrity presentation object')
     }
 
     const trimmedValue = value.trim()

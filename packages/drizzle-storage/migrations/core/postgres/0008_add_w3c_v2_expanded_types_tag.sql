@@ -1,0 +1,1 @@
+ALTER TABLE "W3cV2Credential" ADD COLUMN "expanded_types" text[];

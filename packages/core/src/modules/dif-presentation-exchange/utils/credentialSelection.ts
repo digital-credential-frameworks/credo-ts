@@ -18,8 +18,6 @@ import type { AgentContext } from '../../../agent'
 import { Hasher } from '../../../crypto'
 import { CredoError } from '../../../error'
 import type { JsonObject } from '../../../types'
-import { MdocRecord } from '../../mdoc'
-import { MdocDeviceResponse } from '../../mdoc/MdocDeviceResponse'
 import { SdJwtVcRecord } from '../../sd-jwt-vc'
 import { ClaimFormat, W3cCredentialRecord } from '../../vc'
 import { DifPresentationExchangeError } from '../DifPresentationExchangeError'
@@ -36,7 +34,7 @@ export async function getCredentialsForRequest(
   // PEX instance with hasher defined
   pex: PEX,
   presentationDefinition: IPresentationDefinition,
-  credentialRecords: Array<W3cCredentialRecord | SdJwtVcRecord | MdocRecord>
+  credentialRecords: Array<W3cCredentialRecord | SdJwtVcRecord>
 ): Promise<DifPexCredentialsForRequest> {
   const encodedCredentials = credentialRecords.map(getSphereonOriginalVerifiableCredential)
   const selectResultsRaw = pex.selectFrom(presentationDefinition, encodedCredentials)
@@ -64,13 +62,6 @@ export async function getCredentialsForRequest(
             disclosedPayload: prettyClaims as JsonObject,
           }
         }
-        if (credentialRecord instanceof MdocRecord) {
-          return {
-            claimFormat: ClaimFormat.MsoMdoc,
-            credentialRecord,
-            disclosedPayload: {},
-          }
-        }
         if (credentialRecord instanceof W3cCredentialRecord) {
           return {
             claimFormat: credentialRecord.firstCredential.claimFormat,
@@ -96,47 +87,6 @@ export async function getCredentialsForRequest(
     )
   } else {
     presentationSubmission.requirements = getSubmissionRequirements(presentationDefinition, selectResults)
-  }
-
-  const allEntries = presentationSubmission.requirements.flatMap((requirement) => requirement.submissionEntry)
-
-  const inputDescriptorsForMdocCredential = new Map<SubmissionEntryCredential, Set<string>>()
-  for (const entry of allEntries)
-    for (const verifiableCredential of entry.verifiableCredentials) {
-      if (verifiableCredential.claimFormat !== ClaimFormat.MsoMdoc) continue
-
-      const set = inputDescriptorsForMdocCredential.get(verifiableCredential) ?? new Set()
-      set.add(entry.inputDescriptorId)
-      inputDescriptorsForMdocCredential.set(verifiableCredential, set)
-    }
-
-  // NOTE: it might be better to apply disclosure per credential/match (as that's also how mdoc does this)
-  // however this doesn't work very well in wallets, as you usually won't show the same credential twice with
-  // different disclosed attributes
-  // Apply limit disclosure for all mdocs
-  for (const [verifiableCredential, inputDescriptorIds] of inputDescriptorsForMdocCredential.entries()) {
-    if (verifiableCredential.claimFormat !== ClaimFormat.MsoMdoc) continue
-
-    const inputDescriptorsForCredential = presentationDefinition.input_descriptors.filter(({ id }) =>
-      inputDescriptorIds.has(id)
-    )
-
-    const mdoc = verifiableCredential.credentialRecord.firstCredential
-    verifiableCredential.disclosedPayload = await MdocDeviceResponse.limitDisclosureToInputDescriptor(agentContext, {
-      inputDescriptor: {
-        id: mdoc.docType,
-        format: {
-          mso_mdoc: {
-            alg: [],
-          },
-        },
-        constraints: {
-          limit_disclosure: 'required',
-          fields: inputDescriptorsForCredential.flatMap((i) => i.constraints?.fields ?? []),
-        },
-      },
-      mdoc,
-    })
   }
 
   // There may be no requirements if we filter out all optional ones. To not makes things too complicated, we see it as an error

@@ -1,3 +1,4 @@
+import { W3cJsonLdCredentialSigningNotSupportedError } from '@credo-ts/core'
 import type { DidCommMessageHandler, DidCommMessageHandlerInboundMessage } from '../../../../../handlers'
 import type { DidCommInboundMessageContext } from '../../../../../models'
 import { DidCommOutboundMessageContext } from '../../../../../models'
@@ -38,9 +39,23 @@ export class DidCommProposeCredentialV2Handler implements DidCommMessageHandler 
       return
     }
 
-    const { message } = await this.credentialProtocol.acceptProposal(messageContext.agentContext, {
-      credentialExchangeRecord,
-    })
+    const result = await this.credentialProtocol
+      .acceptProposal(messageContext.agentContext, { credentialExchangeRecord })
+      .catch((error) => {
+        // The issuer can't sign what the holder proposed, but it can still negotiate, so the exchange stays in
+        // `proposal-received` for `negotiateProposal` instead of being abandoned
+        if (error instanceof W3cJsonLdCredentialSigningNotSupportedError) {
+          messageContext.agentContext.config.logger.warn(
+            `Not automatically accepting the proposal for credential exchange ${credentialExchangeRecord.id}, as the proposed JSON-LD credential can't be signed. The proposal can still be negotiated.`,
+            { reason: error.reason, error }
+          )
+          return undefined
+        }
+        throw error
+      })
+    if (!result) return
+
+    const { message } = result
 
     return new DidCommOutboundMessageContext(message, {
       agentContext: messageContext.agentContext,

@@ -27,6 +27,9 @@ export const w3cV2Credential = pgTable(
     cryptosuites: text().array(),
     algs: text().array(),
 
+    // Custom Tags
+    expandedTypes: text('expanded_types').array(),
+
     multiInstanceState: credentialMultiInstanceStateEnum('multi_instance_state')
       .notNull()
       .default('SingleInstanceUsed'),

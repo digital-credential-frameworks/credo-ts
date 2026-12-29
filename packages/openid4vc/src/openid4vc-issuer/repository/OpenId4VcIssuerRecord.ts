@@ -10,7 +10,6 @@ import {
   zTypedObject,
   zWithUpgrade,
 } from '@credo-ts/core'
-import { credentialsSupportedToCredentialConfigurationsSupported } from '@openid4vc/openid4vci'
 import { z } from 'zod'
 import type {
   OpenId4VciAuthorizationServerConfig,
@@ -127,73 +126,39 @@ export type OpenId4VcIssuerRecordProps = {
   signedMetadata?: OpenId4VcIssuerRecordSignedMetadata
 }
 
-const openId4VcIssuerRecordEncodingSchema = createRecordEncodingSchema(
-  {
-    issuerId: z.string().nullish(),
-    accessTokenPublicKeyFingerprint: z.string().nullish(),
-    accessTokenPublicJwk: zTypedObject<Kms.KmsJwkPublicAsymmetric>().nullish(),
-    accessTokenKey: zTypedObject<OpenId4VcIssuerRecordKey>().nullish(),
-    accessTokenSignerKmsBackend: z.string().nullish(),
-    previousAccessTokenKeys: z.array(zTypedObject<OpenId4VcIssuerRecordKey>()).nullish(),
-    credentialConfigurationsSupported: zTypedObject<OpenId4VciCredentialConfigurationsSupportedWithFormats>().nullish(),
-    // Draft 11 to draft 13+ syntax
-    display: zWithUpgrade(z.array(zTypedObject<OpenId4VciCredentialIssuerMetadataDisplay>()), (value) => {
-      if (!Array.isArray(value)) return value
+const openId4VcIssuerRecordEncodingSchema = createRecordEncodingSchema({
+  issuerId: z.string().nullish(),
+  accessTokenPublicKeyFingerprint: z.string().nullish(),
+  accessTokenPublicJwk: zTypedObject<Kms.KmsJwkPublicAsymmetric>().nullish(),
+  accessTokenKey: zTypedObject<OpenId4VcIssuerRecordKey>().nullish(),
+  accessTokenSignerKmsBackend: z.string().nullish(),
+  previousAccessTokenKeys: z.array(zTypedObject<OpenId4VcIssuerRecordKey>()).nullish(),
+  credentialConfigurationsSupported: zTypedObject<OpenId4VciCredentialConfigurationsSupportedWithFormats>().nullish(),
+  display: z.array(zTypedObject<OpenId4VciCredentialIssuerMetadataDisplay>()).nullish(),
+  issuerInfo: z.array(zTypedObject<OpenId4VciIssuerInfo[number]>()).nullish(),
+  // Adds the type field if missing (for older records)
+  authorizationServerConfigs: zWithUpgrade(z.array(zTypedObject<OpenId4VciAuthorizationServerConfig>()), (value) => {
+    if (!Array.isArray(value)) return value
 
-      return value.map((display) => {
-        if (display.logo?.uri) return display
-
-        const { url, ...logoRest } = display.logo ?? {}
+    return value.map((config) => {
+      if (isJsonObject(config) && typeof config.type === 'undefined') {
         return {
-          ...display,
-          logo: url
-            ? {
-                ...logoRest,
-                uri: url,
-              }
-            : undefined,
+          ...config,
+          type: 'direct',
         }
-      })
-    }).nullish(),
-    issuerInfo: z.array(zTypedObject<OpenId4VciIssuerInfo[number]>()).nullish(),
-    // Adds the type field if missing (for older records)
-    authorizationServerConfigs: zWithUpgrade(z.array(zTypedObject<OpenId4VciAuthorizationServerConfig>()), (value) => {
-      if (!Array.isArray(value)) return value
-
-      return value.map((config) => {
-        if (isJsonObject(config) && typeof config.type === 'undefined') {
-          return {
-            ...config,
-            type: 'direct',
-          }
-        }
-
-        return config
-      })
-    }).nullish(),
-    dpopSigningAlgValuesSupported: z.array(z.string()).nullish(),
-    clientAttestationSigningAlgValuesSupported: z.array(z.string()).nullish(),
-    clientAttestationPopSigningAlgValuesSupported: z.array(z.string()).nullish(),
-    batchCredentialIssuance: zTypedObject<OpenId4VciBatchCredentialIssuanceOptions>().nullish(),
-    credentialResponseEncryption: zTypedObject<OpenId4VciCredentialResponseEncryptionOptions>().nullish(),
-    credentialRequestEncryption: zTypedObject<OpenId4VcIssuerRecordCredentialRequestEncryption>().nullish(),
-    signedMetadata: zTypedObject<OpenId4VcIssuerRecordSignedMetadata>().nullish(),
-  },
-  {
-    // Records stored before draft 13 have credentialsSupported instead of credentialConfigurationsSupported
-    upgrade: ({ credentialsSupported, ...encoded }) => {
-      if (credentialsSupported === undefined || encoded.credentialConfigurationsSupported !== undefined) return encoded
-
-      return {
-        ...encoded,
-        credentialConfigurationsSupported: credentialsSupportedToCredentialConfigurationsSupported(
-          // biome-ignore lint/suspicious/noExplicitAny: no explanation
-          credentialsSupported as any
-        ),
       }
-    },
-  }
-)
+
+      return config
+    })
+  }).nullish(),
+  dpopSigningAlgValuesSupported: z.array(z.string()).nullish(),
+  clientAttestationSigningAlgValuesSupported: z.array(z.string()).nullish(),
+  clientAttestationPopSigningAlgValuesSupported: z.array(z.string()).nullish(),
+  batchCredentialIssuance: zTypedObject<OpenId4VciBatchCredentialIssuanceOptions>().nullish(),
+  credentialResponseEncryption: zTypedObject<OpenId4VciCredentialResponseEncryptionOptions>().nullish(),
+  credentialRequestEncryption: zTypedObject<OpenId4VcIssuerRecordCredentialRequestEncryption>().nullish(),
+  signedMetadata: zTypedObject<OpenId4VcIssuerRecordSignedMetadata>().nullish(),
+})
 
 /**
  * For OID4VC you need to expose metadata files. Each issuer needs to host this metadata. This is not the case for DIDComm where we can just have one /didcomm endpoint.

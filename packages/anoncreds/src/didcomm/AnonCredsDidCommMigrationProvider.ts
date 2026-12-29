@@ -34,7 +34,7 @@ export class AnonCredsDidCommMigrationProvider implements AnonCredsMigrationProv
     }: Parameters<AnonCredsMigrationProvider['relinkCredentialExchangeRecord']>[1]
   ): Promise<void> {
     const repository = agentContext.dependencyManager.resolve(DidCommCredentialExchangeRepository)
-    const [record] = await repository.findByQuery(agentContext, { credentialIds: [legacyCredentialId] })
+    const [record] = await repository.findByQuery(agentContext, { credentialIds: [legacyCredentialId] }, { limit: 1 })
     if (!record) return
 
     const index = record.credentials.findIndex((binding) => binding.credentialRecordId === legacyCredentialId)

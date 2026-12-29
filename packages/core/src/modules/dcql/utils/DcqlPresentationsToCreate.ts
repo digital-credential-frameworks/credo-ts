@@ -52,6 +52,13 @@ export interface DcqlJwtW3cVpPresentationToCreate {
   disclosedPayload: DcqlW3cVcCredential.Claims
 }
 
+export interface DcqlDiVpPresentationToCreate {
+  claimFormat: ClaimFormat.DiVp
+  credentialRecord: W3cV2CredentialRecord
+  disclosedPayload: DcqlW3cVcCredential.Claims
+  useMode: CredentialMultiInstanceUseMode
+}
+
 export interface DcqlSdJwtW3cVpPresentationToCreate {
   claimFormat: ClaimFormat.SdJwtW3cVp
   credentialRecord: W3cV2CredentialRecord
@@ -68,6 +75,7 @@ type DcqlPresentationToCreate =
   | DcqlLdpVpPresentationToCreate
   | DcqlMdocPresentationToCreate
   | DcqlJwtW3cVpPresentationToCreate
+  | DcqlDiVpPresentationToCreate
   | DcqlSdJwtW3cVpPresentationToCreate
 
 export type DcqlPresentationsToCreate = Record<string, [DcqlPresentationToCreate, ...DcqlPresentationToCreate[]]>
@@ -113,6 +121,14 @@ export function dcqlGetPresentationsToCreate(
             claimFormat: ClaimFormat.JwtW3cVp,
             credentialRecord: match.credentialRecord,
             disclosedPayload: match.disclosedPayload as DcqlW3cVcCredential.Claims,
+          }
+          break
+        case ClaimFormat.DiVc:
+          presentationToCreate = {
+            claimFormat: ClaimFormat.DiVp,
+            credentialRecord: match.credentialRecord,
+            disclosedPayload: match.disclosedPayload as DcqlW3cVcCredential.Claims,
+            useMode,
           }
           break
         case ClaimFormat.SdJwtW3cVc:

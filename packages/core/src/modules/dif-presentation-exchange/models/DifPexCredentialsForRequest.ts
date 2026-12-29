@@ -1,5 +1,4 @@
 import type { JsonObject } from '../../../types'
-import type { MdocNameSpaces, MdocRecord } from '../../mdoc'
 import type { SdJwtVcRecord } from '../../sd-jwt-vc'
 import type { ClaimFormat, W3cCredentialRecord } from '../../vc'
 
@@ -132,11 +131,6 @@ export type SubmissionEntryCredential =
   | {
       claimFormat: ClaimFormat.JwtVc | ClaimFormat.LdpVc
       credentialRecord: W3cCredentialRecord
-    }
-  | {
-      claimFormat: ClaimFormat.MsoMdoc
-      credentialRecord: MdocRecord
-      disclosedPayload: MdocNameSpaces
     }
 
 /**

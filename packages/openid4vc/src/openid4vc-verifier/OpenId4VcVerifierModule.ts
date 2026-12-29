@@ -1,4 +1,5 @@
 import { type AgentContext, type DependencyManager, type Module, RecordNotFoundError } from '@credo-ts/core'
+import { Oauth2ErrorCodes } from '@openid4vc/oauth2'
 import type { NextFunction, Response } from 'express'
 import {
   endRequestSession,
@@ -106,7 +107,7 @@ export class OpenId4VcVerifierModule implements Module {
           )
 
           res.status(500).json({
-            error: 'server_error',
+            error: Oauth2ErrorCodes.ServerError,
             error_description: 'An unexpected error occurred on the server.',
           })
         }
