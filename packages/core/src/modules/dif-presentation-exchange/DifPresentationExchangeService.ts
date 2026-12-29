@@ -1,9 +1,8 @@
-import type { Checked, PresentationSignCallBackParams, Validated, VerifiablePresentationResult } from '@animo-id/pex'
-import { PEX, Status } from '@animo-id/pex'
-import { type PartialSdJwtDecodedVerifiableCredential, PEVersion } from '@animo-id/pex/dist/main/lib/index.js'
+import type { Checked, PresentationSignCallBackParams, Validated } from '@animo-id/pex'
+import { PEX, PresentationSubmissionLocation, Status } from '@animo-id/pex'
+import { PEVersion } from '@animo-id/pex/dist/main/lib/index.js'
 import type { InputDescriptorV2 } from '@sphereon/pex-models'
 import type {
-  SdJwtDecodedVerifiableCredential,
   W3CVerifiablePresentation as SphereonW3cVerifiablePresentation,
   W3CVerifiablePresentation,
 } from '@sphereon/ssi-types'
@@ -12,14 +11,10 @@ import { CredoError } from '../../error'
 import { injectable } from '../../plugins'
 import type { Query } from '../../storage/StorageService'
 import { JsonTransformer } from '../../utils'
-import type { VerifiablePresentation } from '../dcql/models'
 import type { VerificationMethod } from '../dids'
 import { DidsApi, getPublicJwkFromVerificationMethod } from '../dids'
 import { getJwkHumanDescription } from '../kms'
-import type { SdJwtVcRecord } from '../sd-jwt-vc'
-import { SdJwtVcApi } from '../sd-jwt-vc'
-import { getStoredHolderKmsKeyId } from '../sd-jwt-vc/utils'
-import type { W3cCredentialRecord, W3cJsonPresentation } from '../vc'
+import type { W3cCredentialRecord, W3cVerifiablePresentation } from '../vc'
 import {
   ClaimFormat,
   SignatureSuiteRegistry,
@@ -42,7 +37,6 @@ import type {
   DifPresentationExchangeDefinitionV2,
   DifPresentationExchangeSubmission,
 } from './models'
-import { DifPresentationExchangeSubmissionLocation } from './models'
 import type { PresentationToCreate } from './utils'
 import {
   getCredentialsForRequest,
@@ -114,23 +108,18 @@ export class DifPresentationExchangeService {
     }
   }
 
+  /**
+   * Validates a presentation against the presentation definition, using the presentation submission it contains.
+   */
   public validatePresentation(
     presentationDefinition: DifPresentationExchangeDefinition,
-    presentations: VerifiablePresentation | VerifiablePresentation[],
-    presentationSubmission?: DifPresentationExchangeSubmission
+    presentation: W3cVerifiablePresentation
   ) {
     const result = this.pex.evaluatePresentation(
       presentationDefinition,
-      Array.isArray(presentations)
-        ? presentations.map(getSphereonOriginalVerifiablePresentation)
-        : getSphereonOriginalVerifiablePresentation(presentations),
+      getSphereonOriginalVerifiablePresentation(presentation),
       {
         limitDisclosureSignatureSuites: ['DataIntegrityProof.anoncreds-2023'],
-        presentationSubmission,
-        // A separate submission is external, so pex evaluates the credential that path_nested points at
-        presentationSubmissionLocation: presentationSubmission
-          ? DifPresentationExchangeSubmissionLocation.EXTERNAL
-          : undefined,
       }
     )
 
@@ -148,15 +137,14 @@ export class DifPresentationExchangeService {
       .filter((r): r is string => Boolean(r))
   }
 
+  /**
+   * Creates one presentation with the selected credentials, and the presentation submission inside it.
+   */
   public async createPresentation(
     agentContext: AgentContext,
     options: {
       credentialsForInputDescriptor: DifPexInputDescriptorToCredentials
       presentationDefinition: DifPresentationExchangeDefinition
-      /**
-       * Defaults to {@link DifPresentationExchangeSubmissionLocation.PRESENTATION}
-       */
-      presentationSubmissionLocation?: DifPresentationExchangeSubmissionLocation
       /**
        * Also known as `nonce`
        */
@@ -167,117 +155,65 @@ export class DifPresentationExchangeService {
        */
       domain?: string
     }
-  ) {
+  ): Promise<{
+    verifiablePresentation: W3cVerifiablePresentation
+    presentationSubmission: DifPresentationExchangeSubmission
+  }> {
     const { presentationDefinition, domain, challenge } = options
-    const presentationSubmissionLocation =
-      options.presentationSubmissionLocation ?? DifPresentationExchangeSubmissionLocation.PRESENTATION
-
-    const verifiablePresentationResultsWithFormat: Array<{
-      verifiablePresentationResult: VerifiablePresentationResult
-      claimFormat: PresentationToCreate['claimFormat']
-    }> = []
 
     const presentationsToCreate = getPresentationsToCreate(options.credentialsForInputDescriptor)
-    for (const presentationToCreate of presentationsToCreate) {
-      // We create a presentation for each subject
-      // Thus for each subject we need to filter all the related input descriptors and credentials
-      const inputDescriptorIds = presentationToCreate.verifiableCredentials.map((c) => c.inputDescriptorId)
-      const inputDescriptorsForPresentation = (
-        presentationDefinition as DifPresentationExchangeDefinitionV1
-      ).input_descriptors.filter((inputDescriptor) => inputDescriptorIds.includes(inputDescriptor.id))
-
-      const presentationDefinitionForSubject: DifPresentationExchangeDefinition = {
-        ...presentationDefinition,
-        input_descriptors: inputDescriptorsForPresentation,
-
-        // We remove the submission requirements, as it will otherwise fail to create the VP
-        submission_requirements: undefined,
-      }
-
-      // Get all the credentials for the presentation
-      const credentialsForPresentation = presentationToCreate.verifiableCredentials.map((c) =>
-        getSphereonOriginalVerifiableCredential(c.credential)
-      )
-
-      const extraProofOptions = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
-        ? {
-            typeSupportsSelectiveDisclosure: true,
-            type: `DataIntegrityProof.${ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE}`,
-          }
-        : {}
-
-      const verifiablePresentationResult = await this.pex.verifiablePresentationFrom(
-        presentationDefinitionForSubject,
-        credentialsForPresentation,
-        this.getPresentationSignCallback(agentContext, presentationToCreate),
-        {
-          proofOptions: {
-            challenge,
-            domain,
-
-            ...extraProofOptions,
-          },
-          presentationSubmissionLocation,
-        }
-      )
-
-      verifiablePresentationResultsWithFormat.push({
-        verifiablePresentationResult,
-        claimFormat: presentationToCreate.claimFormat,
-      })
-    }
-
-    if (verifiablePresentationResultsWithFormat.length === 0) {
+    if (presentationsToCreate.length === 0) {
       throw new DifPresentationExchangeError('No verifiable presentations created')
     }
+    // Credentials of different formats or subjects need a presentation each
+    if (presentationsToCreate.length > 1) {
+      throw new DifPresentationExchangeError('Invalid amount of verifiable presentations. Only one is allowed.')
+    }
+    const [presentationToCreate] = presentationsToCreate
 
-    if (presentationsToCreate.length !== verifiablePresentationResultsWithFormat.length) {
-      throw new DifPresentationExchangeError('Invalid amount of verifiable presentations created')
+    const inputDescriptorIds = presentationToCreate.verifiableCredentials.map((c) => c.inputDescriptorId)
+    const inputDescriptorsForPresentation = (
+      presentationDefinition as DifPresentationExchangeDefinitionV1
+    ).input_descriptors.filter((inputDescriptor) => inputDescriptorIds.includes(inputDescriptor.id))
+
+    const presentationDefinitionForPresentation: DifPresentationExchangeDefinition = {
+      ...presentationDefinition,
+      input_descriptors: inputDescriptorsForPresentation,
+
+      // We remove the submission requirements, as it will otherwise fail to create the VP
+      submission_requirements: undefined,
     }
 
-    const presentationSubmission: DifPresentationExchangeSubmission = {
-      id: verifiablePresentationResultsWithFormat[0].verifiablePresentationResult.presentationSubmission.id,
-      definition_id:
-        verifiablePresentationResultsWithFormat[0].verifiablePresentationResult.presentationSubmission.definition_id,
-      descriptor_map: [],
-    }
+    const credentialsForPresentation = presentationToCreate.verifiableCredentials.map((c) =>
+      getSphereonOriginalVerifiableCredential(c.credential)
+    )
 
-    verifiablePresentationResultsWithFormat.forEach(({ verifiablePresentationResult }, index) => {
-      const descriptorMap = verifiablePresentationResult.presentationSubmission.descriptor_map.map((d) => {
-        const descriptor = { ...d }
-
-        // when multiple presentations are submitted, path should be $[0], $[1]
-        // FIXME: this should be addressed in the PEX/OID4VP lib.
-        // See https://github.com/Sphereon-Opensource/SIOP-OID4VP/issues/62
-        if (
-          presentationSubmissionLocation === DifPresentationExchangeSubmissionLocation.EXTERNAL &&
-          verifiablePresentationResultsWithFormat.length > 1
-        ) {
-          descriptor.path = `$[${index}]`
+    const extraProofOptions = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
+      ? {
+          typeSupportsSelectiveDisclosure: true,
+          type: `DataIntegrityProof.${ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE}`,
         }
+      : {}
 
-        return descriptor
-      })
+    const verifiablePresentationResult = await this.pex.verifiablePresentationFrom(
+      presentationDefinitionForPresentation,
+      credentialsForPresentation,
+      this.getPresentationSignCallback(agentContext, presentationToCreate),
+      {
+        proofOptions: {
+          challenge,
+          domain,
 
-      presentationSubmission.descriptor_map.push(...descriptorMap)
-    })
+          ...extraProofOptions,
+        },
+        presentationSubmissionLocation: PresentationSubmissionLocation.PRESENTATION,
+      }
+    )
 
+    const [encodedVerifiablePresentation] = verifiablePresentationResult.verifiablePresentations
     return {
-      verifiablePresentations: verifiablePresentationResultsWithFormat.flatMap((resultWithFormat) =>
-        resultWithFormat.verifiablePresentationResult.verifiablePresentations.map((vp) =>
-          getVerifiablePresentationFromEncoded(agentContext, vp)
-        )
-      ),
-      encodedVerifiablePresentations: verifiablePresentationResultsWithFormat.flatMap(
-        (resultWithFormat) =>
-          resultWithFormat.verifiablePresentationResult.verifiablePresentations as unknown as (
-            | string
-            | W3cJsonPresentation
-          )[]
-      ),
-      presentationSubmission,
-      presentationSubmissionLocation:
-        verifiablePresentationResultsWithFormat[0].verifiablePresentationResult.presentationSubmissionLocation,
+      verifiablePresentation: getVerifiablePresentationFromEncoded(encodedVerifiablePresentation),
+      presentationSubmission: verifiablePresentationResult.presentationSubmission,
     }
   }
 
@@ -532,41 +468,7 @@ export class DifPresentationExchangeService {
 
         return signedPresentation.encoded as W3CVerifiablePresentation
       }
-      if (presentationToCreate.claimFormat === ClaimFormat.SdJwtDc) {
-        const sdJwtInput = presentationInput as
-          | SdJwtDecodedVerifiableCredential
-          | PartialSdJwtDecodedVerifiableCredential
-
-        if (!domain) {
-          throw new CredoError("Missing 'domain' property, unable to set required 'aud' property in SD-JWT KB-JWT")
-        }
-
-        const sdJwtVcApi = this.getSdJwtVcApi(agentContext)
-
-        // NOTE: we use the kmsKeyId from the first credential. We don't support the new useMode (for single-use credentials) for PEX
-        const originalSdJwtVc = sdJwtVcApi.fromCompact(sdJwtInput.compactSdJwtVc)
-        const [credentialInstance] = presentationToCreate.verifiableCredentials[0].credential.credentialInstances
-        originalSdJwtVc.kmsKeyId = getStoredHolderKmsKeyId(originalSdJwtVc.holder, credentialInstance.kmsKeyId)
-        originalSdJwtVc.kmsBackend = credentialInstance.kmsBackend
-
-        const sdJwtVc = await sdJwtVcApi.present({
-          sdJwtVc: originalSdJwtVc,
-          // SD is already handled by PEX, so we presents all keys
-          presentationFrame: undefined,
-          verifierMetadata: {
-            audience: domain,
-            nonce: challenge,
-            // TODO: we should make this optional
-            issuedAt: Math.floor(Date.now() / 1000),
-          },
-          additionalPayload: presentationToCreate.verifiableCredentials[0].additionalPayload,
-        })
-
-        return sdJwtVc
-      }
-      throw new DifPresentationExchangeError(
-        'Only JWT, SD-JWT-VC, JSONLD credentials are supported for a single presentation'
-      )
+      throw new DifPresentationExchangeError('Only JWT and JSON-LD credentials are supported for a single presentation')
     }
   }
 
@@ -600,10 +502,9 @@ export class DifPresentationExchangeService {
   private async queryCredentialForPresentationDefinition(
     agentContext: AgentContext,
     presentationDefinition: DifPresentationExchangeDefinition
-  ): Promise<Array<SdJwtVcRecord | W3cCredentialRecord>> {
+  ): Promise<Array<W3cCredentialRecord>> {
     const w3cCredentialRepository = agentContext.dependencyManager.resolve(W3cCredentialRepository)
     const w3cQuery: Array<Query<W3cCredentialRecord>> = []
-    const sdJwtVcQuery: Array<Query<SdJwtVcRecord>> = []
 
     const presentationDefinitionVersion = PEX.definitionVersionDiscovery(presentationDefinition)
 
@@ -622,9 +523,6 @@ export class DifPresentationExchangeService {
       // The schema.uri can contain either an expanded type, or a context uri
       for (const inputDescriptor of pd.input_descriptors) {
         for (const schema of inputDescriptor.schema) {
-          sdJwtVcQuery.push({
-            vct: schema.uri,
-          })
           w3cQuery.push({
             $or: [{ expandedTypes: [schema.uri] }, { contexts: [schema.uri] }, { types: [schema.uri] }],
           })
@@ -640,25 +538,10 @@ export class DifPresentationExchangeService {
       )
     }
 
-    const allRecords: Array<SdJwtVcRecord | W3cCredentialRecord> = []
-
     // query the wallet ourselves first to avoid the need to query the pex library for all
     // credentials for every proof request
-    const w3cCredentialRecords =
-      w3cQuery.length > 0
-        ? await w3cCredentialRepository.findByQuery(agentContext, { $or: w3cQuery })
-        : await w3cCredentialRepository.getAll(agentContext)
-    allRecords.push(...w3cCredentialRecords)
-
-    const sdJwtVcApi = this.getSdJwtVcApi(agentContext)
-    const sdJwtVcRecords =
-      sdJwtVcQuery.length > 0 ? await sdJwtVcApi.findAllByQuery({ $or: sdJwtVcQuery }) : await sdJwtVcApi.getAll()
-    allRecords.push(...sdJwtVcRecords)
-
-    return allRecords
-  }
-
-  private getSdJwtVcApi(agentContext: AgentContext) {
-    return agentContext.dependencyManager.resolve(SdJwtVcApi)
+    return w3cQuery.length > 0
+      ? await w3cCredentialRepository.findByQuery(agentContext, { $or: w3cQuery })
+      : await w3cCredentialRepository.getAll(agentContext)
   }
 }

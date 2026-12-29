@@ -11,15 +11,10 @@ import type {
 } from '@animo-id/pex/dist/main/lib/evaluation/core'
 import { SubmissionRequirementMatchType } from '@animo-id/pex/dist/main/lib/evaluation/core/index.js'
 import { JSONPath } from '@astronautlabs/jsonpath'
-import { decodeSdJwtSync, getClaimsSync } from '@sd-jwt/core'
 import type { InputDescriptorV1, InputDescriptorV2, SubmissionRequirement } from '@sphereon/pex-models'
 import { Rules } from '@sphereon/pex-models'
 import type { AgentContext } from '../../../agent'
-import { Hasher } from '../../../crypto'
-import { CredoError } from '../../../error'
-import type { JsonObject } from '../../../types'
-import { SdJwtVcRecord } from '../../sd-jwt-vc'
-import { ClaimFormat, W3cCredentialRecord } from '../../vc'
+import type { W3cCredentialRecord } from '../../vc'
 import { DifPresentationExchangeError } from '../DifPresentationExchangeError'
 import type {
   DifPexCredentialsForRequest,
@@ -34,7 +29,7 @@ export async function getCredentialsForRequest(
   // PEX instance with hasher defined
   pex: PEX,
   presentationDefinition: IPresentationDefinition,
-  credentialRecords: Array<W3cCredentialRecord | SdJwtVcRecord>
+  credentialRecords: Array<W3cCredentialRecord>
 ): Promise<DifPexCredentialsForRequest> {
   const encodedCredentials = credentialRecords.map(getSphereonOriginalVerifiableCredential)
   const selectResultsRaw = pex.selectFrom(presentationDefinition, encodedCredentials)
@@ -44,31 +39,16 @@ export async function getCredentialsForRequest(
     matches: selectResultsRaw.matches ?? [],
     // Map the encoded credential to their respective credential record
     verifiableCredential:
-      selectResultsRaw.verifiableCredential?.map((selectedEncoded, index): SubmissionEntryCredential => {
+      selectResultsRaw.verifiableCredential?.map((_, index): SubmissionEntryCredential => {
         const credentialRecordIndex = selectResultsRaw.vcIndexes?.[index]
         if (credentialRecordIndex === undefined || credentialRecordIndex === -1) {
           throw new DifPresentationExchangeError('Unable to find credential in credential records.')
         }
         const credentialRecord = credentialRecords[credentialRecordIndex]
-        if (credentialRecord instanceof SdJwtVcRecord) {
-          // selectedEncoded always string when SdJwtVcRecord
-          // Get the decoded payload from the the selected credential, this already has SD applied
-          const { jwt, disclosures } = decodeSdJwtSync(selectedEncoded as string, Hasher.hash)
-          const prettyClaims = getClaimsSync(jwt.payload, disclosures, Hasher.hash)
-
-          return {
-            claimFormat: ClaimFormat.SdJwtDc,
-            credentialRecord,
-            disclosedPayload: prettyClaims as JsonObject,
-          }
+        return {
+          claimFormat: credentialRecord.firstCredential.claimFormat,
+          credentialRecord,
         }
-        if (credentialRecord instanceof W3cCredentialRecord) {
-          return {
-            claimFormat: credentialRecord.firstCredential.claimFormat,
-            credentialRecord,
-          }
-        }
-        throw new CredoError('Unrecognized credential record type')
       }) ?? [],
   }
 

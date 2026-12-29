@@ -1,25 +1,7 @@
-import type { JsonObject } from '../../../types'
-import { SdJwtVcRecord } from '../../sd-jwt-vc'
-import { ClaimFormat, W3cCredentialRecord } from '../../vc'
+import { ClaimFormat, type W3cCredentialRecord } from '../../vc'
 import type { DifPexInputDescriptorToCredentials } from '../models'
 
 //  - the credentials included in the presentation
-export interface SdJwtVcPresentationToCreate {
-  claimFormat: ClaimFormat.SdJwtDc
-  subjectIds: [] // subject is included in the cnf of the sd-jwt and automatically extracted by PEX
-  verifiableCredentials: [
-    {
-      credential: SdJwtVcRecord
-      inputDescriptorId: string
-
-      /**
-       * Additional payload to include in the Key Binding JWT
-       */
-      additionalPayload?: JsonObject
-    },
-  ] // only one credential supported for SD-JWT-VC
-}
-
 export interface JwtVpPresentationToCreate {
   claimFormat: ClaimFormat.JwtVp
   subjectIds: [string] // only one subject id supported for JWT VP
@@ -40,7 +22,7 @@ export interface LdpVpPresentationToCreate {
   }> // multiple credentials supported for LDP VP
 }
 
-export type PresentationToCreate = SdJwtVcPresentationToCreate | JwtVpPresentationToCreate | LdpVpPresentationToCreate
+export type PresentationToCreate = JwtVpPresentationToCreate | LdpVpPresentationToCreate
 
 // FIXME: we should extract supported format form top-level presentation definition, and input_descriptor as well
 // to make sure the presentation we are going to create is a presentation format supported by the verifier.
@@ -54,46 +36,31 @@ export function getPresentationsToCreate(credentialsForInputDescriptor: DifPexIn
   // presentations
   for (const [inputDescriptorId, credentials] of Object.entries(credentialsForInputDescriptor)) {
     for (const credential of credentials) {
-      if (credential.claimFormat === ClaimFormat.SdJwtDc) {
-        // SD-JWT-VC always needs it's own presentation
-        presentationsToCreate.push({
-          claimFormat: ClaimFormat.SdJwtDc,
-          subjectIds: [],
-          verifiableCredentials: [
-            {
-              inputDescriptorId,
-              credential: credential.credentialRecord,
-              additionalPayload: credential.additionalPayload,
-            },
-          ],
+      const subjectId = credential.credentialRecord.firstCredential.credentialSubjectIds[0]
+
+      // NOTE: we only support one subjectId per VP -- once we have proper support
+      // for multiple proofs on an LDP-VP we can add multiple subjectIds to a single VP for LDP-vp only
+      const expectedClaimFormat =
+        credential.credentialRecord.firstCredential.claimFormat === ClaimFormat.LdpVc
+          ? ClaimFormat.LdpVp
+          : ClaimFormat.JwtVp
+
+      const matchingClaimFormatAndSubject = presentationsToCreate.find(
+        (p): p is JwtVpPresentationToCreate =>
+          p.claimFormat === expectedClaimFormat && Boolean(p.subjectIds?.includes(subjectId))
+      )
+
+      if (matchingClaimFormatAndSubject) {
+        matchingClaimFormatAndSubject.verifiableCredentials.push({
+          inputDescriptorId,
+          credential: credential.credentialRecord,
         })
       } else {
-        const subjectId = credential.credentialRecord.firstCredential.credentialSubjectIds[0]
-
-        // NOTE: we only support one subjectId per VP -- once we have proper support
-        // for multiple proofs on an LDP-VP we can add multiple subjectIds to a single VP for LDP-vp only
-        const expectedClaimFormat =
-          credential.credentialRecord.firstCredential.claimFormat === ClaimFormat.LdpVc
-            ? ClaimFormat.LdpVp
-            : ClaimFormat.JwtVp
-
-        const matchingClaimFormatAndSubject = presentationsToCreate.find(
-          (p): p is JwtVpPresentationToCreate =>
-            p.claimFormat === expectedClaimFormat && Boolean(p.subjectIds?.includes(subjectId))
-        )
-
-        if (matchingClaimFormatAndSubject) {
-          matchingClaimFormatAndSubject.verifiableCredentials.push({
-            inputDescriptorId,
-            credential: credential.credentialRecord,
-          })
-        } else {
-          presentationsToCreate.push({
-            claimFormat: expectedClaimFormat,
-            subjectIds: [subjectId],
-            verifiableCredentials: [{ credential: credential.credentialRecord, inputDescriptorId }],
-          })
-        }
+        presentationsToCreate.push({
+          claimFormat: expectedClaimFormat,
+          subjectIds: [subjectId],
+          verifiableCredentials: [{ credential: credential.credentialRecord, inputDescriptorId }],
+        })
       }
     }
   }
