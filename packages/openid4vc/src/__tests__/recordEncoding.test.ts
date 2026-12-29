@@ -431,6 +431,24 @@ testRecordEncoding(path.join(__dirname, '__fixtures__/records'), {
     return record
   },
 
+  'OpenId4VcVerificationSessionRecord.responseEncryptionKeys': () => {
+    const record = new OpenId4VcVerificationSessionRecord({
+      id: 'encrypted-verification-session-id',
+      createdAt,
+      expiresAt,
+      verifierId: 'verifier-id',
+      state: OpenId4VcVerificationSessionState.RequestCreated,
+      authorizationRequestId: 'authorization-request-id',
+      authorizationRequestPayload: dcqlAuthorizationRequestPayload,
+      openId4VpVersion: 'v1',
+      responseEncryptionKeys: {
+        'attested-key-id': { keyId: 'response-encryption-key-id', kmsBackend: 'remote-kms' },
+      },
+    })
+    record.updatedAt = updatedAt
+    return record
+  },
+
   OpenId4VcVerifierRecord: () => {
     const record = new OpenId4VcVerifierRecord({
       id: 'verifier-record-id',

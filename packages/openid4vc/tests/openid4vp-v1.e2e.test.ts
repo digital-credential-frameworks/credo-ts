@@ -4259,13 +4259,11 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     }
     // The client metadata publishes the jwk thumbprint as kid, only the session has the KMS key id
     expect(encryptionJwk.kid).toEqual(getThumbprintKid(encryptionJwk as Kms.KmsJwkPublic))
-    expect(verificationSession.responseEncryptionKey).toEqual({
-      keyId: expect.any(String),
-      kmsBackend: expect.any(String),
+    expect(verificationSession.responseEncryptionKeys).toEqual({
+      [encryptionJwk.kid as string]: { keyId: expect.any(String), kmsBackend: expect.any(String) },
     })
-    expect(JSON.stringify(verificationSession.requestPayload)).not.toContain(
-      verificationSession.responseEncryptionKey?.keyId
-    )
+    const responseEncryptionKey = verificationSession.responseEncryptionKeys?.[encryptionJwk.kid as string]
+    expect(JSON.stringify(verificationSession.requestPayload)).not.toContain(responseEncryptionKey?.keyId)
 
     const errorResponse = {
       error: 'access_denied',
@@ -4287,7 +4285,6 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
 
     expect(response.status).toEqual(200)
     expect(await response.json()).toEqual({})
-    const { responseEncryptionKey } = verificationSession
     expect(decrypt).toHaveBeenCalledWith(decryptedWith(responseEncryptionKey?.keyId, responseEncryptionKey?.kmsBackend))
 
     const updatedVerificationSession = await waitForVerificationSessionRecordSubject(verifier.replaySubject, {
@@ -4301,7 +4298,7 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
     )
   })
 
-  it('decrypts a response to a session without a response encryption key, that published the KMS key id as kid', async () => {
+  it('decrypts a response to a session without response encryption keys, that published the KMS key id as kid', async () => {
     const openIdVerifier = await verifier.agent.openid4vc.verifier.createVerifier()
     const { authorizationRequestObject, verificationSession } =
       await verifier.agent.openid4vc.verifier.createAuthorizationRequest({
@@ -4311,14 +4308,14 @@ pUGCFdfNLQIgHGSa5u5ZqUtCrnMiaEageO71rjzBlov0YUH4+6ELioY=
         dcql: { query: openBadgeDcqlQuery },
         version: 'v1',
       })
-    const responseEncryptionKey = verificationSession.responseEncryptionKey
+    const [responseEncryptionKey] = Object.values(verificationSession.responseEncryptionKeys ?? {})
     const requestPayload = verificationSession.authorizationRequestPayload
     const encryptionJwk = requestPayload?.client_metadata?.jwks?.keys[0]
     if (!responseEncryptionKey || !requestPayload || !encryptionJwk) throw new Error('Expected an encryption key')
 
     // A session created before the thumbprint was used published the KMS key id as kid, and stored no key
     const legacyEncryptionJwk = { ...encryptionJwk, kid: responseEncryptionKey.keyId }
-    verificationSession.responseEncryptionKey = undefined
+    verificationSession.responseEncryptionKeys = undefined
     verificationSession.authorizationRequestPayload = {
       ...requestPayload,
       client_metadata: { ...requestPayload.client_metadata, jwks: { keys: [legacyEncryptionJwk] } },

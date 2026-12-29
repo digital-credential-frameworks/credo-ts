@@ -13,6 +13,7 @@ import m0009 from './0009_add_openid4vc_versions.sql'
 import m0010 from './0010_kms_key_references.sql'
 import m0011 from './0011_add_issuance_session_notifications.sql'
 import m0012 from './0012_add_raw_invalid_authorization_response_payload.sql'
+import m0013 from './0013_add_response_encryption_keys.sql'
 import journal from './meta/_journal.json'
 
 export default {
@@ -31,5 +32,6 @@ export default {
     m0010,
     m0011,
     m0012,
+    m0013,
   },
 }
