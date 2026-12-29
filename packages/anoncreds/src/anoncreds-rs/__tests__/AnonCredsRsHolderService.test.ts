@@ -6,6 +6,7 @@ import type {
   AnonCredsSelectedCredentials,
 } from '@credo-ts/anoncreds'
 import {
+  AnonCredsCredentialRecord,
   AnonCredsCredentialRepository,
   AnonCredsHolderServiceSymbol,
   AnonCredsLinkSecretRecord,
@@ -573,7 +574,29 @@ describe('AnonCredsRsHolderService', () => {
     record.setTags(tags)
     record.metadata.set(W3cAnonCredsCredentialMetadataKey, anonCredsCredentialMetadata)
 
+    // A record the 0.4 to 0.5 storage update could not convert
+    const legacyRecord = new AnonCredsCredentialRecord({
+      credential: {
+        schema_id: 'schemaId',
+        cred_def_id: 'credDefId',
+        values: {
+          name: { raw: 'John', encoded: '1' },
+          age: { raw: '25', encoded: '25' },
+        },
+        signature: {},
+        signature_correctness_proof: {},
+      },
+      credentialId: 'legacyCredentialId',
+      linkSecretId: 'linkSecretId',
+      issuerId: 'issuerId',
+      schemaIssuerId: 'schemaIssuerId',
+      schemaName: 'schemaName',
+      schemaVersion: 'schemaVersion',
+      methodName: 'methodName',
+    })
+
     findByQueryMock.mockResolvedValueOnce(records)
+    mockFunction(anoncredsCredentialRepositoryMock.findByQuery).mockResolvedValueOnce([legacyRecord])
 
     const credentialInfo = await anonCredsHolderService.getCredentials(agentContext, {
       credentialDefinitionId: 'credDefId',
@@ -595,6 +618,11 @@ describe('AnonCredsRsHolderService', () => {
       anonCredsMethodName: 'inMemory',
     })
     expect(credentialInfo).toMatchObject([
+      {
+        attributes: { name: 'John', age: '25' },
+        credentialDefinitionId: 'credDefId',
+        credentialId: 'legacyCredentialId',
+      },
       {
         attributes: { attr1: 'value1', attr2: 'value2' },
         credentialDefinitionId: 'credDefId',
