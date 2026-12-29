@@ -14,7 +14,6 @@ import {
   ClaimFormat,
   CredoError,
   DifPresentationExchangeService,
-  DifPresentationExchangeSubmissionLocation,
   deepEquality,
   JsonTransformer,
   Kms,
@@ -210,29 +209,14 @@ export class DidCommDifPresentationExchangeProofFormatService
     }
 
     const kms = agentContext.resolve(Kms.KeyManagementApi)
-    const presentation = await ps.createPresentation(agentContext, {
+    const { verifiablePresentation } = await ps.createPresentation(agentContext, {
       presentationDefinition,
       credentialsForInputDescriptor: credentials,
       challenge: options?.challenge ?? TypedArrayEncoder.toBase64Url(kms.randomBytes({ length: 32 })),
       domain: options?.domain,
     })
 
-    if (!presentation) {
-      throw new CredoError('Failed to create presentation for request.')
-    }
-
-    if (presentation.verifiablePresentations.length > 1) {
-      throw new CredoError('Invalid amount of verifiable presentations. Only one is allowed.')
-    }
-
-    if (presentation.presentationSubmissionLocation === DifPresentationExchangeSubmissionLocation.EXTERNAL) {
-      throw new CredoError('External presentation submission is not supported.')
-    }
-
-    const firstPresentation = presentation.verifiablePresentations[0]
-
-    const encodedFirstPresentation = firstPresentation.encoded
-    const attachment = this.getFormatData(encodedFirstPresentation, format.attachmentId)
+    const attachment = this.getFormatData(verifiablePresentation.encoded, format.attachmentId)
 
     return { attachment, format }
   }

@@ -1,5 +1,3 @@
-import type { JsonObject } from '../../../types'
-import type { SdJwtVcRecord } from '../../sd-jwt-vc'
 import type { ClaimFormat, W3cCredentialRecord } from '../../vc'
 
 export interface DifPexCredentialsForRequest {
@@ -111,27 +109,10 @@ export interface DifPexCredentialsForRequestSubmissionEntry {
   verifiableCredentials: SubmissionEntryCredential[]
 }
 
-export type SubmissionEntryCredential =
-  | {
-      claimFormat: ClaimFormat.SdJwtDc
-      credentialRecord: SdJwtVcRecord
-
-      /**
-       * The payload that will be disclosed, including always disclosed attributes
-       * and disclosures for the presentation definition
-       */
-      disclosedPayload: JsonObject
-
-      /**
-       * Additional payload that will be added to the Key Binding JWT. This can overwrite
-       * existing parameters for KB-JWT so ensure you are only using this for non-default properties.
-       */
-      additionalPayload?: JsonObject
-    }
-  | {
-      claimFormat: ClaimFormat.JwtVc | ClaimFormat.LdpVc
-      credentialRecord: W3cCredentialRecord
-    }
+export type SubmissionEntryCredential = {
+  claimFormat: ClaimFormat.JwtVc | ClaimFormat.LdpVc
+  credentialRecord: W3cCredentialRecord
+}
 
 /**
  * Mapping of selected credentials for an input descriptor
