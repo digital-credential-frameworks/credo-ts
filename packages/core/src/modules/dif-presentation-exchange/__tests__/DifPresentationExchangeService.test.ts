@@ -6,7 +6,7 @@ import { agentDependencies, getAgentContext } from '../../../../tests'
 import type { AgentContext } from '../../../agent'
 import { Agent } from '../../../agent/Agent'
 import { InjectionSymbols } from '../../../constants'
-import { JsonTransformer } from '../../../utils'
+import { JsonEncoder, JsonTransformer } from '../../../utils'
 import {
   DidDocumentBuilder,
   DidKey,
@@ -31,6 +31,7 @@ import {
   W3cIssuer,
   W3cJsonLdVerifiableCredential,
   W3cJsonLdVerifiablePresentation,
+  W3cJwtVerifiablePresentation,
   w3cDate,
 } from '../../vc'
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../../vc/linked-data-proofs/signature-suites'
@@ -535,6 +536,47 @@ describe('DifPresentationExchangeService', () => {
     expect(() => pexService.validatePresentation(definition, presentation([bsc, phd]))).not.toThrow()
   })
 
+  test('evaluates the jwt_vp credential that the submission in the vp claim points at', () => {
+    const definition: DifPresentationExchangeDefinitionV2 = {
+      id: 'degree-definition',
+      input_descriptors: [
+        {
+          id: 'phd',
+          constraints: {
+            fields: [{ path: ['$.vc.credentialSubject.degree.type'], filter: { type: 'string', const: 'PhDDegree' } }],
+          },
+        },
+      ],
+    }
+    // Not signed, because pex doesn't verify signatures
+    const jwt = (payload: Record<string, unknown>) =>
+      `${JsonEncoder.toBase64Url({ alg: 'EdDSA', typ: 'JWT' })}.${JsonEncoder.toBase64Url(payload)}.c2lnbmF0dXJl`
+    const jwtCredential = ({ proof: _proof, ...vc }: typeof phd) =>
+      jwt({ iss: vc.issuer, sub: vc.credentialSubject.id, nbf: Date.parse(vc.issuanceDate) / 1000, vc })
+    const presentation = (verifiableCredential: Array<typeof phd>) =>
+      W3cJwtVerifiablePresentation.fromSerializedJwt(
+        jwt({
+          iss: 'did:example:holder',
+          nonce: 'challenge',
+          vp: {
+            '@context': ['https://www.w3.org/2018/credentials/v1'],
+            type: ['VerifiablePresentation'],
+            verifiableCredential: verifiableCredential.map(jwtCredential),
+            presentation_submission: {
+              id: 'submission',
+              definition_id: definition.id,
+              descriptor_map: [{ id: 'phd', format: 'jwt_vc', path: '$.verifiableCredential[1]' }],
+            },
+          },
+        })
+      )
+
+    expect(() => pexService.validatePresentation(definition, presentation([phd, bsc]))).toThrow(
+      DifPresentationExchangeError
+    )
+    expect(() => pexService.validatePresentation(definition, presentation([bsc, phd]))).not.toThrow()
+  })
+
   test('throws before signing when the credentials need several presentations', async () => {
     const otherSubjectCredentialRecord = W3cCredentialRecord.fromCredential(
       JsonTransformer.fromJSON(
@@ -571,6 +613,7 @@ describe('DifPresentationExchangeService', () => {
     const challenge = 'challenge-123'
     const domain = 'verifier.example.com'
     let credentialRecord: W3cCredentialRecord
+    let jwtCredentialRecord: W3cCredentialRecord
 
     beforeAll(async () => {
       await agent.initialize()
@@ -608,6 +651,19 @@ describe('DifPresentationExchangeService', () => {
       })
       credentialRecord = W3cCredentialRecord.fromCredential(credential)
 
+      const jwtCredential = await agent.w3cCredentials.signCredential({
+        format: ClaimFormat.JwtVc,
+        alg: 'EdDSA',
+        credential: new W3cCredential({
+          context: ['https://www.w3.org/2018/credentials/v1'],
+          type: ['VerifiableCredential'],
+          issuer: new W3cIssuer({ id: issuerDid }),
+          credentialSubject: new W3cCredentialSubject({ id: holderDid, claims: { degree: { type: 'PhDDegree' } } }),
+          issuanceDate: w3cDate(Date.now()),
+        }),
+        verificationMethod: `${issuerDid}#${DidKey.fromDid(issuerDid).publicJwk.fingerprint}`,
+      })
+      jwtCredentialRecord = W3cCredentialRecord.fromCredential(jwtCredential)
     })
 
     afterAll(async () => {
@@ -645,6 +701,41 @@ describe('DifPresentationExchangeService', () => {
 
       expect(presentation.proof).toMatchObject({ type: 'Ed25519Signature2020', verificationMethod: holderKid })
       const verification = await agent.w3cCredentials.verifyPresentation({ presentation, challenge, domain })
+      expect(verification.isValid).toBe(true)
+    })
+
+    test('creates a jwt_vp that validatePresentation accepts', async () => {
+      const service = agent.dependencyManager.resolve(DifPresentationExchangeService)
+      const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
+        id: 'jwt-definition',
+        input_descriptors: [
+          {
+            id: 'phd',
+            constraints: {
+              fields: [
+                { path: ['$.vc.credentialSubject.degree.type'], filter: { type: 'string', const: 'PhDDegree' } },
+              ],
+            },
+          },
+        ],
+      }
+
+      const { verifiablePresentation } = await service.createPresentation(agent.context, {
+        presentationDefinition,
+        credentialsForInputDescriptor: {
+          phd: [{ claimFormat: ClaimFormat.JwtVc, credentialRecord: jwtCredentialRecord }],
+        },
+        challenge,
+        domain,
+      })
+
+      expect(verifiablePresentation).toBeInstanceOf(W3cJwtVerifiablePresentation)
+      expect(() => service.validatePresentation(presentationDefinition, verifiablePresentation)).not.toThrow()
+      const verification = await agent.w3cCredentials.verifyPresentation({
+        presentation: verifiablePresentation as W3cJwtVerifiablePresentation,
+        challenge,
+        domain,
+      })
       expect(verification.isValid).toBe(true)
     })
 
