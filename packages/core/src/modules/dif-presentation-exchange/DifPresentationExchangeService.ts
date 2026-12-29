@@ -115,11 +115,28 @@ export class DifPresentationExchangeService {
     presentationDefinition: DifPresentationExchangeDefinition,
     presentation: W3cVerifiablePresentation
   ) {
+    // pex only finds a submission at the top level of a JWT payload, but a jwt_vp carries it in the vp claim.
+    // Pass it in with the vp prefix that pex adds to the paths of a submission it finds itself.
+    const jwtVpSubmission =
+      presentation.claimFormat === ClaimFormat.JwtVp
+        ? presentation.presentation.toJSON().presentation_submission
+        : undefined
+
     const result = this.pex.evaluatePresentation(
       presentationDefinition,
       getSphereonOriginalVerifiablePresentation(presentation),
       {
         limitDisclosureSignatureSuites: ['DataIntegrityProof.anoncreds-2023'],
+        ...(jwtVpSubmission && {
+          presentationSubmission: {
+            ...jwtVpSubmission,
+            descriptor_map: jwtVpSubmission.descriptor_map.map((descriptor) => ({
+              ...descriptor,
+              path: descriptor.path.startsWith('$.vp') ? descriptor.path : descriptor.path.replace('$.', '$.vp.'),
+            })),
+          },
+          presentationSubmissionLocation: PresentationSubmissionLocation.PRESENTATION,
+        }),
       }
     )
 
