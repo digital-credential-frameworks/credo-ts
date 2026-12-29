@@ -4,8 +4,12 @@ export type {
   JweDecryptOptions,
   JweDecryptResult,
   JweEcdhContentEncryptionAlgorithm,
+  JweEcdhEncryptOptions,
+  JweEcdhKeyAgreementEncryptOptions,
   JweEncryptOptions,
   JweGeneralJson,
+  JweHpkeEncryptOptions,
+  JweHpkeKeyAgreementEncryptOptions,
   JweKeyAgreementEncryptOptions,
   JweRecipientOptions,
 } from './JweTypes'

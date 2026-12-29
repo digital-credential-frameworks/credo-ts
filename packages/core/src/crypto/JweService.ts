@@ -2,10 +2,12 @@ import type { AgentContext } from '../agent'
 import { CredoError } from '../error'
 import {
   assertAsymmetricJwkKeyTypeMatches,
+  isJwaHpkeAlgorithm,
   KeyManagementApi,
   type KmsDecryptOptions,
   type KmsEncryptReturn,
   type KmsJwkPublicEcdh,
+  type KnownJwaHpkeAlgorithm,
   PublicJwk,
 } from '../modules/kms'
 import { injectable } from '../plugins'
@@ -16,15 +18,25 @@ import type {
   JweDecryptResult,
   JweEncryptOptions,
   JweGeneralJson,
+  JweHpkeEncryptOptions,
   JweRecipientOptions,
 } from './JweTypes'
 
 const PROTECTED_ONLY_HEADER_PARAMETERS = ['alg', 'enc', 'epk', 'apu', 'apv'] as const
 
+// `enc` and `ek` must not be present with HPKE integrated encryption, and the others are not supported
+const UNSUPPORTED_HPKE_HEADER_PARAMETERS = ['enc', 'ek', 'psk_id', 'crit', 'zip']
+
+function isHpkeEncryptOptions(options: JweEncryptOptions): options is JweHpkeEncryptOptions {
+  return isJwaHpkeAlgorithm(options.keyAgreement.algorithm)
+}
+
 @injectable()
 export class JweService {
   public async encryptJwe(agentContext: AgentContext, options: JweEncryptOptions): Promise<JweGeneralJson> {
     const kms = agentContext.dependencyManager.resolve(KeyManagementApi)
+    if (isHpkeEncryptOptions(options)) return this.encryptHpkeJwe(kms, options)
+
     const { keyAgreement, enc, apu, apv } = options
     const recipients = this.recipients(options)
 
@@ -85,7 +97,9 @@ export class JweService {
       protectedHeaderOptions: { ...options.protectedHeaderOptions, ...recipients[0].header },
     })
 
-    return [jwe.protected, jwe.recipients?.[0]?.encrypted_key ?? '', jwe.iv, jwe.ciphertext, jwe.tag].join('.')
+    return [jwe.protected, jwe.recipients?.[0]?.encrypted_key ?? '', jwe.iv ?? '', jwe.ciphertext, jwe.tag ?? ''].join(
+      '.'
+    )
   }
 
   public async decryptJwe(agentContext: AgentContext, options: JweDecryptOptions): Promise<JweDecryptResult> {
@@ -108,11 +122,26 @@ export class JweService {
     }
 
     const { alg, enc } = protectedHeader
-    if (typeof alg !== 'string' || typeof enc !== 'string') {
+    if (typeof alg !== 'string' || (typeof enc !== 'string' && !isJwaHpkeAlgorithm(alg))) {
       throw new CredoError("JWE protected header must contain 'alg' and 'enc'")
     }
     if (options.allowedKeyAgreementAlgorithms && !options.allowedKeyAgreementAlgorithms.includes(alg as never)) {
       throw new CredoError(`JWE 'alg' '${alg}' is not allowed`)
+    }
+
+    const recipient = this.selectRecipient(jwe, options.recipientKid)
+    const aad = TypedArrayEncoder.fromUtf8String(jwe.aad !== undefined ? `${jwe.protected}.${jwe.aad}` : jwe.protected)
+
+    if (isJwaHpkeAlgorithm(alg)) {
+      const data = await this.decryptHpkeJwe(kms, { ...options, jwe }, alg, protectedHeader, aad)
+      return { data, protectedHeader, recipientHeader: recipient?.header }
+    }
+
+    if (options.info) {
+      throw new CredoError(`JWE 'alg' '${alg}' does not support 'info'`)
+    }
+    if (!jwe.iv || !jwe.tag) {
+      throw new CredoError(`A JWE with 'alg' '${alg}' must contain an initialization vector and authentication tag`)
     }
     if (
       options.allowedContentEncryptionAlgorithms &&
@@ -121,7 +150,6 @@ export class JweService {
       throw new CredoError(`JWE 'enc' '${enc}' is not allowed`)
     }
 
-    const recipient = this.selectRecipient(jwe, options.recipientKid)
     const ephemeralPublicJwk = this.ecdhPublicJwk(PublicJwk.fromUnknown(protectedHeader.epk))
     if (options.recipientKey instanceof PublicJwk) {
       assertAsymmetricJwkKeyTypeMatches(this.ecdhPublicJwk(options.recipientKey), ephemeralPublicJwk)
@@ -166,7 +194,6 @@ export class JweService {
       throw new CredoError(`JWE 'alg' '${alg}' is not supported`)
     }
 
-    const aad = TypedArrayEncoder.fromUtf8String(jwe.aad !== undefined ? `${jwe.protected}.${jwe.aad}` : jwe.protected)
     const { data } = await kms.decrypt({
       backend: options.recipientKey.kmsBackend,
       key: { keyAgreement },
@@ -182,9 +209,83 @@ export class JweService {
     return { data, protectedHeader, recipientHeader: recipient?.header }
   }
 
+  private async encryptHpkeJwe(kms: KeyManagementApi, options: JweHpkeEncryptOptions): Promise<JweGeneralJson> {
+    const { algorithm, recipient } = options.keyAgreement
+
+    const encodedProtectedHeader = JsonEncoder.toBase64Url({ ...options.protectedHeaderOptions, alg: algorithm })
+    const { encrypted, encapsulatedKey } = await kms.encrypt({
+      key: {
+        keyAgreement: {
+          algorithm,
+          externalPublicJwk: this.ecdhPublicJwk(recipient.publicJwk),
+          info: options.info,
+        },
+      },
+      encryption: { algorithm: 'HPKE', aad: TypedArrayEncoder.fromUtf8String(encodedProtectedHeader) },
+      data: options.data,
+    })
+    if (!encapsulatedKey) {
+      throw new CredoError('Expected the KMS to return the encapsulated key')
+    }
+
+    return {
+      protected: encodedProtectedHeader,
+      recipients: [{ header: recipient.header, encrypted_key: TypedArrayEncoder.toBase64Url(encapsulatedKey) }],
+      ciphertext: TypedArrayEncoder.toBase64Url(encrypted),
+    }
+  }
+
+  private async decryptHpkeJwe(
+    kms: KeyManagementApi,
+    options: JweDecryptOptions & { jwe: JweGeneralJson },
+    algorithm: KnownJwaHpkeAlgorithm,
+    protectedHeader: Record<string, unknown>,
+    aad: Uint8Array
+  ) {
+    const { jwe, recipientKey, info, allowedKeyAgreementAlgorithms } = options
+
+    // A key must not be used with both HPKE and other algorithms, so the sender can't choose this
+    const recipientAlg = recipientKey instanceof PublicJwk ? recipientKey.toJson().alg : undefined
+    if (recipientAlg ? recipientAlg !== algorithm : !allowedKeyAgreementAlgorithms) {
+      throw new CredoError(
+        `JWE 'alg' '${algorithm}' is not allowed. Use a recipient key with this 'alg' or 'allowedKeyAgreementAlgorithms'`
+      )
+    }
+
+    const unsupported = UNSUPPORTED_HPKE_HEADER_PARAMETERS.filter((parameter) => parameter in protectedHeader)
+    if (unsupported.length > 0) {
+      throw new CredoError(
+        `JWE header parameters ${unsupported.map((p) => `'${p}'`).join(', ')} are not supported with 'alg' '${algorithm}'`
+      )
+    }
+
+    const encapsulatedKey = jwe.recipients?.[0]?.encrypted_key
+    if (!encapsulatedKey || jwe.recipients?.length !== 1 || jwe.iv || jwe.tag) {
+      throw new CredoError(
+        `A JWE with 'alg' '${algorithm}' must contain an encrypted key for one recipient, and no initialization vector and authentication tag`
+      )
+    }
+
+    const { data } = await kms.decrypt({
+      backend: recipientKey.kmsBackend,
+      key: {
+        keyAgreement: {
+          algorithm,
+          keyId: recipientKey.keyId,
+          encapsulatedKey: TypedArrayEncoder.fromBase64Url(encapsulatedKey),
+          info,
+        },
+      },
+      decryption: { algorithm: 'HPKE', aad },
+      encrypted: TypedArrayEncoder.fromBase64Url(jwe.ciphertext),
+    })
+
+    return data
+  }
+
   private recipients(options: JweEncryptOptions): JweRecipientOptions[] {
     const { keyAgreement } = options
-    const recipients = keyAgreement.algorithm === 'ECDH-ES' ? [keyAgreement.recipient] : keyAgreement.recipients
+    const recipients = 'recipient' in keyAgreement ? [keyAgreement.recipient] : keyAgreement.recipients
     if (recipients.length === 0) {
       throw new CredoError('A JWE needs at least one recipient')
     }
