@@ -11,7 +11,9 @@ import { W3cDataIntegrityProcessingError, type W3cDataIntegrityProcessingErrorCo
  *
  * Processing fails, with an error of type `errorCode`, when:
  * - the JSON-LD processor would drop data, such as an undefined term or a relative IRI (safe mode), as VC Data
- *   Integrity v1.0 section 6.4 (Data Loss) requires;
+ *   Integrity v1.0 section 2.4.3 (Securing Data Losslessly) requires;
+ * - the document has an `@index` value, which has no RDF equivalent. Safe mode does not report it, and the proof would
+ *   not cover it. A property-based index (a term definition with its own `@index`) is part of the RDF, and is accepted;
  * - the dataset is poisoned, which RDFC-1.0 detects by bounding the work done to label blank nodes;
  * - a context cannot be loaded.
  */
@@ -23,13 +25,20 @@ export async function canonicalizeRdfc(
   const documentLoader = agentContext.dependencyManager.resolve(JsonLdModuleConfig).documentLoader(agentContext)
 
   try {
-    const canonicalDocument: unknown = await jsonld.canonize(document, {
-      algorithm: 'RDFC-1.0',
-      format: 'application/n-quads',
+    const options = {
       documentLoader,
-      // Both are the defaults of jsonld canonize, set to fail closed even if the defaults change.
+      // Fail when data would be dropped, and do not resolve relative IRIs.
       safe: true,
       base: null,
+    }
+
+    const expandedDocument: unknown = await jsonld.expand(document, options)
+    assertNoIndex(expandedDocument)
+
+    const canonicalDocument: unknown = await jsonld.canonize(expandedDocument, {
+      ...options,
+      skipExpansion: true,
+      canonizeOptions: { algorithm: 'RDFC-1.0', format: 'application/n-quads' },
     })
 
     if (typeof canonicalDocument !== 'string') {
@@ -47,6 +56,29 @@ export async function canonicalizeRdfc(
 }
 
 const MAX_DETAIL_VALUE_LENGTH = 100
+
+const truncate = (value: string) =>
+  value.length > MAX_DETAIL_VALUE_LENGTH ? `${value.slice(0, MAX_DETAIL_VALUE_LENGTH)}…` : value
+
+/**
+ * Throws when an expanded JSON-LD document has an `@index`, also when it was written as an alias or as the key of an
+ * index map. It is not converted to RDF, so it could be changed without invalidating the proof.
+ */
+function assertNoIndex(expanded: unknown): void {
+  if (Array.isArray(expanded)) {
+    for (const item of expanded) assertNoIndex(item)
+    return
+  }
+  if (typeof expanded !== 'object' || expanded === null) return
+
+  for (const [key, value] of Object.entries(expanded)) {
+    if (key === '@index') {
+      throw new Error(`@index '${truncate(String(value))}' is not converted to RDF, so the proof would not cover it`)
+    }
+    // The content of a JSON literal is data, in which '@index' has no meaning. The RDF literal includes all of it.
+    if (key !== '@value') assertNoIndex(value)
+  }
+}
 
 function describeCanonicalizationError(error: unknown): string {
   if (!(error instanceof Error)) return String(error)
@@ -70,10 +102,7 @@ function describeEventDetails(details: Record<string, unknown> | undefined): str
 
   const values = Object.entries(details)
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
-    .map(([key, value]) => {
-      const shown = value.length > MAX_DETAIL_VALUE_LENGTH ? `${value.slice(0, MAX_DETAIL_VALUE_LENGTH)}…` : value
-      return `${key} '${shown}'`
-    })
+    .map(([key, value]) => `${key} '${truncate(value)}'`)
 
   return values.length > 0 ? ` [${values.join(', ')}]` : ''
 }

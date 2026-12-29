@@ -175,6 +175,18 @@ const specCanonicalProofConfig = [
   `_:c14n0 <https://w3id.org/security#verificationMethod> <${specVerificationMethod}> .`,
 ]
 
+// Terms that index values, for data that JSON-LD keeps but RDF does not have
+const indexContext = {
+  id: '@id',
+  role: '@index',
+  name: 'https://schema.org/name',
+  knows: 'https://schema.org/knows',
+  job: 'https://schema.org/jobTitle',
+  json: { '@id': 'https://example.org/json', '@type': '@json' },
+  member: { '@id': 'https://schema.org/member', '@container': '@index' },
+  memberByJob: { '@id': 'https://schema.org/member', '@container': '@index', '@index': 'job' },
+}
+
 const toNQuads = (lines: string[]) => `${lines.join('\n')}\n`
 
 describe('EddsaRdfc2022Cryptosuite', () => {
@@ -379,6 +391,51 @@ describe('EddsaRdfc2022Cryptosuite', () => {
     })
   })
 
+  // An index is not converted to RDF, so a proof can not cover it.
+  describe('@index', () => {
+    const document = { '@context': ['https://www.w3.org/ns/credentials/v2', indexContext], id: 'urn:a' }
+
+    it('createProof() rejects a document with an @index', async () => {
+      await expect(
+        cryptosuite.createProof({ ...document, member: { admin: { id: 'urn:b', name: 'Bob' } } }, specProofOptions)
+      ).rejects.toMatchObject({
+        issue: {
+          type: W3cDataIntegrityProcessingErrorCode.ProofTransformationError,
+          detail: expect.stringContaining("@index 'admin'"),
+        },
+      })
+    })
+
+    it('verifyProof() rejects an index that was added after signing', async () => {
+      const signed = { ...document, member: [{ id: 'urn:b', name: 'Bob' }] }
+      const injected = { ...document, member: { admin: { id: 'urn:b', name: 'Bob' } } }
+      const proof = await cryptosuite.createProof(signed, specProofOptions)
+
+      await expect(cryptosuite.verifyProof({ unsecuredDocument: signed, proof })).resolves.toMatchObject({
+        verified: true,
+      })
+      await expect(cryptosuite.verifyProof({ unsecuredDocument: injected, proof })).rejects.toMatchObject({
+        issue: {
+          type: W3cDataIntegrityProcessingErrorCode.ProofTransformationError,
+          detail: expect.stringContaining("@index 'admin'"),
+        },
+      })
+    })
+
+    it('signs and verifies a property-based index, whose keys are converted to RDF', async () => {
+      const signed = { ...document, memberByJob: { chef: { id: 'urn:b', name: 'Bob' } } }
+      const changed = { ...document, memberByJob: { admin: { id: 'urn:b', name: 'Bob' } } }
+      const proof = await cryptosuite.createProof(signed, specProofOptions)
+
+      await expect(cryptosuite.verifyProof({ unsecuredDocument: signed, proof })).resolves.toMatchObject({
+        verified: true,
+      })
+      await expect(cryptosuite.verifyProof({ unsecuredDocument: changed, proof })).resolves.toMatchObject({
+        verified: false,
+      })
+    })
+  })
+
   describe('3.2.3 Transformation (eddsa-rdfc-2022)', () => {
     it.each([
       ['type', { type: 'Ed25519Signature2020' }],
@@ -394,7 +451,7 @@ describe('EddsaRdfc2022Cryptosuite', () => {
       )
     })
 
-    // VC Data Integrity v1.0 section 6.4 (Data Loss): data that the JSON-LD processor would drop must be an error.
+    // VC Data Integrity v1.0 section 2.4.3 (Securing Data Losslessly): data that the JSON-LD processor would drop must be an error.
     // The error names what would be dropped, so the context that has to define it can be found.
     it.each([
       [
@@ -413,6 +470,18 @@ describe('EddsaRdfc2022Cryptosuite', () => {
         { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'relative/iri' },
         "id 'relative/iri'",
       ],
+      ['an @index', { '@context': indexContext, id: 'urn:a', name: 'Name', '@index': 'admin' }, "@index 'admin'"],
+      ['an alias of @index', { '@context': indexContext, id: 'urn:a', name: 'Name', role: 'admin' }, "@index 'admin'"],
+      [
+        'an @index in a nested object',
+        { '@context': indexContext, id: 'urn:a', knows: { id: 'urn:b', name: 'Bob', '@index': 'admin' } },
+        "@index 'admin'",
+      ],
+      [
+        'an index map',
+        { '@context': indexContext, id: 'urn:a', member: { admin: { id: 'urn:b', name: 'Bob' } } },
+        "@index 'admin'",
+      ],
     ])('throws PROOF_TRANSFORMATION_ERROR instead of dropping data for %s', async (_, unsecuredDocument, detail) => {
       const error = await cryptosuite.transformation(unsecuredDocument, specProofOptions).then(
         () => undefined,
@@ -425,6 +494,16 @@ describe('EddsaRdfc2022Cryptosuite', () => {
         title: 'RDF Dataset Canonicalization (RDFC-1.0) of the document failed',
         detail: expect.stringContaining(detail),
       })
+    })
+
+    it('accepts @index as a key in a JSON literal, which the RDF includes', async () => {
+      const canonicalDocument = await cryptosuite.transformation(
+        { '@context': indexContext, id: 'urn:a', json: { '@index': 'admin' } },
+        specProofOptions
+      )
+
+      expect(canonicalDocument).toContain('@index')
+      expect(canonicalDocument).toContain('admin')
     })
 
     // RDFC-1.0 escapes control characters in literals that URDNA2015, its draft, left as they were.
