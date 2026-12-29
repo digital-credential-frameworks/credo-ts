@@ -234,6 +234,16 @@ export class OpenId4VpHolderService {
       )
     }
 
+    // Checked before the user is asked to share credentials in a response that can't be encrypted
+    const { response_mode: responseMode } = returnValue.authorizationRequestPayload
+    if (responseMode && isJarmResponseMode(responseMode)) {
+      try {
+        this.getResponseEncryptionJwk(agentContext, returnValue.authorizationRequestPayload)
+      } catch (error) {
+        throwAuthorizationRequestError(error)
+      }
+    }
+
     const dcqlResult = await this.handleDcqlRequest(agentContext, dcql.query, transactionData).catch(
       throwAuthorizationRequestError
     )
@@ -591,36 +601,24 @@ export class OpenId4VpHolderService {
     authorizationRequestPayload: OpenId4VpAuthorizationRequestPayload
   ) {
     // NOTE: Once we add support for federation we need to require the clientMetadata as input to the accept method.
-    const clientMetadata = authorizationRequestPayload.client_metadata
-
-    if (!clientMetadata) {
-      throw new CredoError(
-        "Authorization request payload does not contain 'client_metadata' needed to extract response encryption JWK."
-      )
-    }
-    if (!clientMetadata.jwks) {
-      throw new CredoError(
-        "Authorization request payload 'client_metadata' does not contain 'jwks' needed to extract response encryption JWK."
-      )
-    }
+    const { jwks, encrypted_response_enc_values_supported: encValues = ['A128GCM'] } =
+      authorizationRequestPayload.client_metadata ?? {}
+    const supportedAlgValues: string[] = supportedResponseEncryptionKeyAgreementAlgorithms
+    const keys = (jwks?.keys ?? []).filter(({ alg }) => alg === undefined || supportedAlgValues.includes(alg))
 
     // The verifier can include multiple keys (e.g. P-256, P-384 and P-521). We first filter the
     // keys to the ones we can actually perform the key agreement with, so we don't pick a key
     // that is not supported by the key management backends of this agent.
-    const supportedJwks = getSupportedEncryptionJwks(agentContext, clientMetadata.jwks)
-
-    if (supportedJwks.keys.length === 0) {
-      throw new CredoError(
-        `Unable to extract encryption JWK from 'client_metadata' for supported alg 'ECDH-ES'. None of the ${clientMetadata.jwks.keys.length} JWK(s) in 'client_metadata.jwks' can be used for response encryption by this agent.`
-      )
-    }
-
-    const encryptionJwk = extractEncryptionJwkFromJwks(supportedJwks, {
-      supportedAlgValues: [...supportedResponseEncryptionKeyAgreementAlgorithms],
+    const encryptionJwk = extractEncryptionJwkFromJwks(getSupportedEncryptionJwks(agentContext, { keys }), {
+      supportedAlgValues,
     })
 
-    if (!encryptionJwk) {
-      throw new CredoError("Unable to extract encryption JWK from 'client_metadata' for supported alg 'ECDH-ES'")
+    if (!encryptionJwk || !supportedResponseEncryptionContentAlgorithms.some((enc) => encValues.includes(enc))) {
+      throw new Oauth2ServerErrorResponseError({
+        error: Oauth2ErrorCodes.InvalidRequest,
+        error_description:
+          "The wallet does not support any of the response encryption keys and algorithms in the 'client_metadata'.",
+      })
     }
 
     return encryptionJwk
