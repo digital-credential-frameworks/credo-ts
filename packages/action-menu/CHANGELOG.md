@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.6
+
+### Patch Changes
+
+- Updated dependencies [b090d56]
+- Updated dependencies [9863c11]
+  - @credo-ts/didcomm@0.7.6
+  - @credo-ts/core@0.7.6
+
 ## 0.7.5
 
 ### Patch Changes

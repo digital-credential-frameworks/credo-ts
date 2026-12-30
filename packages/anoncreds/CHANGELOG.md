@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.6
+
+### Patch Changes
+
+- 715ffb0: Fixed `AnonCredsApi.getCredentials` returning none of the matching AnonCreds credentials stored in W3C form when the query also matched a credential that the 0.4 to 0.5 storage update had not converted. The call threw a `TypeError` instead.
+- Updated dependencies [b090d56]
+- Updated dependencies [9863c11]
+  - @credo-ts/didcomm@0.7.6
+  - @credo-ts/core@0.7.6
+
 ## 0.7.5
 
 ### Patch Changes
