@@ -1763,7 +1763,8 @@ export class OpenId4VcIssuerService {
     const issuerAuthorizationServer = {
       issuer: issuerUrl,
       token_endpoint: joinUriParts(issuerUrl, [config.accessTokenEndpointPath]),
-      'pre-authorized_grant_anonymous_access_supported': true,
+      // Wallet attestations can also be required for a single issuance session, which the metadata can't express
+      'pre-authorized_grant_anonymous_access_supported': !config.walletAttestationsRequired,
 
       jwks_uri: joinUriParts(issuerUrl, [config.jwksEndpointPath]),
 

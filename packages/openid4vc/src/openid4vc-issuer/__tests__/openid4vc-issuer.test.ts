@@ -699,6 +699,19 @@ describe('OpenId4VcIssuer', () => {
     await handleCredentialResponse(holder.context, credentialResponse, universityDegreeCredentialSdJwt)
   })
 
+  it('advertises anonymous access for the pre-authorized code grant only when wallet attestations are not required', async () => {
+    const issuerConfig = issuer.context.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
+    const getAuthorizationServer = async () => {
+      const { authorizationServers } = await issuer.openid4vc.issuer.getIssuerMetadata(openId4VcIssuer.issuerId)
+      return authorizationServers[0]
+    }
+
+    expect(await getAuthorizationServer()).toMatchObject({ 'pre-authorized_grant_anonymous_access_supported': true })
+
+    vi.spyOn(issuerConfig, 'walletAttestationsRequired', 'get').mockReturnValue(true)
+    expect(await getAuthorizationServer()).toMatchObject({ 'pre-authorized_grant_anonymous_access_supported': false })
+  })
+
   it('does not advertise the notification endpoint or return a notification id when it is disabled', async () => {
     const issuerConfig = issuer.context.dependencyManager.resolve(OpenId4VcIssuerModuleConfig)
     vi.spyOn(issuerConfig, 'enableNotificationEndpoint', 'get').mockReturnValue(false)
