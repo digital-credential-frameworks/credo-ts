@@ -316,13 +316,11 @@ describe('SdJwtVcService with did:x509 issuers', () => {
         expect(result.sdJwtVc.issuer).toMatchObject({ method: 'did', didUrl: `${didA}#0` })
         expect(result.sdJwtVc.prettyClaims.name).toBe('Alice')
       }
-      // The did is resolved with the chain as x509chain (base64url DER, comma separated), without caching
+      // The did is resolved with the chain as x509chain (base64url DER, comma separated)
       expect(resolver.calls.at(-1)).toMatchObject({
         did: didA,
         options: {
           x509chain: orgA.chain.map((c) => TypedArrayEncoder.toBase64Url(c.rawCertificate)).join(','),
-          useCache: false,
-          useLocalCreatedDidRecord: false,
         },
       })
     })

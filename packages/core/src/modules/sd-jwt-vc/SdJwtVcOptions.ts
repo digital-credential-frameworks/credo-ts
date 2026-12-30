@@ -36,23 +36,26 @@ export interface SdJwtVcHolderJwkBinding {
   jwk: PublicJwk
 }
 
-export interface SdJwtVcIssuerDid<Certificate extends X509Certificate | EncodedX509Certificate = X509Certificate> {
+interface SdJwtVcIssuerDidBase {
   method: 'did'
 
   // didUrl referencing a specific key in a did document.
   didUrl: string
-
-  /**
-   * Certificate chain, leaf certificate first and the CA certificate (trust anchor) last.
-   *
-   * Only supported for `did:x509` issuers, where it is required. It is placed in the `x5c` header
-   * next to the `kid` when signing, and read from the `x5c` header when verifying. The chain is not
-   * the issuer identity: the credential stays bound to the DID in `iss`. The chain is the evidence
-   * used to resolve the DID (passed to the did resolver as the `x509chain` resolution option) and it
-   * must chain up to a trusted certificate (see the x509 trusted certificates configuration).
-   */
-  x5c?: Certificate[]
 }
+
+/**
+ * `x5c` tells the two forms apart, so checking it narrows the type.
+ */
+export type SdJwtVcIssuerDid<Certificate extends X509Certificate | EncodedX509Certificate = X509Certificate> =
+  | (SdJwtVcIssuerDidBase & { x5c?: undefined })
+  | (SdJwtVcIssuerDidBase & {
+      /**
+       * Certificate chain, leaf first and trust anchor last. Required for `did:x509` and not allowed for other dids.
+       *
+       * It is only the evidence to resolve the did, so the did:x509 resolver must not allow caching or local did records.
+       */
+      x5c: Certificate[]
+    })
 
 export interface SdJwtVcIssuerX5c<Certificate extends X509Certificate | EncodedX509Certificate = X509Certificate> {
   method: 'x5c'

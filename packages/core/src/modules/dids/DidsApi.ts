@@ -239,12 +239,14 @@ export class DidsApi {
    */
   public resolveVerificationMethodFromCreatedDidRecord(
     didUrl: string,
-    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes']
+    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes'],
+    resolutionOptions?: DidResolutionOptions
   ) {
     return this.didResolverService.resolveVerificationMethodFromCreatedDidRecord(
       this.agentContext,
       didUrl,
-      allowedPurposes
+      allowedPurposes,
+      resolutionOptions
     )
   }
 

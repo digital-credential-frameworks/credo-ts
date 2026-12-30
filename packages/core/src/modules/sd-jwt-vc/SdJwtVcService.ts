@@ -10,7 +10,7 @@ import { injectable } from '../../plugins'
 import type { Query, QueryOptions } from '../../storage/StorageService'
 import { dateToSeconds, IntegrityVerifier, JsonEncoder, nowInSeconds, TypedArrayEncoder } from '../../utils'
 import { isAllowedHttpUrl } from '../../utils/uri'
-import { DidsApi, getPublicJwkFromVerificationMethod, parseDid } from '../dids'
+import { DidsApi, encodeDidX509Chain, getPublicJwkFromVerificationMethod, isDidX509, parseDid } from '../dids'
 import { checkKmsKeyReferences, KeyManagementApi, PublicJwk } from '../kms'
 import { getStatusListSignerKeyPurposeOptions } from '../token-status-list/assertStatusListSignerKeyPurpose'
 import { TokenStatusListModuleConfig } from '../token-status-list/TokenStatusListModuleConfig'
@@ -35,12 +35,10 @@ import type { SdJwtVcTypeMetadata } from './typeMetadata'
 import {
   type CnfPayload,
   extractKeyFromHolderBinding,
-  getDidX509ResolutionOptions,
   getIssuerDidUrl,
   getSdJwtHashingAlgorithm,
   getSdJwtSigner,
   getSdJwtVerifier,
-  isDidX509,
   parseHolderBindingFromCredential,
   resolveSigningPublicJwkFromDidUrl,
   setJwkAlgFromJwtHeader,
@@ -191,10 +189,9 @@ export class SdJwtVcService {
       compact,
       prettyClaims,
       header: header,
-      // x5c issuers and did:x509 issuers carry an x5c chain
       issuer: options.issuer.x5c
         ? { ...options.issuer, x5c: options.issuer.x5c.map((certificate) => certificate.toString('base64')) }
-        : (options.issuer as SdJwtVcIssuer<EncodedX509Certificate>),
+        : options.issuer,
       holder: options.holder,
       payload: sdJwtPayload,
       claimFormat: ClaimFormat.SdJwtDc,
@@ -310,10 +307,9 @@ export class SdJwtVcService {
 
     let typeMetadataChain: NonEmptyArray<SdJwtVcTypeMetadata> | undefined
     try {
-      // x5c issuers and did:x509 issuers carry an x5c chain
       const issuer: SdJwtVcIssuer = returnSdJwtVc.issuer.x5c
-        ? ({ ...returnSdJwtVc.issuer, x5c: parseX5c(agentContext, returnSdJwtVc.issuer.x5c) } as SdJwtVcIssuer)
-        : (returnSdJwtVc.issuer as SdJwtVcIssuer)
+        ? { ...returnSdJwtVc.issuer, x5c: parseX5c(agentContext, returnSdJwtVc.issuer.x5c) }
+        : returnSdJwtVc.issuer
       const { trustedIssuer } = await this.verifyIssuer(agentContext, returnSdJwtVc, issuer, trustedIssuers)
       const issuerWithKey = await this.extractKeyFromIssuer(agentContext, issuer)
       // assertionMethod stays accepted for holders that already rely on it
@@ -520,53 +516,22 @@ export class SdJwtVcService {
         )
       }
 
+      const resolutionOptions = issuer.x5c ? { x509chain: encodeDidX509Chain(issuer.x5c) } : undefined
+
       let publicJwk: PublicJwk
       if (forSigning) {
-        if (didX509 && issuer.x5c) {
-          // did:x509 can only be resolved with its certificate chain as evidence, and its resolver does
-          // not allow using a stored did record. Resolve with the chain to locate the key, then bind the
-          // KMS key id from the created did record so the key can be used for signing.
-          const { verificationMethod } = await agentContext.dependencyManager
-            .resolve(DidsApi)
-            .dereferenceVerificationMethod(issuer.didUrl, {
-              allowedPurposes: ['assertionMethod'],
-              resolutionOptions: getDidX509ResolutionOptions(issuer.x5c),
-            })
-          publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
+        publicJwk = await resolveSigningPublicJwkFromDidUrl(agentContext, issuer.didUrl, resolutionOptions)
 
-          const didsApi = agentContext.dependencyManager.resolve(DidsApi)
-          const did = parseDid(issuer.didUrl).did
-          const [didRecord] = await didsApi.getCreatedDids({ did })
-          if (!didRecord) {
-            throw new SdJwtVcError(`Created did '${did}' not found for signing`)
-          }
-          // Match the key from the stored record to get the KMS key id for signing.
-          const fragment = parseDid(issuer.didUrl).fragment
-          const matchingKey = didRecord.keys?.find(
-            (recordKey) =>
-              recordKey.didDocumentRelativeKeyId === `#${fragment}` || recordKey.didDocumentRelativeKeyId === fragment
-          )
-          publicJwk.keyId = matchingKey?.kmsKeyId ?? publicJwk.legacyKeyId
-          publicJwk.kmsBackend = matchingKey?.kmsBackend
-        } else {
-          publicJwk = await resolveSigningPublicJwkFromDidUrl(agentContext, issuer.didUrl)
-        }
-
-        // Cheap consistency check, so we don't issue a credential no verifier will be able to resolve. The did
-        // is fully validated against the chain by the did resolver at verification time.
+        // So we don't issue a credential that no verifier can resolve
         if (issuer.x5c && !issuer.x5c[0].publicJwk.equals(publicJwk)) {
           throw new SdJwtVcError(
             "The public key of the first certificate in 'x5c' does not match the key of the did url used for signing."
           )
         }
       } else {
-        // For did:x509 the did can only be resolved (and thus verified) with the certificate chain
         const { verificationMethod } = await agentContext.dependencyManager
           .resolve(DidsApi)
-          .dereferenceVerificationMethod(issuer.didUrl, {
-            allowedPurposes: ['assertionMethod'],
-            resolutionOptions: issuer.x5c ? getDidX509ResolutionOptions(issuer.x5c) : undefined,
-          })
+          .dereferenceVerificationMethod(issuer.didUrl, { allowedPurposes: ['assertionMethod'], resolutionOptions })
         publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
       }
 

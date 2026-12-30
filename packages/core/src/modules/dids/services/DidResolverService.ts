@@ -169,11 +169,11 @@ export class DidResolverService {
    * Resolve a did document. This uses the default resolution options, and thus
    * will use caching if available.
    */
-  public async resolveDidDocument(agentContext: AgentContext, didUrl: string) {
+  public async resolveDidDocument(agentContext: AgentContext, didUrl: string, options?: DidResolutionOptions) {
     const {
       didDocument,
       didResolutionMetadata: { error, message },
-    } = await this.resolve(agentContext, didUrl)
+    } = await this.resolve(agentContext, didUrl, options)
 
     if (!didDocument) {
       throw new CredoError(`Unable to resolve did document for did '${didUrl}': ${error} ${message}`)
@@ -244,7 +244,8 @@ export class DidResolverService {
   public async resolveVerificationMethodFromCreatedDidRecord(
     agentContext: AgentContext,
     didUrl: string,
-    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes']
+    allowedPurposes?: DidDereferenceVerificationMethodOptions['allowedPurposes'],
+    resolutionOptions?: DidResolutionOptions
   ) {
     const parsed = this.parseForDereferencing(didUrl)
     if ('error' in parsed) {
@@ -255,7 +256,11 @@ export class DidResolverService {
       )
     }
 
-    const { didDocument, keys } = await this.resolveCreatedDidDocumentWithKeys(agentContext, parsed.did)
+    const { didDocument, keys } = await this.resolveCreatedDidDocumentWithKeys(
+      agentContext,
+      parsed.did,
+      resolutionOptions
+    )
     const verificationMethod = this.getVerificationMethod(didDocument, didUrl, didUrl, allowedPurposes)
     const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod)
     const key = getDidDocumentKeyForVerificationMethod(didDocument, verificationMethod, keys)
@@ -270,7 +275,11 @@ export class DidResolverService {
    * The document of a did this agent created, with the kms keys of its record. The stored document is used when it has
    * the form of `did` and the resolver of the method allows it, or no resolver supports the method.
    */
-  public async resolveCreatedDidDocumentWithKeys(agentContext: AgentContext, did: string) {
+  public async resolveCreatedDidDocumentWithKeys(
+    agentContext: AgentContext,
+    did: string,
+    resolutionOptions?: DidResolutionOptions
+  ) {
     const [didRecord] = await this.didRepository.getCreatedDids(agentContext, { did }, { limit: 1 })
     if (!didRecord) {
       throw new RecordNotFoundError(`Created did '${did}' not found`, { recordType: DidRecord.type })
@@ -279,7 +288,7 @@ export class DidResolverService {
     const didDocument =
       didRecord.didDocument && didRecord.did === did && this.allowsLocalDidRecord(did)
         ? didRecord.didDocument
-        : await this.resolveDidDocument(agentContext, did)
+        : await this.resolveDidDocument(agentContext, did, resolutionOptions)
 
     return { didDocument, keys: didRecord.keys }
   }

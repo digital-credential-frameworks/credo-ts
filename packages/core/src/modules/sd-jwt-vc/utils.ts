@@ -8,46 +8,25 @@ import {
   type DidResolutionOptions,
   DidsApi,
   getPublicJwkFromVerificationMethod,
+  isDidX509,
   parseDid,
 } from '../dids'
 import { isKnownJwaSignatureAlgorithm, type Jwk, KeyManagementApi, PublicJwk } from '../kms'
-import type { X509Certificate } from '../x509/X509Certificate'
 import type { EncodedX509Certificate } from '../x509/X509ServiceOptions'
 import { SdJwtVcError } from './SdJwtVcError'
 import type { SdJwtVcHolderBinding, SdJwtVcIssuer } from './SdJwtVcOptions'
 
-export async function resolveSigningPublicJwkFromDidUrl(agentContext: AgentContext, didUrl: string) {
+export async function resolveSigningPublicJwkFromDidUrl(
+  agentContext: AgentContext,
+  didUrl: string,
+  resolutionOptions?: DidResolutionOptions
+) {
   const dids = agentContext.dependencyManager.resolve(DidsApi)
 
-  const { publicJwk } = await dids.resolveVerificationMethodFromCreatedDidRecord(didUrl)
+  const { publicJwk } = await dids.resolveVerificationMethodFromCreatedDidRecord(didUrl, undefined, resolutionOptions)
   return publicJwk
 }
 
-/**
- * Whether the did is a `did:x509`. Resolving such a did is only meaningful (and secure) when it is
- * resolved with the certificate chain as evidence, see `getDidX509ResolutionOptions`.
- */
-export function isDidX509(did: string) {
-  return did.startsWith('did:x509:')
-}
-
-/**
- * Resolution options to resolve a `did:x509` with its certificate chain, as described in the did:x509 specification:
- * the `x509chain` resolution option is a comma separated list of base64url encoded DER certificates,
- * leaf first and the trust anchor last.
- *
- * Caching and locally created did records are disabled, as the outcome depends on the chain that is
- * provided, not only on the did. Serving a did document from either would skip validation of the chain
- * against the did.
- */
-export function getDidX509ResolutionOptions(x5c: X509Certificate[]): DidResolutionOptions {
-  return {
-    x509chain: x5c.map((certificate) => TypedArrayEncoder.toBase64Url(certificate.rawCertificate)).join(','),
-    useCache: false,
-    persistInCache: false,
-    useLocalCreatedDidRecord: false,
-  }
-}
 /**
  * The KMS key id of the holder key of a stored credential. Records stored before the key id was stored use the legacy key id.
  */
