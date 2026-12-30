@@ -13,13 +13,15 @@ import {
 import { injectable } from '../plugins'
 import { isJsonObject } from '../types'
 import { JsonEncoder, TypedArrayEncoder } from '../utils'
-import type {
-  JweDecryptOptions,
-  JweDecryptResult,
-  JweEncryptOptions,
-  JweGeneralJson,
-  JweHpkeEncryptOptions,
-  JweRecipientOptions,
+import { zParseWithErrorHandling } from '../utils/zod'
+import {
+  type JweDecryptOptions,
+  type JweDecryptResult,
+  type JweEncryptOptions,
+  type JweGeneralJson,
+  type JweHpkeEncryptOptions,
+  type JweRecipientOptions,
+  zJweGeneralJson,
 } from './JweTypes'
 
 const PROTECTED_ONLY_HEADER_PARAMETERS = ['alg', 'enc', 'epk', 'apu', 'apv'] as const
@@ -104,7 +106,10 @@ export class JweService {
 
   public async decryptJwe(agentContext: AgentContext, options: JweDecryptOptions): Promise<JweDecryptResult> {
     const kms = agentContext.dependencyManager.resolve(KeyManagementApi)
-    const jwe = typeof options.jwe === 'string' ? this.parseCompact(options.jwe) : options.jwe
+    const jwe =
+      typeof options.jwe === 'string'
+        ? this.parseCompact(options.jwe)
+        : zParseWithErrorHandling(zJweGeneralJson, options.jwe, 'Invalid general JSON JWE')
 
     const protectedHeader = JsonEncoder.fromBase64Url(jwe.protected)
     if (!isJsonObject(protectedHeader)) {
@@ -123,7 +128,9 @@ export class JweService {
 
     const { alg, enc } = protectedHeader
     if (typeof alg !== 'string' || (typeof enc !== 'string' && !isJwaHpkeAlgorithm(alg))) {
-      throw new CredoError("JWE protected header must contain 'alg' and 'enc'")
+      throw new CredoError(
+        "JWE protected header must contain 'alg', and 'enc' unless the 'alg' is a supported HPKE algorithm"
+      )
     }
     if (options.allowedKeyAgreementAlgorithms && !options.allowedKeyAgreementAlgorithms.includes(alg as never)) {
       throw new CredoError(`JWE 'alg' '${alg}' is not allowed`)
@@ -139,6 +146,11 @@ export class JweService {
 
     if (options.info) {
       throw new CredoError(`JWE 'alg' '${alg}' does not support 'info'`)
+    }
+    // A key for HPKE must not be used with other algorithms (RFC 8725 section 3.1)
+    const recipientAlg = options.recipientKey instanceof PublicJwk ? options.recipientKey.alg : undefined
+    if (recipientAlg && isJwaHpkeAlgorithm(recipientAlg)) {
+      throw new CredoError(`JWE 'alg' '${alg}' is not allowed for a recipient key with 'alg' '${recipientAlg}'`)
     }
     if (!jwe.iv || !jwe.tag) {
       throw new CredoError(`A JWE with 'alg' '${alg}' must contain an initialization vector and authentication tag`)
@@ -252,7 +264,8 @@ export class JweService {
       )
     }
 
-    const unsupported = UNSUPPORTED_HPKE_HEADER_PARAMETERS.filter((parameter) => parameter in protectedHeader)
+    const joseHeader = { ...protectedHeader, ...jwe.unprotected, ...jwe.recipients?.[0]?.header }
+    const unsupported = UNSUPPORTED_HPKE_HEADER_PARAMETERS.filter((parameter) => parameter in joseHeader)
     if (unsupported.length > 0) {
       throw new CredoError(
         `JWE header parameters ${unsupported.map((p) => `'${p}'`).join(', ')} are not supported with 'alg' '${algorithm}'`

@@ -4,6 +4,7 @@ import type { AgentContext } from '../../agent'
 import { KeyManagementApi, PublicJwk } from '../../modules/kms'
 import { JsonEncoder, TypedArrayEncoder } from '../../utils'
 import { JweService } from '../JweService'
+import type { JweGeneralJson } from '../JweTypes'
 import { jweHpkeVectors, jweHpkeVectorsPlaintext } from './__fixtures__/jweHpke'
 
 describe('JweService', () => {
@@ -223,6 +224,20 @@ describe('JweService', () => {
     ).rejects.toThrow("JWE header parameters 'epk' must be in the protected header")
   })
 
+  it('rejects a general JSON JWE with an invalid structure', async () => {
+    for (const change of [
+      { recipients: {} },
+      { recipients: [null] },
+      { recipients: [{ encrypted_key: 1 }] },
+      { unprotected: 1 },
+    ]) {
+      const jwe = { protected: 'e30', ciphertext: '', ...change } as unknown as JweGeneralJson
+      await expect(jweService.decryptJwe(agentContext, { jwe, recipientKey: { keyId: 'key' } })).rejects.toThrow(
+        'Invalid general JSON JWE'
+      )
+    }
+  })
+
   it('refuses a compact JWE for several recipients', async () => {
     const first = await createKey('X25519')
     const second = await createKey('X25519')
@@ -326,6 +341,9 @@ describe('JweService', () => {
           })
         ).rejects.toThrow(`JWE header parameters '${Object.keys(header)[0]}' are not supported`)
       }
+      await expect(
+        jweService.decryptJwe(agentContext, { jwe: { ...jwe, unprotected: { ek: 'BNC1' } }, recipientKey })
+      ).rejects.toThrow("JWE header parameters 'ek' are not supported")
 
       for (const change of [{ iv: 'AAAAAAAAAAAAAAAA' }, { tag: 'AAAAAAAAAAAAAAAAAAAAAA' }, { recipients: [{}] }]) {
         await expect(jweService.decryptJwe(agentContext, { jwe: { ...jwe, ...change }, recipientKey })).rejects.toThrow(
@@ -334,7 +352,7 @@ describe('JweService', () => {
       }
     })
 
-    it('does not decrypt a JWE with ECDH-ES when an info is given', async () => {
+    it('does not decrypt a JWE with ECDH-ES when the info or the recipient key is for HPKE', async () => {
       const recipient = await createKey('P-256')
       const jwe = await jweService.encryptJweCompact(agentContext, {
         keyAgreement: { algorithm: 'ECDH-ES', recipient: { publicJwk: recipient.publicJwk } },
@@ -345,6 +363,12 @@ describe('JweService', () => {
       await expect(
         jweService.decryptJwe(agentContext, { jwe, recipientKey: { keyId: recipient.keyId }, info })
       ).rejects.toThrow("JWE 'alg' 'ECDH-ES' does not support 'info'")
+      await expect(
+        jweService.decryptJwe(agentContext, {
+          jwe,
+          recipientKey: PublicJwk.fromUnknown({ ...recipient.publicJwk.toJson(), kid: recipient.keyId, alg: 'HPKE-0' }),
+        })
+      ).rejects.toThrow("JWE 'alg' 'ECDH-ES' is not allowed for a recipient key with 'alg' 'HPKE-0'")
     })
   })
 })

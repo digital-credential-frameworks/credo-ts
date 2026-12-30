@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { KmsKeyReference, KnownJwaHpkeAlgorithm, PublicJwk } from '../modules/kms'
 
 export type JweEcdhContentEncryptionAlgorithm =
@@ -67,15 +68,20 @@ export interface JweHpkeEncryptOptions {
 
 export type JweEncryptOptions = JweEcdhEncryptOptions | JweHpkeEncryptOptions
 
-export interface JweGeneralJson {
-  protected: string
-  unprotected?: Record<string, unknown>
-  recipients?: Array<{ header?: Record<string, unknown>; encrypted_key?: string }>
-  aad?: string
-  iv?: string
-  ciphertext: string
-  tag?: string
-}
+const zJweUnprotectedHeader = z.record(z.string(), z.unknown())
+
+export const zJweGeneralJson = z.object({
+  protected: z.string(),
+  unprotected: z.optional(zJweUnprotectedHeader),
+  recipients: z.optional(
+    z.array(z.object({ header: z.optional(zJweUnprotectedHeader), encrypted_key: z.optional(z.string()) }))
+  ),
+  aad: z.optional(z.string()),
+  iv: z.optional(z.string()),
+  ciphertext: z.string(),
+  tag: z.optional(z.string()),
+})
+export type JweGeneralJson = z.output<typeof zJweGeneralJson>
 
 export interface JweDecryptOptions {
   jwe: string | JweGeneralJson
