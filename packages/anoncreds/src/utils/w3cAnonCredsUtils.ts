@@ -96,7 +96,7 @@ function anonCredsCredentialInfoFromAnonCredsRecord(
   anonCredsCredentialRecord: AnonCredsCredentialRecord
 ): AnonCredsCredentialInfo {
   const attributes: { [key: string]: string } = {}
-  for (const attribute in anonCredsCredentialRecord.credential) {
+  for (const attribute in anonCredsCredentialRecord.credential.values) {
     attributes[attribute] = anonCredsCredentialRecord.credential.values[attribute].raw
   }
 
