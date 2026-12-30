@@ -23,6 +23,14 @@ export interface InternalOpenId4VcVerifierModuleConfigOptions {
   authorizationRequestExpirationInSeconds?: number
 
   /**
+   * The maximum age in seconds of the key binding JWT of a presented SD-JWT VC, on top of the `validitySkewSeconds` of
+   * the agent.
+   *
+   * @default 300
+   */
+  keyBindingMaxAgeSeconds?: number
+
+  /**
    * Called with the verified authorization response, after verification and before the session is
    * updated and the wallet gets its response. When it throws, the session moves to `Error` and the
    * wallet gets an error response. It can also be called for a response that then loses to a concurrent response for
@@ -85,5 +93,14 @@ export class OpenId4VcVerifierModuleConfig {
    */
   public get authorizationRequestExpiresInSeconds() {
     return this.options.authorizationRequestExpirationInSeconds ?? 300
+  }
+
+  /**
+   * The maximum age in seconds of the key binding JWT of a presented SD-JWT VC
+   *
+   * @default 300
+   */
+  public get keyBindingMaxAgeSeconds() {
+    return this.options.keyBindingMaxAgeSeconds ?? 300
   }
 }
