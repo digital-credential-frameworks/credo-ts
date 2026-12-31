@@ -12,6 +12,8 @@ export interface JsonLd {
   // biome-ignore lint/suspicious/noExplicitAny: no explanation
   canonize(document: any, options?: any): any
   // biome-ignore lint/suspicious/noExplicitAny: no explanation
+  toRDF(document: any, options?: any): any
+  // biome-ignore lint/suspicious/noExplicitAny: no explanation
   expand(document: any, options?: any): any
   // biome-ignore lint/suspicious/noExplicitAny: no explanation
   getValues(document: any, key: string): any
