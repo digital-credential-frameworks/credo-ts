@@ -26,6 +26,7 @@ import {
   SignatureSuiteRegistry,
   W3cCredentialRepository,
   W3cCredentialService,
+  W3cJwtVerifiablePresentation,
   W3cPresentation,
 } from '../vc'
 import type { IAnonCredsW3cCredentialService } from '../vc/anoncreds-w3c-credential'
@@ -121,6 +122,13 @@ export class DifPresentationExchangeService {
     presentations: VerifiablePresentation | VerifiablePresentation[],
     presentationSubmission?: DifPresentationExchangeSubmission
   ) {
+    // pex only finds a submission at the top level of a JWT payload, but a jwt_vp carries it in the vp claim.
+    // Pass it in with the vp prefix that pex adds to the paths of a submission it finds itself.
+    const jwtVpSubmission =
+      !presentationSubmission && presentations instanceof W3cJwtVerifiablePresentation
+        ? presentations.presentation.toJSON().presentation_submission
+        : undefined
+
     const result = this.pex.evaluatePresentation(
       presentationDefinition,
       Array.isArray(presentations)
@@ -128,11 +136,24 @@ export class DifPresentationExchangeService {
         : getSphereonOriginalVerifiablePresentation(presentations),
       {
         limitDisclosureSignatureSuites: ['DataIntegrityProof.anoncreds-2023'],
-        presentationSubmission,
-        // A separate submission is external, so pex evaluates the credential that path_nested points at
-        presentationSubmissionLocation: presentationSubmission
-          ? DifPresentationExchangeSubmissionLocation.EXTERNAL
-          : undefined,
+        ...(jwtVpSubmission
+          ? {
+              presentationSubmission: {
+                ...jwtVpSubmission,
+                descriptor_map: jwtVpSubmission.descriptor_map.map((descriptor) => ({
+                  ...descriptor,
+                  path: descriptor.path.startsWith('$.vp') ? descriptor.path : descriptor.path.replace('$.', '$.vp.'),
+                })),
+              },
+              presentationSubmissionLocation: DifPresentationExchangeSubmissionLocation.PRESENTATION,
+            }
+          : {
+              presentationSubmission,
+              // A separate submission is external, so pex evaluates the credential that path_nested points at
+              presentationSubmissionLocation: presentationSubmission
+                ? DifPresentationExchangeSubmissionLocation.EXTERNAL
+                : undefined,
+            }),
       }
     )
 

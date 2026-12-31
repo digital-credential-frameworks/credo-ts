@@ -1254,4 +1254,58 @@ describe('DifPresentationExchangeService', () => {
       expect(descriptor.credential).toBe((vp.verifiableCredential as unknown[])[1])
     })
   })
+
+  test('evaluates the jwt_vp credential that the submission in the vp claim points at', () => {
+    const definition: DifPresentationExchangeDefinitionV2 = {
+      id: 'degree-definition',
+      input_descriptors: [
+        {
+          id: 'phd',
+          constraints: {
+            fields: [{ path: ['$.vc.credentialSubject.degree.type'], filter: { type: 'string', const: 'PhDDegree' } }],
+          },
+        },
+      ],
+    }
+    // Not signed, because pex doesn't verify signatures
+    const jwt = (payload: Record<string, unknown>) =>
+      `${JsonEncoder.toBase64Url({ alg: 'EdDSA', typ: 'JWT' })}.${JsonEncoder.toBase64Url(payload)}.c2lnbmF0dXJl`
+    const jwtCredential = (degreeType: string) =>
+      jwt({
+        iss: 'did:example:issuer',
+        sub: 'did:example:holder',
+        nbf: Date.parse('2025-01-01T00:00:00Z') / 1000,
+        vc: {
+          '@context': ['https://www.w3.org/2018/credentials/v1'],
+          type: ['VerifiableCredential'],
+          issuer: 'did:example:issuer',
+          issuanceDate: '2025-01-01T00:00:00Z',
+          credentialSubject: { id: 'did:example:holder', degree: { type: degreeType } },
+        },
+      })
+    const presentation = (degreeTypes: string[]) =>
+      W3cJwtVerifiablePresentation.fromSerializedJwt(
+        jwt({
+          iss: 'did:example:holder',
+          nonce: 'challenge',
+          vp: {
+            '@context': ['https://www.w3.org/2018/credentials/v1'],
+            type: ['VerifiablePresentation'],
+            verifiableCredential: degreeTypes.map(jwtCredential),
+            presentation_submission: {
+              id: 'submission',
+              definition_id: definition.id,
+              descriptor_map: [{ id: 'phd', format: 'jwt_vc', path: '$.verifiableCredential[1]' }],
+            },
+          },
+        })
+      )
+
+    expect(() => pexService.validatePresentation(definition, presentation(['PhDDegree', 'BachelorDegree']))).toThrow(
+      DifPresentationExchangeError
+    )
+    expect(() =>
+      pexService.validatePresentation(definition, presentation(['BachelorDegree', 'PhDDegree']))
+    ).not.toThrow()
+  })
 })
