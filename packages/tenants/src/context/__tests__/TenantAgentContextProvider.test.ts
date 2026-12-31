@@ -1,10 +1,11 @@
-import type { AgentContext } from '@credo-ts/core'
+import type { AgentContext, VersionString } from '@credo-ts/core'
 
-import { JsonEncoder, Kms } from '@credo-ts/core'
+import { JsonEncoder, Kms, UpdateAssistant } from '@credo-ts/core'
 import { DidCommModuleConfig } from '@credo-ts/didcomm'
 
 import type { MockedClassConstructor } from '../../../../../tests/types'
 import { EventEmitter } from '../../../../core/src/agent/EventEmitter'
+import { parseVersionString } from '../../../../core/src/utils/version'
 import { getAgentConfig, getAgentContext, mockFunction } from '../../../../core/tests/helpers'
 import { TenantRecord, TenantRoutingRecord } from '../../repository'
 import { TenantRecordService } from '../../services/TenantRecordService'
@@ -79,6 +80,25 @@ describe('TenantAgentContextProvider', () => {
         provisionContext: false,
       })
       expect(returnedAgentContext).toBe(tenantAgentContext)
+    })
+
+    test('throws for a tenant on storage written by a newer version of Credo', async () => {
+      const [major, minor] = parseVersionString(UpdateAssistant.frameworkStorageVersion)
+      const newerStorageVersion: VersionString = `${major}.${minor + 1}`
+      const tenantRecord = new TenantRecord({
+        id: 'tenant1',
+        config: {
+          label: 'Test Tenant',
+        },
+        storageVersion: newerStorageVersion,
+      })
+
+      mockFunction(tenantRecordService.getTenantById).mockResolvedValue(tenantRecord)
+
+      await expect(tenantAgentContextProvider.getAgentContextForContextCorrelationId('tenant1')).rejects.toThrow(
+        `Storage for tenant tenant1 is at version ${newerStorageVersion}, which was written by a newer version of Credo`
+      )
+      expect(tenantSessionCoordinator.getContextForSession).not.toHaveBeenCalled()
     })
   })
 

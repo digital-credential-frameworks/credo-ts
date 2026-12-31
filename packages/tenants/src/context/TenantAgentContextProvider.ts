@@ -8,6 +8,7 @@ import {
   injectable,
   isJsonObject,
   isStorageUpToDate,
+  isStorageVersionNewerThanFramework,
   JsonEncoder,
   Kms,
   type Logger,
@@ -67,6 +68,13 @@ export class TenantAgentContextProvider implements AgentContextProvider {
 
     // TODO: maybe we can look at not having to retrieve the tenant record if there's already a context available.
     const tenantRecord = await this.tenantRecordService.getTenantById(this.rootAgentContext, tenantId)
+
+    if (isStorageVersionNewerThanFramework(tenantRecord.storageVersion)) {
+      throw new CredoError(
+        `Storage for tenant ${tenantRecord.id} is at version ${tenantRecord.storageVersion}, which was written by a newer version of Credo. This version of Credo supports storage version ${UpdateAssistant.frameworkStorageVersion}. Downgrading Credo is not supported.`
+      )
+    }
+
     const shouldUpdate = !isStorageUpToDate(tenantRecord.storageVersion)
 
     // If the tenant storage is not up to date, and autoUpdate is disabled we throw an error

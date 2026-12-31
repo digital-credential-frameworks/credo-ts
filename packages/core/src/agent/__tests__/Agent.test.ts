@@ -30,6 +30,9 @@ import { InjectionSymbols } from '../../constants'
 import { JsonLdModule, JsonLdModuleConfig } from '../../modules/vc/jsonld'
 import type { Module } from '../../plugins'
 import { injectable } from '../../plugins'
+import { StorageUpdateService } from '../../storage'
+import type { VersionString } from '../../utils/version'
+import { parseVersionString } from '../../utils/version'
 import { Agent } from '../Agent'
 
 const agentOptions = getAgentOptions('Agent Class Test', undefined, undefined, undefined, { requireDidcomm: true })
@@ -105,6 +108,23 @@ describe('Agent', () => {
       expect(agent.isInitialized).toBe(false)
       await agent.initialize()
       expect(agent.isInitialized).toBe(true)
+    })
+
+    it.each([
+      false,
+      true,
+    ])('throws on storage written by a newer version of Credo when auto update is %s', async (autoUpdateStorageOnStartup) => {
+      const [major, minor] = parseVersionString(StorageUpdateService.frameworkStorageVersion)
+      const newerStorageVersion: VersionString = `${major}.${minor + 1}`
+      agent = new Agent(getAgentOptions('Agent storage version', undefined, { autoUpdateStorageOnStartup }))
+      const storageUpdateService = agent.dependencyManager.resolve(StorageUpdateService)
+      await storageUpdateService.setCurrentStorageVersion(agent.context, newerStorageVersion)
+
+      await expect(agent.initialize()).rejects.toThrow(
+        `Agent storage is at version ${newerStorageVersion}, which was written by a newer version of Credo`
+      )
+      expect(agent.isInitialized).toBe(false)
+      expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toBe(newerStorageVersion)
     })
   })
 
