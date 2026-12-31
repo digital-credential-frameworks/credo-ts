@@ -357,7 +357,7 @@ describe('getOid4vcDecryptJweCallback', () => {
     })
   })
 
-  // Verification sessions created before `responseEncryptionKey` published the KMS key id, or for JARM the
+  // Verification sessions created before `responseEncryptionKeys` published the KMS key id, or for JARM the
   // fingerprint, as `kid`
   test.each([
     ['KMS key id', (publicJwk: Kms.PublicJwk) => publicJwk.legacyKeyId],

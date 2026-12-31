@@ -49,7 +49,7 @@ export const openId4VcVerificationSession = pgTable(
     >(),
     presentationDuringIssuanceSession: text('presentation_during_issuance_session'),
     openId4VpVersion: text('openid4vp_version').$type<OpenId4VpVersion>(),
-    responseEncryptionKey: jsonb('response_encryption_key').$type<Kms.KmsKeyReference>(),
+    responseEncryptionKeys: jsonb('response_encryption_keys').$type<Record<string, Kms.KmsKeyReference>>(),
 
     // These tags may be encoded in a JWT, so we need to duplicate them
     nonce: text().notNull(),

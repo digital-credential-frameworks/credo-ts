@@ -275,7 +275,7 @@ export class OpenId4VpVerifierService {
 
     const client_id = `${clientIdPrefix}:${clientId}`
 
-    const { clientMetadata: client_metadata, responseEncryptionKey } = await this.getClientMetadata(agentContext, {
+    const { clientMetadata: client_metadata, responseEncryptionKeys } = await this.getClientMetadata(agentContext, {
       responseMode,
       verifier: options.verifier,
       dcqlQuery: options.dcql.query,
@@ -337,7 +337,7 @@ export class OpenId4VpVerifierService {
       createdAt,
       expiresAt,
       openId4VpVersion: version,
-      responseEncryptionKey,
+      responseEncryptionKeys,
     })
     for (const [key, value] of Object.entries(options.recordMetadata ?? {})) {
       verificationSession.metadata.set(key, value)
@@ -364,24 +364,14 @@ export class OpenId4VpVerifierService {
 
     const { authorizationResponse, verificationSession, origin } = options
     let parsedAuthorizationResponse: ParsedOpenid4vpAuthorizationResponse | undefined
-    const { responseEncryptionKey } = verificationSession
     const authorizationRequestPayload = verificationSession.requestPayload
-    // The thumbprint `kid` the request published for `responseEncryptionKey`
-    const responseEncryptionKid = authorizationRequestPayload.client_metadata?.jwks?.keys.find(
-      (key) => key.use === 'enc'
-    )?.kid
 
     try {
       parsedAuthorizationResponse = await openid4vpVerifier.parseOpenid4vpAuthorizationResponse({
         authorizationResponse,
         origin,
         authorizationRequestPayload,
-        callbacks: getOid4vcCallbacks(agentContext, {
-          decryptionKeys:
-            responseEncryptionKey && responseEncryptionKid
-              ? { [responseEncryptionKid]: responseEncryptionKey }
-              : undefined,
-        }),
+        callbacks: getOid4vcCallbacks(agentContext, { decryptionKeys: verificationSession.responseEncryptionKeys }),
       })
 
       if (parsedAuthorizationResponse.jarm && parsedAuthorizationResponse.jarm.type !== JarmMode.Encrypted) {
@@ -439,10 +429,8 @@ export class OpenId4VpVerifierService {
       origin,
     })
 
-    // NOTE: we always currently include only one key, and also use 'use=enc'. If we change
-    // that, we should change this. I think we should return the jarm key in the openid4vp lib
-    // and match against that (and also ensure then it's present in client_metadata -> should not conflict with federation)
-    const encryptionJwk = authorizationRequest.client_metadata?.jwks?.keys.find((key) => key.use === 'enc')
+    // The key of the request that the wallet encrypted the response to, which is part of the mdoc session transcript
+    const encryptionJwk = result.jarm?.decryptionJwk
     const encryptionPublicJwk = encryptionJwk ? Kms.PublicJwk.fromUnknown(encryptionJwk) : undefined
 
     let dcqlResponse: OpenId4VpVerifiedAuthorizationResponseDcql
@@ -779,7 +767,7 @@ export class OpenId4VpVerifierService {
       verifier: OpenId4VcVerifierRecord
       dcqlQuery: DcqlQuery
     }
-  ): Promise<{ clientMetadata: ClientMetadata; responseEncryptionKey?: Kms.KmsKeyReference }> {
+  ): Promise<{ clientMetadata: ClientMetadata; responseEncryptionKeys?: Record<string, Kms.KmsKeyReference> }> {
     const { responseMode, verifier } = options
 
     const signatureSuiteRegistry = agentContext.resolve(SignatureSuiteRegistry)
@@ -796,7 +784,7 @@ export class OpenId4VpVerifierService {
       alg: typeof Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES
     }
     let jarmEncryptionJwk: JarmEncryptionJwk | undefined
-    let responseEncryptionKey: Kms.KmsKeyReference | undefined
+    let responseEncryptionKeys: Record<string, Kms.KmsKeyReference> | undefined
 
     if (isJarmResponseMode(responseMode)) {
       const key = await kms.createKey({ type: { crv: 'P-256', kty: 'EC' } })
@@ -805,7 +793,7 @@ export class OpenId4VpVerifierService {
         use: 'enc',
         alg: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES,
       }
-      responseEncryptionKey = { keyId: key.keyId, kmsBackend: key.backend }
+      responseEncryptionKeys = { [jarmEncryptionJwk.kid]: { keyId: key.keyId, kmsBackend: key.backend } }
     }
 
     const jarmClientMetadata: Pick<ClientMetadata, 'jwks' | 'encrypted_response_enc_values_supported'> | undefined =
@@ -869,7 +857,7 @@ export class OpenId4VpVerifierService {
       },
     }
 
-    return { clientMetadata, responseEncryptionKey }
+    return { clientMetadata, responseEncryptionKeys }
   }
 
   private decodePresentation(
