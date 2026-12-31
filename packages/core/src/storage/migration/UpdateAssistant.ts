@@ -6,7 +6,12 @@ import { StorageUpdateError } from './error/StorageUpdateError'
 
 import { StorageUpdateService } from './StorageUpdateService'
 import type { Update, UpdateConfig, UpdateToVersion } from './updates'
-import { CURRENT_FRAMEWORK_STORAGE_VERSION, DEFAULT_UPDATE_CONFIG, supportedUpdates } from './updates'
+import {
+  CURRENT_FRAMEWORK_STORAGE_VERSION,
+  DEFAULT_UPDATE_CONFIG,
+  MINIMUM_SUPPORTED_STORAGE_VERSION,
+  supportedUpdates,
+} from './updates'
 
 export interface UpdateAssistantUpdateOptions {
   updateToVersion?: UpdateToVersion
@@ -41,6 +46,10 @@ export class UpdateAssistant<Agent extends BaseAgent<any> = BaseAgent> {
 
   public static get frameworkStorageVersion() {
     return CURRENT_FRAMEWORK_STORAGE_VERSION
+  }
+
+  public static get minimumSupportedStorageVersion() {
+    return MINIMUM_SUPPORTED_STORAGE_VERSION
   }
 
   public async getNeededUpdates(toVersion?: UpdateToVersion) {
@@ -81,6 +90,17 @@ export class UpdateAssistant<Agent extends BaseAgent<any> = BaseAgent> {
       throw new CredoError(
         `First fromVersion is higher than current storage version. You need to use an older version of the framework to update to at least version ${neededUpdates[0].fromVersion}`
       )
+    }
+
+    // Running updates across a gap would label the storage with the last toVersion without applying the missing updates
+    for (let index = 1; index < neededUpdates.length; index++) {
+      const { toVersion: previousToVersion } = neededUpdates[index - 1]
+      const { fromVersion } = neededUpdates[index]
+      if (!isFirstVersionEqualToSecond(parseVersionString(fromVersion), parseVersionString(previousToVersion))) {
+        throw new CredoError(
+          `No update found from version ${previousToVersion} to version ${fromVersion}. You need to use an older version of the framework to update to at least version ${fromVersion}`
+        )
+      }
     }
 
     const lastUpdateToVersion = neededUpdates.length > 0 ? neededUpdates[neededUpdates.length - 1].toVersion : undefined

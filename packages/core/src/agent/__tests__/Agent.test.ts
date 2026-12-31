@@ -36,6 +36,9 @@ import type { KeyManagementApi, KeyManagementService } from '../../modules/kms'
 import { JsonLdModule, JsonLdModuleConfig } from '../../modules/vc/jsonld'
 import type { Module } from '../../plugins'
 import { injectable } from '../../plugins'
+import { StorageUpdateService } from '../../storage'
+import type { VersionString } from '../../utils/version'
+import { parseVersionString } from '../../utils/version'
 import { Agent } from '../Agent'
 import type { BaseAgent } from '../BaseAgent'
 
@@ -160,6 +163,80 @@ describe('Agent', () => {
       await agent.initialize()
       expect(agent.isInitialized).toBe(true)
     })
+  })
+
+  describe('Storage version on initialization', () => {
+    const { minimumSupportedStorageVersion, frameworkStorageVersion } = StorageUpdateService
+    const supportedStorageVersions = `${minimumSupportedStorageVersion} to ${frameworkStorageVersion}`
+    const [minimumMajor, minimumMinor] = parseVersionString(minimumSupportedStorageVersion)
+    const olderStorageVersion: VersionString = `${minimumMajor}.${minimumMinor - 1}`
+    const [frameworkMajor, frameworkMinor] = parseVersionString(frameworkStorageVersion)
+    const newerStorageVersion: VersionString = `${frameworkMajor}.${frameworkMinor + 1}`
+
+    let agent: Agent
+    let storageUpdateService: StorageUpdateService
+
+    async function createAgent(autoUpdateStorageOnStartup: boolean, storageVersion?: VersionString) {
+      agent = new Agent(getAgentOptions('Agent storage version', undefined, { autoUpdateStorageOnStartup }))
+      storageUpdateService = agent.dependencyManager.resolve(StorageUpdateService)
+      if (storageVersion) await storageUpdateService.setCurrentStorageVersion(agent.context, storageVersion)
+    }
+
+    afterEach(async () => {
+      if (agent.isInitialized) await agent.shutdown()
+    })
+
+    it('creates new storage at the framework storage version', async () => {
+      await createAgent(false)
+      await agent.initialize()
+
+      expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toBe(frameworkStorageVersion)
+    })
+
+    it('starts with a warning on the previous storage version when auto update is off', async () => {
+      await createAgent(false, minimumSupportedStorageVersion)
+      const warnSpy = vi.spyOn(agent.config.logger, 'warn')
+
+      await agent.initialize()
+
+      expect(agent.isInitialized).toBe(true)
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining(`Agent storage is at version ${minimumSupportedStorageVersion}`)
+      )
+      expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toBe(minimumSupportedStorageVersion)
+    })
+
+    it.each<VersionString>([olderStorageVersion, minimumSupportedStorageVersion])(
+      'updates storage version %s to the framework storage version when auto update is on',
+      async (storageVersion) => {
+        await createAgent(true, storageVersion)
+        await agent.initialize()
+
+        expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toBe(frameworkStorageVersion)
+      }
+    )
+
+    it('throws on storage below the minimum supported version when auto update is off', async () => {
+      await createAgent(false, olderStorageVersion)
+
+      await expect(agent.initialize()).rejects.toThrow(
+        `Agent storage is at version ${olderStorageVersion}, which is too old for this version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}.`
+      )
+      expect(agent.isInitialized).toBe(false)
+    })
+
+    it.each([false, true])(
+      'throws on storage written by a newer version of Credo when auto update is %s',
+      async (autoUpdateStorageOnStartup) => {
+        await createAgent(autoUpdateStorageOnStartup, newerStorageVersion)
+
+        await expect(agent.initialize()).rejects.toThrow(
+          `Agent storage is at version ${newerStorageVersion}, which was written by a newer version of Credo`
+        )
+        expect(agent.isInitialized).toBe(false)
+        expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toBe(newerStorageVersion)
+      }
+    )
   })
 
   describe('Dependency Injection', () => {

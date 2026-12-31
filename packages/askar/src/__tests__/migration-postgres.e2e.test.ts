@@ -20,7 +20,9 @@ describe('migration with postgres backend', () => {
     agent = new Agent({ ...agentOptions, config: { ...agentOptions.config, autoUpdateStorageOnStartup: false } })
     storageUpdateService = agent.dependencyManager.resolve(StorageUpdateService)
 
-    await expect(agent.initialize()).rejects.toThrow(/Current agent storage is not up to date/)
+    await expect(agent.initialize()).rejects.toThrow(
+      /Agent storage is at version 0.1, which is too old for this version of Credo/
+    )
 
     expect(await storageUpdateService.getCurrentStorageVersion(agent.context)).toEqual('0.1')
     await agent.shutdown()

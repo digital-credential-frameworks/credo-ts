@@ -1,10 +1,11 @@
-import type { AgentContext } from '@credo-ts/core'
+import type { AgentContext, VersionString } from '@credo-ts/core'
 
-import { JsonEncoder, Kms } from '@credo-ts/core'
+import { JsonEncoder, Kms, UpdateAssistant } from '@credo-ts/core'
 import { DidCommModuleConfig } from '@credo-ts/didcomm'
 
 import type { MockedClassConstructor } from '../../../../../tests/types'
 import { EventEmitter } from '../../../../core/src/agent/EventEmitter'
+import { parseVersionString } from '../../../../core/src/utils/version'
 import { getAgentConfig, getAgentContext, mockFunction } from '../../../../core/tests/helpers'
 import { TenantRecord, TenantRoutingRecord, TenantStatus } from '../../repository'
 import { TenantRecordService } from '../../services/TenantRecordService'
@@ -119,6 +120,104 @@ describe('TenantAgentContextProvider', () => {
       })
 
       expect(returnedAgentContext).toBe(tenantAgentContext)
+    })
+
+    describe('tenant storage version', () => {
+      const { minimumSupportedStorageVersion, frameworkStorageVersion } = UpdateAssistant
+      const supportedStorageVersions = `${minimumSupportedStorageVersion} to ${frameworkStorageVersion}`
+      const [minimumMajor, minimumMinor] = parseVersionString(minimumSupportedStorageVersion)
+      const olderStorageVersion: VersionString = `${minimumMajor}.${minimumMinor - 1}`
+      const [frameworkMajor, frameworkMinor] = parseVersionString(frameworkStorageVersion)
+      const newerStorageVersion: VersionString = `${frameworkMajor}.${frameworkMinor + 1}`
+
+      const tenantAgentContext = vi.fn() as unknown as AgentContext
+      const mockTenant = (id: string, storageVersion: VersionString, autoUpdateStorageOnStartup = false) => {
+        vi.spyOn(rootAgentContext.config, 'autoUpdateStorageOnStartup', 'get').mockReturnValue(
+          autoUpdateStorageOnStartup
+        )
+        mockFunction(tenantRecordService.getTenantByIdForSession).mockResolvedValue(
+          new TenantRecord({ id, config: { label: 'Test Tenant' }, storageVersion })
+        )
+        mockFunction(tenantSessionCoordinator.getContextForSession).mockResolvedValue(tenantAgentContext)
+      }
+
+      afterEach(() => {
+        vi.restoreAllMocks()
+      })
+
+      test('opens a session for a tenant on the framework storage version without a warning', async () => {
+        mockTenant('tenant-current', frameworkStorageVersion)
+        const warnSpy = vi.spyOn(agentConfig.logger, 'warn')
+
+        await tenantAgentContextProvider.getAgentContextForContextCorrelationId('tenant-tenant-current')
+
+        expect(tenantSessionCoordinator.getContextForSession).toHaveBeenCalledWith(expect.anything(), {
+          runInMutex: undefined,
+          provisionContext: false,
+        })
+        expect(warnSpy).not.toHaveBeenCalled()
+      })
+
+      test('opens sessions for a tenant on the previous storage version without updating, warning once', async () => {
+        mockTenant('tenant-previous', minimumSupportedStorageVersion)
+        const warnSpy = vi.spyOn(agentConfig.logger, 'warn')
+        const debugSpy = vi.spyOn(agentConfig.logger, 'debug')
+        const message = expect.stringContaining(
+          `Storage for tenant tenant-previous is at version ${minimumSupportedStorageVersion}`
+        )
+
+        await tenantAgentContextProvider.getAgentContextForContextCorrelationId('tenant-tenant-previous')
+        await tenantAgentContextProvider.getAgentContextForContextCorrelationId('tenant-tenant-previous')
+
+        expect(tenantSessionCoordinator.getContextForSession).toHaveBeenCalledWith(expect.anything(), {
+          runInMutex: undefined,
+          provisionContext: false,
+        })
+        expect(warnSpy).toHaveBeenCalledTimes(1)
+        expect(warnSpy).toHaveBeenCalledWith(message)
+        expect(debugSpy).not.toHaveBeenCalledWith(message)
+      })
+
+      test.each<VersionString>([olderStorageVersion, minimumSupportedStorageVersion])(
+        'updates a tenant on storage version %s when auto update is on',
+        async (storageVersion) => {
+          mockTenant(`tenant-update-${storageVersion}`, storageVersion, true)
+
+          await tenantAgentContextProvider.getAgentContextForContextCorrelationId(
+            `tenant-tenant-update-${storageVersion}`
+          )
+
+          expect(tenantSessionCoordinator.getContextForSession).toHaveBeenCalledWith(expect.anything(), {
+            runInMutex: expect.any(Function),
+            provisionContext: false,
+          })
+        }
+      )
+
+      test('throws for a tenant below the minimum supported storage version when auto update is off', async () => {
+        mockTenant('tenant-old', olderStorageVersion)
+
+        await expect(
+          tenantAgentContextProvider.getAgentContextForContextCorrelationId('tenant-tenant-old')
+        ).rejects.toThrow(
+          `Storage for tenant tenant-old is at version ${olderStorageVersion}, which is too old for this version of Credo. This version of Credo supports storage versions ${supportedStorageVersions}.`
+        )
+        expect(tenantSessionCoordinator.getContextForSession).not.toHaveBeenCalled()
+      })
+
+      test.each([false, true])(
+        'throws for a tenant on storage written by a newer version of Credo when auto update is %s',
+        async (autoUpdateStorageOnStartup) => {
+          mockTenant('tenant-newer', newerStorageVersion, autoUpdateStorageOnStartup)
+
+          await expect(
+            tenantAgentContextProvider.getAgentContextForContextCorrelationId('tenant-tenant-newer')
+          ).rejects.toThrow(
+            `Storage for tenant tenant-newer is at version ${newerStorageVersion}, which was written by a newer version of Credo`
+          )
+          expect(tenantSessionCoordinator.getContextForSession).not.toHaveBeenCalled()
+        }
+      )
     })
   })
 

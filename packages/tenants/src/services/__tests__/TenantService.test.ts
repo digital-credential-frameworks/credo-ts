@@ -97,6 +97,18 @@ describe('TenantRecordService', () => {
       expect(tenantRepository.getById).toHaveBeenCalledTimes(2)
     })
 
+    test('does not cache a tenant record on the previous storage version when auto update is on', async () => {
+      const { cachedContext } = getCachedContext()
+      const autoUpdateSpy = vi.spyOn(cachedContext.config, 'autoUpdateStorageOnStartup', 'get').mockReturnValue(true)
+      mockFunction(tenantRepository.getById).mockResolvedValue(tenantRecord)
+
+      await tenantRecordService.getTenantByIdForSession(cachedContext, 'tenant-id')
+      await tenantRecordService.getTenantByIdForSession(cachedContext, 'tenant-id')
+
+      expect(tenantRepository.getById).toHaveBeenCalledTimes(2)
+      autoUpdateSpy.mockRestore()
+    })
+
     test('reads cached session properties with outdated storage from storage again', async () => {
       const { cache, cachedContext } = getCachedContext()
       await cache.set(cachedContext, 'tenants:tenant-record:tenant-id', {

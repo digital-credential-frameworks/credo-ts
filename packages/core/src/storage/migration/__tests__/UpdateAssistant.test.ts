@@ -3,6 +3,7 @@ import { getAgentOptions } from '../../../../tests/helpers'
 import { Agent } from '../../../agent/Agent'
 import { InjectionSymbols } from '../../../constants'
 import type { BaseRecord } from '../../BaseRecord'
+import { StorageUpdateService } from '../StorageUpdateService'
 import { UpdateAssistant } from '../UpdateAssistant'
 import { CURRENT_FRAMEWORK_STORAGE_VERSION } from '../updates'
 
@@ -43,6 +44,25 @@ describe('UpdateAssistant', () => {
       expect(JSON.parse(beforeStorage)).toEqual(
         JSON.parse(JSON.stringify(storageService.contextCorrelationIdToRecords))
       )
+    })
+
+    it('updates storage on the minimum supported version to the framework storage version in one update', async () => {
+      const { minimumSupportedStorageVersion, frameworkStorageVersion } = UpdateAssistant
+      await agent.dependencyManager
+        .resolve(StorageUpdateService)
+        .setCurrentStorageVersion(agent.context, minimumSupportedStorageVersion)
+
+      expect(await updateAssistant.getNeededUpdates()).toEqual([
+        {
+          fromVersion: minimumSupportedStorageVersion,
+          toVersion: frameworkStorageVersion,
+          doUpdate: expect.any(Function),
+        },
+      ])
+
+      await updateAssistant.update()
+
+      expect(await updateAssistant.getCurrentAgentStorageVersion()).toBe(frameworkStorageVersion)
     })
   })
 
