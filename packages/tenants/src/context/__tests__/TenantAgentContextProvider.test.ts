@@ -1,7 +1,7 @@
 import type { AgentContext } from '@credo-ts/core'
 
 import { JsonEncoder, Kms } from '@credo-ts/core'
-import type { DidCommRecipientDidAddedEvent, DidCommRoutingCreatedEvent } from '@credo-ts/didcomm'
+import type { DidCommRoutingCreatedEvent } from '@credo-ts/didcomm'
 import { DidCommModuleConfig, DidCommRoutingEventTypes } from '@credo-ts/didcomm'
 
 import type { MockedClassConstructor } from '../../../../../tests/types'
@@ -54,7 +54,6 @@ const getListener = <Event extends { type: string }>(type: Event['type']) =>
     event: Event
   ) => Promise<void>
 const routingCreatedListener = getListener<DidCommRoutingCreatedEvent>(DidCommRoutingEventTypes.RoutingCreatedEvent)
-const recipientDidAddedListener = getListener<DidCommRecipientDidAddedEvent>(DidCommRoutingEventTypes.RecipientDidAdded)
 
 const shortFormDidPeer4 = 'did:peer:4zQmXU3HDFaMvdiuUh7eC2hUzFxZHgaKUJpiCAkSDfRE6qSn'
 const longFormDidPeer4 = `${shortFormDidPeer4}:z2gxx5mnuv7Tuug5BpEu2nYi8uZQYJoNnmb3UqPLjj4Lkqa9ZG`
@@ -344,11 +343,8 @@ describe('TenantAgentContextProvider', () => {
   describe('routing events', () => {
     const tenantRecord = new TenantRecord({ id: 'tenant1', config: { label: 'Test Tenant' }, storageVersion: '0.5' })
     const tenantMetadata = { contextCorrelationId: 'tenant-tenant1' }
-    const recipientDidAddedEvent = (
-      recipientDid: string,
-      metadata = tenantMetadata
-    ): DidCommRecipientDidAddedEvent => ({
-      type: DidCommRoutingEventTypes.RecipientDidAdded,
+    const recipientDidEvent = (recipientDid: string, metadata = tenantMetadata): DidCommRoutingCreatedEvent => ({
+      type: DidCommRoutingEventTypes.RoutingCreatedEvent,
       payload: { recipientDid },
       metadata,
     })
@@ -375,7 +371,7 @@ describe('TenantAgentContextProvider', () => {
     })
 
     test('registers an added recipient did:peer:4 by its short form', async () => {
-      await recipientDidAddedListener(recipientDidAddedEvent(longFormDidPeer4))
+      await routingCreatedListener(recipientDidEvent(longFormDidPeer4))
 
       expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).toHaveBeenCalledWith(
         rootAgentContext,
@@ -394,15 +390,15 @@ describe('TenantAgentContextProvider', () => {
           new TenantRoutingRecord({ recipientDid: 'did:web:example.com', tenantId })
         )
 
-        await recipientDidAddedListener(recipientDidAddedEvent('did:web:example.com'))
+        await routingCreatedListener(recipientDidEvent('did:web:example.com'))
       }
 
       expect(tenantRecordService.addTenantRoutingRecordForRecipientDid).not.toHaveBeenCalled()
     })
 
     test('does not register a recipient DID of the root agent context', async () => {
-      await recipientDidAddedListener(
-        recipientDidAddedEvent('did:web:example.com', { contextCorrelationId: rootAgentContext.contextCorrelationId })
+      await routingCreatedListener(
+        recipientDidEvent('did:web:example.com', { contextCorrelationId: rootAgentContext.contextCorrelationId })
       )
 
       expect(tenantRecordService.findTenantRoutingRecordByRecipientDid).not.toHaveBeenCalled()

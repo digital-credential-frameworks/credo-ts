@@ -17,12 +17,7 @@ import {
   UpdateAssistant,
   type UpdateAssistantUpdateOptions,
 } from '@credo-ts/core'
-import type {
-  DidCommEncryptedMessage,
-  DidCommRecipientDidAddedEvent,
-  DidCommRoutingCreatedEvent,
-  DidCommV2EncryptedMessage,
-} from '@credo-ts/didcomm'
+import type { DidCommEncryptedMessage, DidCommRoutingCreatedEvent, DidCommV2EncryptedMessage } from '@credo-ts/didcomm'
 import {
   DidCommModuleConfig,
   DidCommRoutingEventTypes,
@@ -57,9 +52,8 @@ export class TenantAgentContextProvider implements AgentContextProvider {
     this.tenantSessionCoordinator = tenantSessionCoordinator
     this.logger = logger
 
-    // Start listener for newly created routing keys, so we can register a mapping for each new key for the tenant
-    this.listenForRoutingKeyCreatedEvents()
-    this.listenForRecipientDidAddedEvents()
+    // Start listener for newly created routing, so we can register a mapping for each new key or DID for the tenant
+    this.listenForRoutingCreatedEvents()
   }
 
   public getContextCorrelationIdForTenantId(tenantId: string) {
@@ -289,41 +283,29 @@ export class TenantAgentContextProvider implements AgentContextProvider {
     )
   }
 
-  private listenForRoutingKeyCreatedEvents() {
-    this.logger.debug('Listening for routing key created events in tenant agent context provider')
+  private listenForRoutingCreatedEvents() {
+    this.logger.debug('Listening for routing created events in tenant agent context provider')
     this.eventEmitter.on<DidCommRoutingCreatedEvent>(DidCommRoutingEventTypes.RoutingCreatedEvent, async (event) => {
       const contextCorrelationId = event.metadata.contextCorrelationId
-      const { recipientKey, keyAgreementKey } = event.payload.routing
-
-      // We don't want to register the key if it's for the root agent context
-      if (contextCorrelationId === this.rootAgentContext.contextCorrelationId) return
-
-      this.tenantSessionCoordinator.assertTenantContextCorrelationId(contextCorrelationId)
-
-      this.logger.debug(
-        `Received routing key created event for tenant context ${contextCorrelationId}, registering recipient key ${recipientKey.fingerprint} in base wallet`
-      )
-      const tenantId = this.tenantSessionCoordinator.getTenantIdForContextCorrelationId(contextCorrelationId)
-      await this.registerRecipientKeyForTenant(tenantId, recipientKey)
-
-      // A DIDComm v2 envelope that names its recipient by did:key carries the key agreement key
-      if (keyAgreementKey) await this.registerRecipientKeyForTenant(tenantId, keyAgreementKey)
-    })
-  }
-
-  private listenForRecipientDidAddedEvents() {
-    this.eventEmitter.on<DidCommRecipientDidAddedEvent>(DidCommRoutingEventTypes.RecipientDidAdded, async (event) => {
-      const contextCorrelationId = event.metadata.contextCorrelationId
+      const { routing, recipientDid } = event.payload
 
       // The root agent context needs no mapping
       if (contextCorrelationId === this.rootAgentContext.contextCorrelationId) return
 
       this.tenantSessionCoordinator.assertTenantContextCorrelationId(contextCorrelationId)
+      const tenantId = this.tenantSessionCoordinator.getTenantIdForContextCorrelationId(contextCorrelationId)
 
-      await this.registerRecipientDidForTenant(
-        this.tenantSessionCoordinator.getTenantIdForContextCorrelationId(contextCorrelationId),
-        event.payload.recipientDid
-      )
+      if (routing) {
+        this.logger.debug(
+          `Received routing created event for tenant context ${contextCorrelationId}, registering recipient key ${routing.recipientKey.fingerprint} in base wallet`
+        )
+        await this.registerRecipientKeyForTenant(tenantId, routing.recipientKey)
+
+        // A DIDComm v2 envelope that names its recipient by did:key carries the key agreement key
+        if (routing.keyAgreementKey) await this.registerRecipientKeyForTenant(tenantId, routing.keyAgreementKey)
+      }
+
+      if (recipientDid) await this.registerRecipientDidForTenant(tenantId, recipientDid)
     })
   }
 

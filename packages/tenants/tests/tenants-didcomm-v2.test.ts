@@ -11,7 +11,7 @@ import {
   NewDidCommV2Service,
   NewDidCommV2ServiceEndpoint,
 } from '@credo-ts/core'
-import type { DidCommBasicMessageStateChangedEvent, DidCommRecipientDidAddedEvent } from '@credo-ts/didcomm'
+import type { DidCommBasicMessageStateChangedEvent, DidCommRoutingCreatedEvent } from '@credo-ts/didcomm'
 import {
   DidCommBasicMessageEventTypes,
   DidCommBasicMessageRole,
@@ -201,9 +201,9 @@ describe('Tenants DIDComm v2 E2E', () => {
 
     // Tenant 2 does not use its public DID before the first message arrives
     const publicDid = await createPublicDid(tenantAgent2, 'rxjs:tenant-v2-agent2')
-    await tenantAgent2.didcomm.registerRecipientDid(publicDid)
+    await tenantAgent2.didcomm.registerRecipientDidForRouting(publicDid)
     // Registering again changes nothing
-    await tenantAgent2.didcomm.registerRecipientDid(publicDid)
+    await tenantAgent2.didcomm.registerRecipientDidForRouting(publicDid)
 
     const { connectionRecord: tenant1Connection } = await tenantAgent1.didcomm.oob.receiveImplicitInvitation({
       did: publicDid,
@@ -229,15 +229,18 @@ describe('Tenants DIDComm v2 E2E', () => {
 
     // A tenant that only imported the DID holds none of its keys, so it cannot take the DID over
     await tenantAgent1.dids.import({ did: publicDid })
-    await expect(tenantAgent1.didcomm.registerRecipientDid(publicDid)).rejects.toThrow(
+    await expect(tenantAgent1.didcomm.registerRecipientDidForRouting(publicDid)).rejects.toThrow(
       'the agent holds no key agreement key of it'
     )
 
-    const recipientDidAdded = vi.fn()
-    agent1.events.on<DidCommRecipientDidAddedEvent>(DidCommRoutingEventTypes.RecipientDidAdded, recipientDidAdded)
+    const routingCreated = vi.fn()
+    agent1.events.on<DidCommRoutingCreatedEvent>(DidCommRoutingEventTypes.RoutingCreatedEvent, routingCreated)
     await tenantAgent1.didcomm.oob.createInvitation({ didCommVersion: 'v2', ourDid: publicDid })
-    agent1.events.off<DidCommRecipientDidAddedEvent>(DidCommRoutingEventTypes.RecipientDidAdded, recipientDidAdded)
-    expect(recipientDidAdded).not.toHaveBeenCalled()
+    agent1.events.off<DidCommRoutingCreatedEvent>(DidCommRoutingEventTypes.RoutingCreatedEvent, routingCreated)
+    // The invitation still creates routing keys, so only an event with the DID is a failure
+    expect(routingCreated).not.toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ recipientDid: expect.any(String) }) })
+    )
 
     await tenantAgent1.endSession()
     await tenantAgent2.endSession()

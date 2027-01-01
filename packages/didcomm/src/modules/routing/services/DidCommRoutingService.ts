@@ -13,7 +13,7 @@ import type { DidCommRouting } from '../../../models'
 import { recordFormDid } from '../../../util/recordForm'
 import type { DidCommV2KeyAgreementJwk } from '../../../v2/types'
 import { keyTypeForCurve } from '../../../v2/types'
-import type { DidCommRecipientDidAddedEvent, DidCommRoutingCreatedEvent } from '../DidCommRoutingEvents'
+import type { DidCommRoutingCreatedEvent } from '../DidCommRoutingEvents'
 import { DidCommRoutingEventTypes } from '../DidCommRoutingEvents'
 import { KeylistUpdateActionV2 } from '../protocol/v2/messages'
 
@@ -68,20 +68,15 @@ export class DidCommRoutingService {
     })
 
     // Emit event so other parts of the framework can react on keys created
-    this.eventEmitter.emit<DidCommRoutingCreatedEvent>(agentContext, {
-      type: DidCommRoutingEventTypes.RoutingCreatedEvent,
-      payload: {
-        routing,
-      },
-    })
+    this.emitRoutingCreated(agentContext, { routing })
 
     return routing
   }
 
-  private announceRecipientDidForV2Routing(agentContext: AgentContext, did: string): void {
-    this.eventEmitter.emit<DidCommRecipientDidAddedEvent>(agentContext, {
-      type: DidCommRoutingEventTypes.RecipientDidAdded,
-      payload: { recipientDid: did },
+  private emitRoutingCreated(agentContext: AgentContext, payload: DidCommRoutingCreatedEvent['payload']): void {
+    this.eventEmitter.emit<DidCommRoutingCreatedEvent>(agentContext, {
+      type: DidCommRoutingEventTypes.RoutingCreatedEvent,
+      payload,
     })
   }
 
@@ -129,7 +124,7 @@ export class DidCommRoutingService {
     if (!(await this.holdsKeyAgreementKey(agentContext, didDocument, keys))) {
       throw new CredoError(`Cannot register recipient did '${did}', the agent holds no key agreement key of it`)
     }
-    this.announceRecipientDidForV2Routing(agentContext, recordFormDid(didDocument, did))
+    this.emitRoutingCreated(agentContext, { recipientDid: recordFormDid(didDocument, did) })
   }
 
   /**
@@ -147,7 +142,7 @@ export class DidCommRoutingService {
         (await agentContext.resolve(DidResolverService).resolveCreatedDidDocumentWithKeys(agentContext, did))
 
       if (await this.holdsKeyAgreementKey(agentContext, didDocument, keys)) {
-        this.announceRecipientDidForV2Routing(agentContext, recordFormDid(didDocument, did))
+        this.emitRoutingCreated(agentContext, { recipientDid: recordFormDid(didDocument, did) })
         return
       }
       agentContext.config.logger.warn(
@@ -168,7 +163,7 @@ export class DidCommRoutingService {
     routing: DidCommRouting,
     did: string
   ): Promise<void> {
-    this.announceRecipientDidForV2Routing(agentContext, did)
+    this.emitRoutingCreated(agentContext, { recipientDid: did })
 
     if (!routing.mediatorId) return
 

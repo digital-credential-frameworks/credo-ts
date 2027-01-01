@@ -85,7 +85,7 @@ export class DidCommApi<Options extends DidCommModuleConfigOptions> {
    * multi-tenant agent cannot find the tenant of such a message otherwise. A DID that this agent used for an invitation,
    * as `ourDid` or as `toDid` is registered already. The agent must hold a key agreement key of the DID.
    */
-  public async registerRecipientDid(did: string): Promise<void> {
+  public async registerRecipientDidForRouting(did: string): Promise<void> {
     await this.agentContext
       .resolve(DidCommRoutingService)
       .registerCreatedRecipientDidForV2Routing(this.agentContext, did)
