@@ -35,6 +35,25 @@ export function subtractSecondsFromDate(date: Date, seconds: number) {
   return addSecondsToDate(date, -seconds)
 }
 
+export interface SkewedDateOptions {
+  now?: Date
+  skewSeconds?: number
+}
+
+export function isDateInPast(
+  date: Date | number,
+  { now = new Date(), skewSeconds = DEFAULT_SKEW_TIME }: SkewedDateOptions = {}
+) {
+  return new Date(date).getTime() <= addSecondsToDate(now, skewSeconds).getTime()
+}
+
+export function isDateInFuture(
+  date: Date | number,
+  { now = new Date(), skewSeconds = DEFAULT_SKEW_TIME }: SkewedDateOptions = {}
+) {
+  return new Date(date).getTime() >= subtractSecondsFromDate(now, skewSeconds).getTime()
+}
+
 export function dateToSeconds(date: Date) {
   return Math.floor(date.getTime() / 1000)
 }

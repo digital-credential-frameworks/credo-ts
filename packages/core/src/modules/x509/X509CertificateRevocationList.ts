@@ -7,7 +7,7 @@ import {
   jwaAlgorithmToKeySignParams,
   publicJwkToCryptoKeyAlgorithm,
 } from '../../crypto/webcrypto'
-import { addSecondsToDate, DEFAULT_SKEW_TIME, subtractSecondsFromDate } from '../../utils/timestamp'
+import { DEFAULT_SKEW_TIME, isDateInFuture, isDateInPast } from '../../utils/timestamp'
 import {
   convertName,
   createAuthorityKeyIdentifierExtension,
@@ -215,14 +215,14 @@ export class X509CertificateRevocationList {
    * Check if the CRL has expired (past nextUpdate date), allowing `skewSeconds` of clock skew.
    */
   public isExpired(date = new Date(), skewSeconds = DEFAULT_SKEW_TIME): boolean {
-    return this.nextUpdate ? subtractSecondsFromDate(date, skewSeconds) > this.nextUpdate : false
+    return this.nextUpdate ? !isDateInFuture(this.nextUpdate, { now: date, skewSeconds }) : false
   }
 
   /**
    * Check if the CRL is not yet valid (before its thisUpdate date), allowing `skewSeconds` of clock skew.
    */
   public isNotYetValid(date = new Date(), skewSeconds = DEFAULT_SKEW_TIME): boolean {
-    return addSecondsToDate(date, skewSeconds) < this.thisUpdate
+    return !isDateInPast(this.thisUpdate, { now: date, skewSeconds })
   }
 
   private getMatchingExtensions<T = { critical: boolean }>(objectIdentifier: string): Array<T> {
