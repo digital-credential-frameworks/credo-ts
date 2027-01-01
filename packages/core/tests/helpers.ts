@@ -1,4 +1,4 @@
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { Observable } from 'rxjs'
 import { firstValueFrom, lastValueFrom, ReplaySubject } from 'rxjs'
 import { catchError, filter, map, take, timeout } from 'rxjs/operators'

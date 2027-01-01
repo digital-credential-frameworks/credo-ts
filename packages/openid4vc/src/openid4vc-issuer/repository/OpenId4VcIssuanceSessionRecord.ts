@@ -459,7 +459,7 @@ export class OpenId4VcIssuanceSessionRecord extends BaseRecord<DefaultOpenId4VcI
 
   /**
    * Optional user pin that needs to be provided by the user in the access token request.
-   * Called `tx_code` (transaction code) in newer drafts of OpenID4VCI.
+   * Called `tx_code` (transaction code) in OpenID4VCI.
    */
   public userPin?: string
 

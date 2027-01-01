@@ -15,12 +15,12 @@
  * Pickup 3.0). Clients must then use v2 OOB invitations.
  */
 
+import { NativeAskar } from '@askar-ts/nodejs'
 import { AskarModule } from '@credo-ts/askar'
 import type { InitConfig } from '@credo-ts/core'
 import { Agent, LogLevel } from '@credo-ts/core'
 import { DidCommHttpOutboundTransport, DidCommModule, DidCommWsOutboundTransport } from '@credo-ts/didcomm'
 import { agentDependencies, DidCommHttpInboundTransport, DidCommWsInboundTransport } from '@credo-ts/node'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import express from 'express'
 import type { Socket } from 'net'
 import { WebSocketServer } from 'ws'

@@ -23,10 +23,15 @@ import {
   W3cCredentialRecord,
   W3cCredentialRepository,
   W3cCredentialService,
+  W3cV2CredentialRecord,
+  W3cV2CredentialRepository,
+  W3cV2CredentialService,
   W3cV2EnvelopedVerifiableCredential,
   W3cV2SdJwtVerifiableCredential,
 } from '../../vc'
+import { CredoDidKeyDiVcEncoded } from '../../vc/data-integrity/__tests__/fixtures/credo-di-vc'
 import { CredoEs256DidJwkJwtVc } from '../../vc/jwt-vc/__tests__/fixtures/credo-jwt-vc'
+import { CredoEs256DidJwkJwtVc as CredoEs256DidJwkJwtVcV2 } from '../../vc/jwt-vc/__tests__/fixtures/credo-jwt-vc-v2'
 import { Ed25519Signature2018Fixtures } from '../../vc/linked-data-proofs/__tests__/fixtures'
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../../vc/linked-data-proofs/signature-suites'
 import { DcqlError } from '../DcqlError'
@@ -103,6 +108,178 @@ describe('DcqlService', () => {
           valid_credentials: [{ record: { id: jwtRecord.id } }],
         })
       }
+    })
+  })
+
+  describe('ldp_vc query for VC Data Model 2.0 Data Integrity credentials', () => {
+    const expandedTypes: NonEmptyArray<string> = [
+      'https://www.w3.org/2018/credentials#VerifiableCredential',
+      'https://www.w3.org/ns/credentials/issuer-dependent#ExampleCredential',
+    ]
+    const dcqlQuery: DcqlQuery = {
+      credentials: [
+        {
+          id: 'ldp',
+          format: 'ldp_vc',
+          multiple: false,
+          require_cryptographic_holder_binding: true,
+          meta: { type_values: [expandedTypes] },
+          claims: [{ path: ['credentialSubject', 'name'], values: ['Jane Doe'] }],
+        },
+      ],
+    }
+
+    function setup(getExpandedTypesForCredential: (...args: unknown[]) => Promise<string[]>) {
+      const storage = new InMemoryStorageService()
+      const agentContext = getAgentContext({
+        registerInstances: [
+          [InjectionSymbols.StorageService, storage],
+          [InjectionSymbols.AgentDependencies, agentDependencies],
+          [InjectionSymbols.Stop$, new Subject<boolean>()],
+          [MdocApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
+          [SdJwtVcApi, { findAllByQuery: vi.fn().mockResolvedValue([]) }],
+          [W3cV2CredentialService, { getExpandedTypesForCredential }],
+        ],
+      })
+      const repository = agentContext.resolve(W3cV2CredentialRepository)
+      agentContext.dependencyManager.registerInstance(W3cV2CredentialRepository, repository)
+
+      return { agentContext, storage, findByQuery: vi.spyOn(repository, 'findByQuery') }
+    }
+
+    function createRecord(tags?: { expandedTypes: string[] }) {
+      const record = new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }] })
+      if (tags) record.setTags(tags)
+      return record
+    }
+
+    test('matches a record with the expanded types tag without expanding its types', async () => {
+      const getExpandedTypesForCredential = vi.fn()
+      const { agentContext, storage, findByQuery } = setup(getExpandedTypesForCredential)
+      const diRecord = createRecord({ expandedTypes })
+      await storage.save(agentContext, diRecord)
+
+      const result = await dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
+
+      expect(findByQuery).toHaveBeenCalledWith(agentContext, { claimFormat: ClaimFormat.DiVc })
+      expect(getExpandedTypesForCredential).not.toHaveBeenCalled()
+      expect(result.credential_matches.ldp).toMatchObject({
+        success: true,
+        valid_credentials: [{ record: { id: diRecord.id } }],
+      })
+    })
+
+    test('expands the types of a record without the expanded types tag', async () => {
+      const getExpandedTypesForCredential = vi.fn().mockResolvedValue(expandedTypes)
+      const { agentContext, storage } = setup(getExpandedTypesForCredential)
+      const diRecord = createRecord()
+      await storage.save(agentContext, diRecord)
+
+      const result = await dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
+
+      expect(getExpandedTypesForCredential).toHaveBeenCalledTimes(1)
+      expect(result.credential_matches.ldp).toMatchObject({
+        success: true,
+        valid_credentials: [{ record: { id: diRecord.id } }],
+      })
+      expect(dcqlService.selectCredentialsForRequest(result)).toEqual({
+        ldp: [
+          {
+            claimFormat: ClaimFormat.DiVc,
+            credentialRecord: expect.objectContaining({ id: diRecord.id }),
+            disclosedPayload: expect.objectContaining({
+              credentialSubject: expect.objectContaining({ name: 'Jane Doe' }),
+            }),
+          },
+        ],
+      })
+    })
+
+    test('a record whose types cannot be expanded does not fail the query for the other records', async () => {
+      const getExpandedTypesForCredential = vi.fn().mockRejectedValue(new Error('context not found'))
+      const { agentContext, storage } = setup(getExpandedTypesForCredential)
+      const taggedRecord = createRecord({ expandedTypes })
+      const untaggedRecord = createRecord()
+      await storage.save(agentContext, taggedRecord)
+      await storage.save(agentContext, untaggedRecord)
+
+      const result = await dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)
+
+      expect(getExpandedTypesForCredential).toHaveBeenCalledTimes(1)
+      expect(result.credential_matches.ldp.valid_credentials).toHaveLength(1)
+      expect(result.credential_matches.ldp).toMatchObject({
+        success: true,
+        valid_credentials: [{ record: { id: taggedRecord.id } }],
+      })
+    })
+
+    test('throws for a VC Data Model 2.0 record that is not a Data Integrity or SD-JWT credential', async () => {
+      const { agentContext, findByQuery } = setup(vi.fn())
+      findByQuery.mockResolvedValue([
+        new W3cV2CredentialRecord({ credentialInstances: [{ credential: CredoEs256DidJwkJwtVcV2 }] }),
+      ])
+
+      await expect(dcqlService.getCredentialsForRequest(agentContext, dcqlQuery)).rejects.toThrow(
+        new DcqlError(`Unsupported W3C VC 2.0 claim format '${ClaimFormat.JwtW3cVc}'`)
+      )
+    })
+  })
+
+  describe('createPresentation for a VC Data Model 2.0 Data Integrity credential', () => {
+    // The subject of the fixture credential
+    const holderDid = 'did:key:z6MkqgkLrRyLg6bqk27djwbbaQWgaSYgFVCKq9YKxZbNkpVv'
+    const verificationMethodId = `${holderDid}#key-1`
+    const publicJwk = PublicJwk.fromFingerprint(
+      'z6MkqgkLrRyLg6bqk27djwbbaQWgaSYgFVCKq9YKxZbNkpVv'
+    ) as PublicJwk<Ed25519PublicJwk>
+
+    test('signs a di_vp with the holder key and puts the JSON object in the vp_token', async () => {
+      const verificationMethod = getEd25519VerificationKey2020({
+        id: verificationMethodId,
+        controller: holderDid,
+        publicJwk,
+      })
+      const didDocument = new DidDocumentBuilder(holderDid)
+        .addVerificationMethod(verificationMethod)
+        .addAuthentication(verificationMethodId)
+        .build()
+
+      const securedPresentation = { '@context': ['https://www.w3.org/ns/credentials/v2'], proof: {} }
+      const signPresentation = vi.fn().mockResolvedValue({ securedPresentation })
+      const storage = new InMemoryStorageService()
+      const agentContext = getAgentContext({
+        registerInstances: [
+          [InjectionSymbols.StorageService, storage],
+          [InjectionSymbols.AgentDependencies, agentDependencies],
+          [InjectionSymbols.Stop$, new Subject<boolean>()],
+          [DidsApi, { resolveDidDocument: vi.fn().mockResolvedValue(didDocument) }],
+          [W3cV2CredentialService, { signPresentation }],
+        ],
+      })
+
+      const credentialRecord = new W3cV2CredentialRecord({
+        credentialInstances: [{ credential: CredoDidKeyDiVcEncoded }],
+      })
+      await storage.save(agentContext, credentialRecord)
+
+      const { encodedDcqlPresentation } = await dcqlService.createPresentation(agentContext, {
+        credentialQueryToCredential: {
+          ldp: [{ claimFormat: ClaimFormat.DiVc, credentialRecord, disclosedPayload: {} }],
+        },
+        challenge: 'challenge',
+        domain: 'example.com',
+      })
+
+      // The cryptosuite is left to the credential service, which chooses one for the key
+      const [, signOptions] = signPresentation.mock.calls[0]
+      expect(signOptions).toMatchObject({
+        format: ClaimFormat.DiVp,
+        verificationMethod: verificationMethodId,
+        challenge: 'challenge',
+        domain: 'example.com',
+      })
+      expect(signOptions.cryptosuite).toBeUndefined()
+      expect(encodedDcqlPresentation).toEqual({ ldp: [securedPresentation] })
     })
   })
 

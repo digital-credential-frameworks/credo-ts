@@ -152,10 +152,14 @@ describe('0.4-0.5 | Migration | Proof Exchange Record', () => {
 
       if (didCommMessage) {
         expect(didCommMessageRepository.findByQuery).toHaveBeenCalledTimes(1)
-        expect(didCommMessageRepository.findByQuery).toHaveBeenCalledWith(agent.context, {
-          associatedRecordId: record.id,
-          $or: [{ messageName: 'propose-presentation' }, { messageName: 'request-presentation' }],
-        })
+        expect(didCommMessageRepository.findByQuery).toHaveBeenCalledWith(
+          agent.context,
+          {
+            associatedRecordId: record.id,
+            $or: [{ messageName: 'propose-presentation' }, { messageName: 'request-presentation' }],
+          },
+          { limit: 1 }
+        )
       }
     })
   }

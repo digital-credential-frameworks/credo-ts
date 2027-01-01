@@ -11,7 +11,6 @@ import type {
   MdocDeleteVerificationSessionOptions,
   MdocDeviceResponseDcqlQueryOptions,
   MdocDeviceResponseOptions,
-  MdocDeviceResponsePresentationDefinitionOptions,
   MdocDeviceResponseVerifyOptions,
   MdocResolvedRequest,
   MdocSelectCredentialsForRequestOptions,
@@ -69,13 +68,6 @@ export class MdocService {
 
   public async createDeviceResponse(agentContext: AgentContext, options: MdocDeviceResponseOptions) {
     return MdocDeviceResponse.createDeviceResponse(agentContext, options)
-  }
-
-  public async createPresentationDefinitionDeviceResponse(
-    agentContext: AgentContext,
-    options: MdocDeviceResponsePresentationDefinitionOptions
-  ) {
-    return MdocDeviceResponse.createDeviceResponseWithPresentationDefinition(agentContext, options)
   }
 
   /**

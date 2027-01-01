@@ -163,6 +163,11 @@ describe('AnonCreds API', () => {
         schemaId: 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Employee%20Credential/1.0.0',
       })
     ).toEqual([schemaRecord])
+    expect(
+      await agent.modules.anoncreds.findCreatedSchemaById(
+        'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Employee%20Credential/1.0.0'
+      )
+    ).toEqual(schemaRecord)
     expect(schemaRecord).toMatchObject({
       schemaId: 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Employee Credential/1.0.0',
       methodName: 'inMemory',
@@ -181,6 +186,33 @@ describe('AnonCreds API', () => {
       schemaVersion: '1.0.0',
       methodName: 'inMemory',
     })
+  })
+
+  test('register the same schema twice', async () => {
+    const schema = {
+      attrNames: ['name', 'age'],
+      issuerId: 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ',
+      name: 'Registered Twice',
+      version: '1.0.0',
+    }
+    const schemaId = 'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Registered Twice/1.0.0'
+
+    // The registry returns the same id for the same schema, as registries that derive the id from the content do
+    await agent.modules.anoncreds.registerSchema({ schema, options: {} })
+    const schemaResult = await agent.modules.anoncreds.registerSchema({ schema, options: {} })
+
+    expect(schemaResult.schemaState).toEqual({ state: 'finished', schema, schemaId })
+    expect(await agent.modules.anoncreds.getCreatedSchemas({ schemaId })).toHaveLength(1)
+    expect(await agent.modules.anoncreds.findCreatedSchemaById(schemaId)).toMatchObject({ schemaId, schema })
+    expect(
+      await agent.modules.anoncreds.findCreatedSchemaById(
+        'did:indy:pool:localtest:6xDN7v3AiGgusRp4bqZACZ/anoncreds/v0/SCHEMA/Not Registered/1.0.0'
+      )
+    ).toBeNull()
+
+    const resolvedSchema = await agent.modules.anoncreds.getSchema(schemaId)
+    expect(resolvedSchema.resolutionMetadata).toMatchObject({ servedFromRecord: true })
+    expect(resolvedSchema.schema).toEqual(schema)
   })
 
   test('resolve a schema', async () => {

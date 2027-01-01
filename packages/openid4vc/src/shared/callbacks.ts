@@ -60,15 +60,14 @@ function getOid4vcJwtVerificationContext(options: {
   compact: string
   payload: Record<string, unknown>
   issuanceSession?: OpenId4VcIssuanceSessionRecord
-  isAuthorizationRequestJwt?: boolean
 }):
   | { verification: OpenId4VcVerificationTypes; legacyVerification: X509VerificationContext['verification'] }
   | undefined {
-  const { typ, compact, issuanceSession, isAuthorizationRequestJwt } = options
+  const { typ, compact, issuanceSession } = options
   const payload = JwtPayload.fromJson(options.payload)
 
   // oauth2 secured authorization request (JAR)
-  if (typ === 'oauth-authz-req+jwt' || isAuthorizationRequestJwt) {
+  if (typ === 'oauth-authz-req+jwt') {
     const authorizationRequest = { jwt: compact, payload }
     return {
       verification: { type: 'oauth2SecuredAuthorizationRequest', authorizationRequest },
@@ -77,7 +76,7 @@ function getOid4vcJwtVerificationContext(options: {
   }
 
   // OID4VCI key attestation
-  if ((typ === 'keyattestation+jwt' || typ === 'key-attestation+jwt') && issuanceSession) {
+  if (typ === 'key-attestation+jwt' && issuanceSession) {
     const keyAttestation = { jwt: compact, payload }
     return {
       verification: {
@@ -128,14 +127,6 @@ export function getOid4vcJwtVerifyCallback(
     trustedCertificates?: Array<EncodedX509Certificate | X509Certificate> | X509VerificationTrustedCertificates[]
 
     issuanceSession?: OpenId4VcIssuanceSessionRecord
-
-    /**
-     * Whether this verification callback should assume a JAR authorization is verified
-     * Starting from OID4VP draft 24 the JAR must use oauth-authz-req+jwt header typ
-     * but for backwards compatiblity we need to also handle the case where the header typ is different
-     * @default false
-     */
-    isAuthorizationRequestJwt?: boolean
   }
 ): VerifyJwsCallback {
   const jwsService = agentContext.dependencyManager.resolve(JwsService)
@@ -145,6 +136,14 @@ export function getOid4vcJwtVerifyCallback(
     const compact = `${signingInput}.${signature}`
     let trustedCertificates = options?.trustedCertificates
     const typ = normalizeJwtTyp(header.typ)
+
+    // TODO: remove once @openid4vc/openid4vci only accepts the OpenID4VCI 1.0 key attestation typ. Until then a
+    // key attestation with the draft typ would skip the trust and `jwk` checks below.
+    if (typ === 'keyattestation+jwt') {
+      throw new CredoError(
+        `Key attestations with typ 'keyattestation+jwt' are not supported. Use typ 'key-attestation+jwt' of OpenID4VCI 1.0.`
+      )
+    }
 
     // Wallet attestations, key attestations and signed issuer metadata signed with a bare `jwk` can't be checked
     // against the trusted issuers (there is no `jwk` variant of `VerificationSigner`/`TrustedIssuer`), so anyone
@@ -156,7 +155,7 @@ export function getOid4vcJwtVerifyCallback(
         )
       }
 
-      if (typ === 'keyattestation+jwt' || typ === 'key-attestation+jwt') {
+      if (typ === 'key-attestation+jwt') {
         throw new CredoError(
           `Key attestations signed with a 'jwk' header are not supported. Use 'x5c' or 'did' to sign the key attestation.`
         )
@@ -174,7 +173,6 @@ export function getOid4vcJwtVerifyCallback(
       compact,
       payload: jwtPayload ?? {},
       issuanceSession: options?.issuanceSession,
-      isAuthorizationRequestJwt: options?.isAuthorizationRequestJwt,
     })
 
     // Parsed once, for both resolving the trusted certificates and the key of the signer
@@ -296,7 +294,7 @@ export function getOid4vcEncryptJweCallback(agentContext: AgentContext): Encrypt
 
     const jweService = agentContext.dependencyManager.resolve(JweService)
     const compactJwe = await jweService.encryptJweCompact(agentContext, {
-      keyAgreement: { algorithm: 'ECDH-ES', recipient: { publicJwk: jwk } },
+      keyAgreement: { algorithm: Kms.KnownJwaKeyAgreementAlgorithms.ECDH_ES, recipient: { publicJwk: jwk } },
       enc,
       apu: jweEncryptor.apu ? TypedArrayEncoder.fromBase64Url(jweEncryptor.apu) : undefined,
       apv: jweEncryptor.apv ? TypedArrayEncoder.fromBase64Url(jweEncryptor.apv) : undefined,
@@ -347,13 +345,23 @@ export function getOid4vcDecryptJweCallback(
       }
     }
 
-    if (header.alg !== 'ECDH-ES') {
-      throw new CredoError("Only 'ECDH-ES' is supported as 'alg' value for JARM response decryption")
+    if (
+      !supportedResponseEncryptionKeyAgreementAlgorithms.includes(
+        header.alg as (typeof supportedResponseEncryptionKeyAgreementAlgorithms)[number]
+      )
+    ) {
+      throw new CredoError(
+        `Only ${supportedResponseEncryptionKeyAgreementAlgorithms.map((alg) => `'${alg}'`).join(', ')} are supported as 'alg' value for JARM response decryption`
+      )
     }
 
-    if (header.enc !== 'A256GCM' && header.enc !== 'A128GCM' && header.enc !== 'A128CBC-HS256') {
+    if (
+      !supportedResponseEncryptionContentAlgorithms.includes(
+        header.enc as (typeof supportedResponseEncryptionContentAlgorithms)[number]
+      )
+    ) {
       throw new CredoError(
-        "Only 'A256GCM', 'A128GCM', and 'A128CBC-HS256' is supported as 'enc' value for JARM response decryption"
+        `Only ${supportedResponseEncryptionContentAlgorithms.map((alg) => `'${alg}'`).join(', ')} are supported as 'enc' value for JARM response decryption`
       )
     }
 
@@ -432,7 +440,6 @@ export function getOid4vcCallbacks(
   agentContext: AgentContext,
   options?: {
     trustedCertificates?: Array<EncodedX509Certificate | X509Certificate>
-    isVerifyOpenId4VpAuthorizationRequest?: boolean
     issuanceSession?: OpenId4VcIssuanceSessionRecord
     /**
      * The KMS key for each published `kid` that decrypts. Signers carry their own key id and backend.
@@ -451,7 +458,6 @@ export function getOid4vcCallbacks(
     },
     verifyJws: getOid4vcJwtVerifyCallback(agentContext, {
       trustedCertificates: options?.trustedCertificates,
-      isAuthorizationRequestJwt: options?.isVerifyOpenId4VpAuthorizationRequest,
       issuanceSession: options?.issuanceSession,
     }),
     fetch: agentContext.config.agentDependencies.fetch,

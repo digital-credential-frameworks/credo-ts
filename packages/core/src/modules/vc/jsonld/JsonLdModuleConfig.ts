@@ -17,6 +17,17 @@ export interface JsonLdModuleConfigOptions {
    * @default the `maxResponseBytes` of the agent's `fetchLimits`
    */
   maxDocumentBytes?: number
+
+  /**
+   * Limit the default document loader to the contexts bundled with Credo, the `additionalContexts` passed to
+   * `defaultDocumentLoader` and DIDs. It refuses any other document, also in the `@context` of a DID document it
+   * resolves. [VC Data Integrity section 2.4.1](https://www.w3.org/TR/vc-data-integrity/#validating-contexts) requires
+   * applications to validate contexts and lists a document loader with only local copies as one way. Only
+   * `defaultDocumentLoader` checks this option.
+   *
+   * @default false
+   */
+  disableRemoteDocuments?: boolean
 }
 
 export class JsonLdModuleConfig {
@@ -32,5 +43,9 @@ export class JsonLdModuleConfig {
 
   public get maxDocumentBytes() {
     return this.options.maxDocumentBytes
+  }
+
+  public get disableRemoteDocuments() {
+    return this.options.disableRemoteDocuments ?? false
   }
 }

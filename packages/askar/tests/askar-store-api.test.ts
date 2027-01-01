@@ -1,5 +1,5 @@
+import { Store } from '@askar-ts/core'
 import { Agent, utils } from '@credo-ts/core'
-import { Store } from '@openwallet-foundation/askar-shared'
 import { tmpdir } from 'os'
 import path from 'path'
 

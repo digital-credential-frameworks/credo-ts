@@ -1,20 +1,5 @@
 import type { DcqlQuery, DifPresentationExchangeDefinitionV2 } from '@credo-ts/core'
 
-export const universityDegreePresentationDefinition: DifPresentationExchangeDefinitionV2 = {
-  id: 'UniversityDegreeCredential',
-  input_descriptors: [
-    {
-      id: 'UniversityDegree',
-      // changed jwt_vc_json to jwt_vc
-      format: { jwt_vc: { alg: ['EdDSA'] } },
-      // changed $.type to $.vc.type
-      constraints: {
-        fields: [{ path: ['$.vc.type.*'], filter: { type: 'string', pattern: 'UniversityDegree' } }],
-      },
-    },
-  ],
-}
-
 export const universityDegreeDcqlQuery: DcqlQuery = {
   credentials: [
     {

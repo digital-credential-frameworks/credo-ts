@@ -1,4 +1,4 @@
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
+import { NativeAskar } from '@askar-ts/nodejs'
 import { AskarKeyManagementService, AskarModuleConfig } from '../../../../../askar/src'
 import { AskarStoreManager } from '../../../../../askar/src/AskarStoreManager'
 import { NodeFileSystem } from '../../../../../node/src/NodeFileSystem'

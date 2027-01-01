@@ -1,4 +1,4 @@
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
+import { NativeAskar } from '@askar-ts/nodejs'
 import { Subject } from 'rxjs'
 import { InMemoryStorageService } from '../../../../../../../tests/InMemoryStorageService'
 import { AskarKeyManagementService, AskarModuleConfig, transformSeedToPrivateJwk } from '../../../../../../askar/src'

@@ -1,5 +1,6 @@
 import { CredoError } from '../../error'
 import { tryParseDid } from '../dids/domain/parse'
+import { CREDENTIALS_CONTEXT_V2_URL } from './constants'
 import type { SingleValidationResult } from './models'
 
 /**
@@ -15,6 +16,15 @@ export const w3cDate = (date?: number | string): string => {
   }
   const str = result.toISOString()
   return `${str.substr(0, str.length - 5)}Z`
+}
+
+/**
+ * Whether a JSON credential or presentation uses the VC Data Model 2.0, which puts the v2 context first.
+ */
+export function isW3cV2JsonDocument(document: unknown): boolean {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) return false
+  const context = (document as Record<string, unknown>)['@context']
+  return (Array.isArray(context) ? context[0] : context) === CREDENTIALS_CONTEXT_V2_URL
 }
 
 /**

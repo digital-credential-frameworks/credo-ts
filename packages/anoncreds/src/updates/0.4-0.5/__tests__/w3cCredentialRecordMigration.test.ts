@@ -419,9 +419,13 @@ async function testMigration(
 
   expect(anonCredsRepo.delete).toHaveBeenCalledTimes(1)
   expect(credentialExchangeRepo.findByQuery).toHaveBeenCalledTimes(1)
-  expect(credentialExchangeRepo.findByQuery).toHaveBeenCalledWith(agent.context, {
-    credentialIds: [anonCredsRecord.credentialId],
-  })
+  expect(credentialExchangeRepo.findByQuery).toHaveBeenCalledWith(
+    agent.context,
+    {
+      credentialIds: [anonCredsRecord.credentialId],
+    },
+    { limit: 1 }
+  )
   expect(credentialExchangeRepo.update).toHaveBeenCalledTimes(1)
   expect(credentialExchangeRepo.update).toHaveBeenCalledWith(
     agent.context,

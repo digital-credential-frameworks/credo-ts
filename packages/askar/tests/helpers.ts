@@ -1,6 +1,6 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { Agent, InitConfig } from '@credo-ts/core'
 import { LogLevel, utils } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { setupEventReplaySubjects } from '../../core/tests/events'
 import { waitForBasicMessageSubject } from '../../core/tests/helpers'
 import { TestLogger } from '../../core/tests/logger'

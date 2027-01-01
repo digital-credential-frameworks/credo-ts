@@ -134,13 +134,6 @@ export class OpenId4VcVerificationSessionRecord extends BaseRecord<DefaultOpenId
   /**
    * The version of OpenID4VP used.
    *
-   * If `v1` is used this is always defined. Otherwise it could be both
-   * `v1.draft21` or `v1.draft24`.
-   *
-   * You can detect this based on:
-   * - if `client_id_scheme` is defined -> `v1.draft21`
-   * - otherwise `v1.draft24`
-   *
    * @since 0.6
    */
   public openId4VpVersion?: OpenId4VpVersion

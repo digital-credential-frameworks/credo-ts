@@ -1,9 +1,8 @@
+import { NativeAskar, Store } from '@askar-ts/nodejs'
 import type { InitConfig } from '@credo-ts/core'
-
 import { Agent, CacheModule, InMemoryLruCache } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
 import { TenantsModule } from '@credo-ts/tenants'
-import { NativeAskar, Store } from '@openwallet-foundation/askar-nodejs'
 import { AskarModule, AskarMultiWalletDatabaseScheme } from '../../askar/src'
 import { AskarStoreManager } from '../../askar/src/AskarStoreManager'
 import { getAskarStoreConfig, testLogger } from '../../core/tests'

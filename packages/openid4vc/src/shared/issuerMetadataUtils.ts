@@ -5,7 +5,7 @@ import type {
   OpenId4VciCredentialConfigurationsSupported,
   OpenId4VciCredentialConfigurationsSupportedWithFormats,
 } from './models'
-import { OpenId4VciCredentialFormatProfile } from './models'
+import { OpenId4VcCredentialFormatProfile } from './models'
 
 /**
  * Throws when the `type` of a W3C credential does not include each type of the `credential_definition` of the
@@ -16,10 +16,10 @@ export function assertW3cCredentialTypeMatchesConfiguration(
   credentialConfiguration: OpenId4VciCredentialConfigurationSupportedWithFormats
 ) {
   const expectedType =
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd ||
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.LdpVc ||
-    credentialConfiguration.format === OpenId4VciCredentialFormatProfile.SdJwtVc
+    credentialConfiguration.format === OpenId4VcCredentialFormatProfile.JwtVcJson ||
+    credentialConfiguration.format === OpenId4VcCredentialFormatProfile.JwtVcJsonLd ||
+    credentialConfiguration.format === OpenId4VcCredentialFormatProfile.LdpVc ||
+    credentialConfiguration.format === OpenId4VcCredentialFormatProfile.SdJwtW3cVc
       ? credentialConfiguration.credential_definition?.type
       : undefined
   const type = asArray(credentialType)

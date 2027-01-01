@@ -1,5 +1,5 @@
+import { Key } from '@askar-ts/core'
 import { Kms } from '@credo-ts/core'
-import { Key } from '@openwallet-foundation/askar-shared'
 import { jwkEncToAskarAlg } from '../../utils'
 
 export type AskarSupportedEncryptionOptions = Kms.KmsEncryptDataContentEncryption & {

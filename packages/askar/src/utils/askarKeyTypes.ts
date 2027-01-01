@@ -1,5 +1,5 @@
+import { KeyAlgorithm } from '@askar-ts/core'
 import { Kms } from '@credo-ts/core'
-import { KeyAlgorithm } from '@openwallet-foundation/askar-shared'
 
 export const jwkCrvToAskarAlg: Partial<
   Record<Kms.KmsJwkPublicEc['crv'] | Kms.KmsJwkPublicOkp['crv'], KeyAlgorithm | undefined>

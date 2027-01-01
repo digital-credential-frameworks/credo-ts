@@ -1,3 +1,4 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { JsonObject, SuiteInfo } from '@credo-ts/core'
 import {
   AgentContext,
@@ -24,7 +25,6 @@ import {
   DidCommCredentialState,
   DidCommDataIntegrityCredentialFormatService,
 } from '@credo-ts/didcomm'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { Subject } from 'rxjs'
 
 import { InMemoryStorageService } from '../../../tests/InMemoryStorageService'

@@ -153,6 +153,40 @@ describe('X509Service', () => {
     expect(certificate.subject).toStrictEqual('CN=credo')
   })
 
+  it.each([
+    ['P-384', 'SHA-384'],
+    ['P-521', 'SHA-512'],
+  ] as const)('should create a valid certificate chain with %s keys', async (crv, hash) => {
+    const rootKey = PublicJwk.fromPublicJwk((await kmsApi.createKey({ type: { kty: 'EC', crv } })).publicJwk)
+    const leafKey = PublicJwk.fromPublicJwk((await kmsApi.createKey({ type: { kty: 'EC', crv } })).publicJwk)
+    const validity = { notBefore: getLastMonth(), notAfter: getNextMonth() }
+
+    const rootCertificate = await X509Service.createCertificate(agentContext, {
+      authorityKey: rootKey,
+      issuer: { commonName: 'Root' },
+      validity,
+      extensions: { basicConstraints: { ca: true } },
+    })
+    const leafCertificate = await X509Service.createCertificate(agentContext, {
+      authorityKey: rootKey,
+      issuer: rootCertificate.subject,
+      subject: { commonName: 'Leaf' },
+      subjectPublicKey: leafKey,
+      validity,
+    })
+
+    expect(new x509.X509Certificate(leafCertificate.rawCertificate).signatureAlgorithm).toMatchObject({
+      name: 'ECDSA',
+      hash: { name: hash },
+    })
+    expect(
+      await X509Service.validateCertificateChain(agentContext, {
+        certificateChain: [leafCertificate.toString('base64'), rootCertificate.toString('base64')],
+        trustedCertificates: [rootCertificate.toString('base64')],
+      })
+    ).toHaveLength(2)
+  })
+
   it('should create a valid self-signed certificate with a critical extension', async () => {
     const authorityKey = await kmsApi.createKey({ type: { kty: 'EC', crv: 'P-256' } })
     const certificate = await X509Service.createCertificate(agentContext, {

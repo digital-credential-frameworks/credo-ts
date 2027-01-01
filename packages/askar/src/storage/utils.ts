@@ -1,6 +1,6 @@
+import type { EntryObject } from '@askar-ts/core'
 import type { BaseRecord, BaseRecordConstructor, Query, TagsBase } from '@credo-ts/core'
 import { JsonTransformer, RecordDecodingError } from '@credo-ts/core'
-import type { EntryObject } from '@openwallet-foundation/askar-shared'
 
 export function recordToInstance<T extends BaseRecord>(record: EntryObject, recordClass: BaseRecordConstructor<T>): T {
   let instance: T

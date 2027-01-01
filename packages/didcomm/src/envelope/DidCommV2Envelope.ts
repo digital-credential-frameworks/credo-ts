@@ -7,6 +7,7 @@ import {
   getPublicJwkFromVerificationMethod,
   getShortFormDidPeer4,
   injectable,
+  JsonEncoder,
   Kms,
   parseDid,
   toAbsoluteDidUrl,
@@ -209,6 +210,15 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
     agentContext: AgentContext,
     encryptedMessage: DidCommEncryptedMessage
   ): Promise<DecryptedDidCommEnvelope> {
+    return this.unpackEncrypted(agentContext, encryptedMessage, false)
+  }
+
+  private async unpackEncrypted(
+    agentContext: AgentContext,
+    encryptedMessage: DidCommEncryptedMessage,
+    /** True for the authcrypt envelope inside an anoncrypt one */
+    nested: boolean
+  ): Promise<DecryptedDidCommEnvelope> {
     if (!isDidCommV2EncryptedMessage(encryptedMessage)) {
       throw new CredoError('Message is not a DIDComm v2 encrypted envelope')
     }
@@ -253,6 +263,16 @@ export class DidCommV2Envelope implements DidCommEnvelope<'v2'> {
       },
     })
     const senderDid = senderKid ? resolvedSenderDid : undefined
+
+    // anoncrypt(authcrypt(plaintext)) hides the sender from intermediaries. Its plaintext is the authcrypt
+    // envelope, which names the sender: https://identity.foundation/didcomm-messaging/spec/v2.1/#iana-media-types
+    if (isDidCommV2EncryptedMessage(plaintext as unknown)) {
+      const inner = plaintext as unknown as DidCommEncryptedMessage
+      if (senderKid || nested || JsonEncoder.fromBase64Url(inner.protected).alg !== 'ECDH-1PU+A256KW') {
+        throw new CredoError('DIDComm v2 only accepts an authcrypt envelope nested in an anoncrypt envelope')
+      }
+      return this.unpackEncrypted(agentContext, inner, true)
+    }
 
     // Sign-then-encrypt: the decrypted bytes are a JWS. Verify it and use the inner plaintext.
     let unwrapped: DidCommV2PlaintextMessage = plaintext

@@ -1,6 +1,6 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { X509Certificate } from '@credo-ts/core'
 import { CredoError, JwsMalformedError, X509Error, X509ModuleConfig, X509Service } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { AskarKeyManagementService, AskarModuleConfig, transformPrivateKeyToPrivateJwk } from '../../../../askar/src'
 import { AskarStoreManager } from '../../../../askar/src/AskarStoreManager'
 import { NodeFileSystem } from '../../../../node/src/NodeFileSystem'

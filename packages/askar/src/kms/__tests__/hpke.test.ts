@@ -1,5 +1,5 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import { InjectionSymbols, Kms, TypedArrayEncoder } from '@credo-ts/core'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { getAgentConfig, getAgentContext } from '../../../../core/tests'
 import { NodeInMemoryKeyManagementStorage } from '../../../../node/src/kms/NodeInMemoryKeyManagementStorage'
 import { NodeKeyManagementService } from '../../../../node/src/kms/NodeKeyManagementService'

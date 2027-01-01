@@ -1,6 +1,6 @@
-import '@openwallet-foundation/askar-nodejs'
+import '@askar-ts/nodejs'
+import { LocalKeyHandle } from '@askar-ts/core'
 import { TypedArrayEncoder } from '@credo-ts/core'
-import { LocalKeyHandle } from '@openwallet-foundation/askar-shared'
 import { transformPrivateKeyToPrivateJwk, transformSeedToPrivateJwk } from '../transformPrivateKey'
 
 describe('transformPrivateKey', () => {

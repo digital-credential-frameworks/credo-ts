@@ -1,5 +1,5 @@
+import { askar } from '@askar-ts/nodejs'
 import { DidResolverService, InjectionSymbols, JsonEncoder, Kms, TypedArrayEncoder } from '@credo-ts/core'
-import { askar } from '@openwallet-foundation/askar-nodejs'
 
 import { AskarModuleConfig, AskarMultiWalletDatabaseScheme } from '../../../../askar/src/AskarModuleConfig'
 import { AskarKeyManagementService } from '../../../../askar/src/kms/AskarKeyManagementService'

@@ -28,6 +28,7 @@
     "changeset-version": "pnpm changeset version && pnpm style:fix"
   },
   "devDependencies": {
+    "@askar-ts/nodejs": "catalog:",
     "@biomejs/biome": "catalog:",
     "@changesets/cli": "^3.0.3",
     "@credo-ts/anoncreds": "workspace:*",
@@ -42,7 +43,6 @@
     "@credo-ts/redis-cache": "workspace:*",
     "@credo-ts/tenants": "workspace:*",
     "@credo-ts/webvh": "workspace:*",
-    "@openwallet-foundation/askar-nodejs": "catalog:",
     "@types/cors": "^2.8.19",
     "@types/express": "catalog:",
     "@types/node": "catalog:",

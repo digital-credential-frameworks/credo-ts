@@ -1,9 +1,8 @@
-import { AgentContext, TypedArrayEncoder } from '@credo-ts/core'
+import { AgentContext } from '@credo-ts/core'
 import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from '@openid4vc/oauth2'
 // FIXME: export parseOpenid4VpAuthorizationResponsePayload from openid4vp
-import { Openid4vpAuthorizationResponseError, zOpenid4vpAuthorizationResponse } from '@openid4vc/openid4vp'
+import { Openid4vpAuthorizationResponseError } from '@openid4vc/openid4vp'
 import { ValidationError } from '@owf/identity-common'
-import { decodeJwtHeader } from '@owf/jose'
 import type { NextFunction, Request, Response, Router } from 'express'
 import {
   getRequestContext,
@@ -105,133 +104,37 @@ async function getVerificationSession(
   )
 
   try {
-    if (request.query.session) {
-      if (typeof request.query.session !== 'string') {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Unexpected value for 'session' query param`
-        )
-        return { success: false }
-      }
-
-      const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
-        verifierId: verifier.verifierId,
-        authorizationRequestId: request.query.session,
-      })
-
-      if (!verificationSession) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Invalid 'session' parameter`
-        )
-        return { success: false }
-      }
-
-      return { success: true, verificationSession }
+    // The response_uri of each request has the session query param, which a wallet posts the response to unchanged
+    if (typeof request.query.session !== 'string') {
+      sendErrorResponse(
+        response,
+        next,
+        agentContext.config.logger,
+        400,
+        Oauth2ErrorCodes.InvalidRequest,
+        `Missing or invalid 'session' query param`
+      )
+      return { success: false }
     }
 
-    const parsedResponse = zOpenid4vpAuthorizationResponse.safeParse(request.body)
-    if (parsedResponse.success) {
-      if (!parsedResponse.data.state) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Missing required 'state' parameter in response without response encryption`
-        )
-        return { success: false }
-      }
+    const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
+      verifierId: verifier.verifierId,
+      authorizationRequestId: request.query.session,
+    })
 
-      const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
-        payloadState: parsedResponse.data.state,
-        verifierId: verifier.verifierId,
-      })
-
-      if (!verificationSession) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Invalid 'state' parameter`
-        )
-        return { success: false }
-      }
-
-      return { success: true, verificationSession }
+    if (!verificationSession) {
+      sendErrorResponse(
+        response,
+        next,
+        agentContext.config.logger,
+        400,
+        Oauth2ErrorCodes.InvalidRequest,
+        `Invalid 'session' parameter`
+      )
+      return { success: false }
     }
 
-    // Try extracting apv (request nonce), which is used in encrypted responses (for ISO 18013-7/before draft 24)
-    if (typeof request.body === 'object' && 'response' in request.body) {
-      const { header } = decodeJwtHeader({
-        jwt: request.body.response,
-      })
-
-      if (!header.apv) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Missing 'session' query param or 'apv' value in header of encrypted JARM response.`
-        )
-        return { success: false }
-      }
-
-      if (typeof header.apv !== 'string') {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `'apv' value in header of encrypted JARM response is not of type string.`
-        )
-        return { success: false }
-      }
-
-      const nonce = TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64Url(header.apv))
-      const verificationSession = await openId4VcVerificationSessionRepository.findSingleByQuery(agentContext, {
-        nonce,
-        verifierId: verifier.verifierId,
-      })
-
-      if (!verificationSession) {
-        sendErrorResponse(
-          response,
-          next,
-          agentContext.config.logger,
-          400,
-          Oauth2ErrorCodes.InvalidRequest,
-          `Invalid 'apv' parameter`
-        )
-        return { success: false }
-      }
-
-      return { success: true, verificationSession }
-    }
-
-    sendErrorResponse(
-      response,
-      next,
-      agentContext.config.logger,
-      400,
-      Oauth2ErrorCodes.InvalidRequest,
-      'Invalid response'
-    )
-    return { success: false }
+    return { success: true, verificationSession }
   } catch (error) {
     sendUnknownServerErrorResponse(response, next, agentContext.config.logger, error)
     return { success: false }

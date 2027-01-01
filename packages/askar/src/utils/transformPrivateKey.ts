@@ -1,5 +1,5 @@
+import { Key as AskarKey } from '@askar-ts/core'
 import { CredoError, Kms } from '@credo-ts/core'
-import { Key as AskarKey } from '@openwallet-foundation/askar-shared'
 import { jwkCrvToAskarAlg } from './askarKeyTypes'
 
 /**

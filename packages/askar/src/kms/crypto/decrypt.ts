@@ -1,5 +1,5 @@
+import { Key } from '@askar-ts/core'
 import { Kms } from '@credo-ts/core'
-import { Key } from '@openwallet-foundation/askar-shared'
 import { jwkEncToAskarAlg } from '../../utils'
 
 // TODO: should we make these methods generic, so they can be reused across backends?

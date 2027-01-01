@@ -7,8 +7,6 @@ import type {
   CredentialOfferObject,
   CredentialOfferPreAuthorizedCodeGrantTxCode,
   CredentialRequest,
-  CredentialRequestFormatSpecific,
-  CredentialRequestWithFormats,
   DeferredCredentialRequest,
   IssuerInfo,
   IssuerMetadataResult,
@@ -42,12 +40,10 @@ export type OpenId4VciCredentialIssuerMetadata = CredentialIssuerMetadata
 export type OpenId4VciIssuerInfo = IssuerInfo
 
 export type OpenId4VciParsedCredentialRequest = ParseCredentialRequestReturn
-export type OpenId4VciCredentialRequestFormatSpecific = CredentialRequestFormatSpecific
 
 export type OpenId4VciCredentialIssuerMetadataDisplay = CredentialIssuerMetadataDisplayEntry
 
 export type OpenId4VciCredentialRequest = CredentialRequest
-export type OpenId4VciCredentialRequestWithFormats = CredentialRequestWithFormats
 
 export type OpenId4VciDeferredCredentialRequest = DeferredCredentialRequest
 export type OpenId4VciParsedDeferredCredentialRequest = Awaited<
@@ -61,8 +57,8 @@ export type OpenId4VpAuthorizationRequestPayload = Openid4vpAuthorizationRequest
 export type OpenId4VpAuthorizationResponsePayload = Openid4vpAuthorizationResponse
 
 export * from './CredentialHolderBinding'
+export * from './OpenId4VcCredentialFormatProfile'
 export * from './OpenId4VciAuthorizationServerConfig'
-export * from './OpenId4VciCredentialFormatProfile'
 export * from './OpenId4VciKeyAttestationLevel'
 export * from './OpenId4VciNotificationEvent'
 export * from './OpenId4VcJwtIssuer'

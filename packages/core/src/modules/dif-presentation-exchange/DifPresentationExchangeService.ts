@@ -12,12 +12,10 @@ import { CredoError } from '../../error'
 import { injectable } from '../../plugins'
 import type { Query } from '../../storage/StorageService'
 import { JsonTransformer } from '../../utils'
-import { uuid } from '../../utils/uuid'
+import type { VerifiablePresentation } from '../dcql/models'
 import type { VerificationMethod } from '../dids'
 import { DidsApi, getPublicJwkFromVerificationMethod } from '../dids'
 import { getJwkHumanDescription } from '../kms'
-import { MdocApi, MdocRecord, type MdocSessionTranscriptOptions } from '../mdoc'
-import { MdocDeviceResponse } from '../mdoc/MdocDeviceResponse'
 import type { SdJwtVcRecord } from '../sd-jwt-vc'
 import { SdJwtVcApi } from '../sd-jwt-vc'
 import { getStoredHolderKmsKeyId } from '../sd-jwt-vc/utils'
@@ -43,7 +41,6 @@ import type {
   DifPresentationExchangeDefinitionV1,
   DifPresentationExchangeDefinitionV2,
   DifPresentationExchangeSubmission,
-  VerifiablePresentation,
 } from './models'
 import { DifPresentationExchangeSubmissionLocation } from './models'
 import type { PresentationToCreate } from './utils'
@@ -169,14 +166,9 @@ export class DifPresentationExchangeService {
        * Also known as `audience`
        */
       domain?: string
-
-      /**
-       * Mdoc openid4vp specific options
-       */
-      mdocSessionTranscript?: MdocSessionTranscriptOptions
     }
   ) {
-    const { presentationDefinition, domain, challenge, mdocSessionTranscript } = options
+    const { presentationDefinition, domain, challenge } = options
     const presentationSubmissionLocation =
       options.presentationSubmissionLocation ?? DifPresentationExchangeSubmissionLocation.PRESENTATION
 
@@ -202,84 +194,37 @@ export class DifPresentationExchangeService {
         submission_requirements: undefined,
       }
 
-      if (presentationToCreate.claimFormat === ClaimFormat.MsoMdoc) {
-        if (presentationToCreate.verifiableCredentials.length !== 1) {
-          throw new DifPresentationExchangeError(
-            'Currently a Mdoc presentation can only be created from a single credential'
-          )
-        }
+      // Get all the credentials for the presentation
+      const credentialsForPresentation = presentationToCreate.verifiableCredentials.map((c) =>
+        getSphereonOriginalVerifiableCredential(c.credential)
+      )
 
-        if (!mdocSessionTranscript) {
-          throw new DifPresentationExchangeError(
-            'Missing mdoc session transcript options for creating MDOC presentation.'
-          )
-        }
-
-        const { credential, inputDescriptorId } = presentationToCreate.verifiableCredentials[0]
-
-        const deviceResponse = await MdocDeviceResponse.createDeviceResponseWithPresentationDefinition(agentContext, {
-          mdocs: [credential.firstCredential],
-          presentationDefinition,
-          sessionTranscriptOptions: mdocSessionTranscript,
-        })
-
-        if (presentationSubmissionLocation !== DifPresentationExchangeSubmissionLocation.EXTERNAL) {
-          throw new DifPresentationExchangeError(
-            'Only EXTERNAL DifPresentationExchangeSubmissionLocation supported for mdoc presentations'
-          )
-        }
-
-        verifiablePresentationResultsWithFormat.push({
-          verifiablePresentationResult: {
-            presentationSubmission: {
-              id: `MdocPresentationSubmission ${uuid()}`,
-              definition_id: presentationDefinition.id,
-              descriptor_map: [
-                {
-                  id: inputDescriptorId,
-                  format: 'mso_mdoc',
-                  path: '$',
-                },
-              ],
-            },
-            verifiablePresentations: [deviceResponse.encoded],
-            presentationSubmissionLocation,
-          },
-          claimFormat: presentationToCreate.claimFormat,
-        })
-      } else {
-        // Get all the credentials for the presentation
-        const credentialsForPresentation = presentationToCreate.verifiableCredentials.map((c) =>
-          getSphereonOriginalVerifiableCredential(c.credential)
-        )
-
-        const extraProofOptions = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
-          ? {
-              typeSupportsSelectiveDisclosure: true,
-              type: `DataIntegrityProof.${ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE}`,
-            }
-          : {}
-
-        const verifiablePresentationResult = await this.pex.verifiablePresentationFrom(
-          presentationDefinitionForSubject,
-          credentialsForPresentation,
-          this.getPresentationSignCallback(agentContext, presentationToCreate),
-          {
-            proofOptions: {
-              challenge,
-              domain,
-
-              ...extraProofOptions,
-            },
-            presentationSubmissionLocation,
+      const extraProofOptions = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
+        ? {
+            typeSupportsSelectiveDisclosure: true,
+            type: `DataIntegrityProof.${ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE}`,
           }
-        )
+        : {}
 
-        verifiablePresentationResultsWithFormat.push({
-          verifiablePresentationResult,
-          claimFormat: presentationToCreate.claimFormat,
-        })
-      }
+      const verifiablePresentationResult = await this.pex.verifiablePresentationFrom(
+        presentationDefinitionForSubject,
+        credentialsForPresentation,
+        this.getPresentationSignCallback(agentContext, presentationToCreate),
+        {
+          proofOptions: {
+            challenge,
+            domain,
+
+            ...extraProofOptions,
+          },
+          presentationSubmissionLocation,
+        }
+      )
+
+      verifiablePresentationResultsWithFormat.push({
+        verifiablePresentationResult,
+        claimFormat: presentationToCreate.claimFormat,
+      })
     }
 
     if (verifiablePresentationResultsWithFormat.length === 0) {
@@ -655,11 +600,10 @@ export class DifPresentationExchangeService {
   private async queryCredentialForPresentationDefinition(
     agentContext: AgentContext,
     presentationDefinition: DifPresentationExchangeDefinition
-  ): Promise<Array<SdJwtVcRecord | W3cCredentialRecord | MdocRecord>> {
+  ): Promise<Array<SdJwtVcRecord | W3cCredentialRecord>> {
     const w3cCredentialRepository = agentContext.dependencyManager.resolve(W3cCredentialRepository)
     const w3cQuery: Array<Query<W3cCredentialRecord>> = []
     const sdJwtVcQuery: Array<Query<SdJwtVcRecord>> = []
-    const mdocQuery: Array<Query<MdocRecord>> = []
 
     const presentationDefinitionVersion = PEX.definitionVersionDiscovery(presentationDefinition)
 
@@ -684,9 +628,6 @@ export class DifPresentationExchangeService {
           w3cQuery.push({
             $or: [{ expandedTypes: [schema.uri] }, { contexts: [schema.uri] }, { types: [schema.uri] }],
           })
-          mdocQuery.push({
-            docType: inputDescriptor.id,
-          })
         }
       }
     } else if (presentationDefinitionVersion.version === PEVersion.v2) {
@@ -699,7 +640,7 @@ export class DifPresentationExchangeService {
       )
     }
 
-    const allRecords: Array<SdJwtVcRecord | W3cCredentialRecord | MdocRecord> = []
+    const allRecords: Array<SdJwtVcRecord | W3cCredentialRecord> = []
 
     // query the wallet ourselves first to avoid the need to query the pex library for all
     // credentials for every proof request
@@ -714,18 +655,10 @@ export class DifPresentationExchangeService {
       sdJwtVcQuery.length > 0 ? await sdJwtVcApi.findAllByQuery({ $or: sdJwtVcQuery }) : await sdJwtVcApi.getAll()
     allRecords.push(...sdJwtVcRecords)
 
-    const mdocApi = this.getMdocApi(agentContext)
-    const mdocRecords = mdocQuery.length > 0 ? await mdocApi.findAllByQuery({ $or: mdocQuery }) : await mdocApi.getAll()
-    allRecords.push(...mdocRecords)
-
     return allRecords
   }
 
   private getSdJwtVcApi(agentContext: AgentContext) {
     return agentContext.dependencyManager.resolve(SdJwtVcApi)
-  }
-
-  private getMdocApi(agentContext: AgentContext) {
-    return agentContext.dependencyManager.resolve(MdocApi)
   }
 }

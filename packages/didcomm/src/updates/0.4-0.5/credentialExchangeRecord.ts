@@ -84,15 +84,19 @@ export async function getCredentialRole(agent: BaseAgent, credentialRecord: DidC
   // Fetch any of the associated credential messages that we can use to determine the role
   // Either one of these MUST be present or we can't determine the role.
   const didCommMessageRepository = agent.dependencyManager.resolve(DidCommMessageRepository)
-  const [didCommMessageRecord] = await didCommMessageRepository.findByQuery(agent.context, {
-    associatedRecordId: credentialRecord.id,
-    $or: [
-      // We can't be certain which messages will be present.
-      { messageName: DidCommOfferCredentialV2Message.type.messageName },
-      { messageName: DidCommProposeCredentialV2Message.type.messageName },
-      { messageName: DidCommRequestCredentialV2Message.type.messageName },
-    ],
-  })
+  const [didCommMessageRecord] = await didCommMessageRepository.findByQuery(
+    agent.context,
+    {
+      associatedRecordId: credentialRecord.id,
+      $or: [
+        // We can't be certain which messages will be present.
+        { messageName: DidCommOfferCredentialV2Message.type.messageName },
+        { messageName: DidCommProposeCredentialV2Message.type.messageName },
+        { messageName: DidCommRequestCredentialV2Message.type.messageName },
+      ],
+    },
+    { limit: 1 }
+  )
 
   if (!didCommMessageRecord) {
     throw new CredoError(

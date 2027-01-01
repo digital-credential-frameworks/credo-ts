@@ -79,7 +79,7 @@ describe('OpenId4Vc (Chained Authorization)', () => {
       }
     }
 
-    if (credentialConfiguration.format === 'vc+sd-jwt' && credentialConfiguration.vct) {
+    if (credentialConfiguration.format === 'dc+sd-jwt') {
       return {
         type: 'credentials',
         format: 'dc+sd-jwt',

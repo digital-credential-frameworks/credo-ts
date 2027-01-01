@@ -1,3 +1,4 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import type { AskarModuleConfigStoreOptions } from '@credo-ts/askar'
 import { AskarModule } from '@credo-ts/askar'
 import { Agent } from '@credo-ts/core'
@@ -13,7 +14,6 @@ import {
   DidCommProofV2Protocol,
 } from '@credo-ts/didcomm'
 import { agentDependencies, DidCommHttpInboundTransport } from '@credo-ts/node'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { greenText } from './OutputClass'
 
 const didcommVersion: DidCommVersion = process.env.DIDCOMM_VERSION === 'v2' ? 'v2' : 'v1'
