@@ -1,3 +1,4 @@
+import { NativeAskar } from '@askar-ts/nodejs'
 import {
   Agent,
   CacheModule,
@@ -19,7 +20,6 @@ import {
   DidCommRoutingEventTypes,
 } from '@credo-ts/didcomm'
 import { agentDependencies } from '@credo-ts/node'
-import { NativeAskar } from '@openwallet-foundation/askar-nodejs'
 import { filter, firstValueFrom, map, timeout } from 'rxjs'
 import { InMemoryWalletModule } from '../../../tests/InMemoryWalletModule'
 import { SubjectInboundTransport } from '../../../tests/transport/SubjectInboundTransport'
