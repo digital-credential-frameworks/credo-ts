@@ -25,6 +25,9 @@ export type DifPresentationExchangePresentation =
   // JWT VPs but to support JWT VPs we also allow the value to be a string
   | string
 
+/**
+ * @deprecated Moves to the `@credo-ts/didcomm-presentation-exchange` package in 0.8.
+ */
 export interface DidCommDifPresentationExchangeProofFormat extends DidCommProofFormat {
   formatKey: 'presentationExchange'
 
