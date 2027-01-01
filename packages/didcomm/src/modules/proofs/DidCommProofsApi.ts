@@ -373,7 +373,7 @@ export class DidCommProofsApi<PPs extends DidCommProofProtocol[]> implements Did
    * Answer with a new presentation proposal in response to received presentation request message
    * to the connection associated with the proof record.
    *
-   * @param options multiple properties like proof record id, proof format (indy/ presentation exchange)
+   * @param options multiple properties like proof record id, proof format (anoncreds/ dcql)
    * to include in the message
    * @returns Proof record associated with the sent proposal message
    */

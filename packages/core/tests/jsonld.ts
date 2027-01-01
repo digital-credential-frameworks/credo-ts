@@ -8,7 +8,7 @@ import type {
 import {
   DidCommCredentialEventTypes,
   DidCommCredentialV2Protocol,
-  DidCommDifPresentationExchangeProofFormatService,
+  DidCommDcqlProofFormatService,
   DidCommJsonLdCredentialFormatService,
   DidCommModule,
   DidCommProofEventTypes,
@@ -55,9 +55,7 @@ export const getJsonLdModules = ({
       },
       proofs: {
         autoAcceptProofs,
-        proofProtocols: [
-          new DidCommProofV2Protocol({ proofFormats: [new DidCommDifPresentationExchangeProofFormatService()] }),
-        ],
+        proofProtocols: [new DidCommProofV2Protocol({ proofFormats: [new DidCommDcqlProofFormatService()] })],
       },
     }),
 

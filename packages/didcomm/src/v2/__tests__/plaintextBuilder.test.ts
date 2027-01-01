@@ -351,11 +351,14 @@ describe('buildV2PlaintextFromMessage', () => {
   it('keeps a proposal format without an attachment in body formats', () => {
     const message = new DidCommProposePresentationV2Message({
       formats: [
-        new DidCommProofFormatSpec({ attachmentId: 'dif', format: 'dif/presentation-exchange/definitions@v1.0' }),
+        new DidCommProofFormatSpec({ attachmentId: 'dcql', format: 'didcomm/dcql-request@v1.0' }),
         new DidCommProofFormatSpec({ attachmentId: 'anoncreds', format: 'anoncreds/proof-request@v1.0' }),
       ],
       proposalAttachments: [
-        new DidCommAttachment({ id: 'dif', data: new DidCommAttachmentData({ json: { input_descriptors: [] } }) }),
+        new DidCommAttachment({
+          id: 'dcql',
+          data: new DidCommAttachmentData({ json: { dcql_query: { credentials: [] } } }),
+        }),
       ],
     })
 
@@ -363,7 +366,7 @@ describe('buildV2PlaintextFromMessage', () => {
 
     expect(v2.body).toEqual({ formats: [{ attach_id: 'anoncreds', format: 'anoncreds/proof-request@v1.0' }] })
     expect(v2.attachments).toEqual([
-      { id: 'dif', format: 'dif/presentation-exchange/definitions@v1.0', data: { json: { input_descriptors: [] } } },
+      { id: 'dcql', format: 'didcomm/dcql-request@v1.0', data: { json: { dcql_query: { credentials: [] } } } },
     ])
   })
 

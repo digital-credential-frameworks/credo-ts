@@ -37,9 +37,7 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
-    "@astronautlabs/jsonpath": "catalog:",
     "@credo-ts/core": "workspace:*",
-    "@sphereon/pex-models": "catalog:",
     "class-transformer": "catalog:",
     "class-validator": "catalog:",
     "reflect-metadata": "catalog:",

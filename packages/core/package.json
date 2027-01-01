@@ -37,8 +37,6 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
-    "@animo-id/pex": "catalog:",
-    "@astronautlabs/jsonpath": "catalog:",
     "@digitalbazaar/vc": "^7.3.0",
     "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",
@@ -53,8 +51,6 @@
     "@scure/base": "^2.4.0",
     "@sd-jwt/core": "^0.24.3",
     "@sd-jwt/sd-jwt-vc": "^0.24.3",
-    "@sphereon/pex-models": "catalog:",
-    "@sphereon/ssi-types": "0.40.1",
     "@stablelib/ed25519": "catalog:",
     "@types/events": "^3.0.3",
     "@types/ws": "catalog:",

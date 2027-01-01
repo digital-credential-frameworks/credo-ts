@@ -9,7 +9,6 @@ export {
   type AnonCredsModuleConfigOptions,
   type NativeAnoncredsLike,
 } from './AnonCredsModuleConfig'
-export { AnonCredsW3cCredentialService } from './anoncreds-rs/AnonCredsW3cCredentialService'
 export { getW3cAnonCredsCredentialMetadata } from './anoncreds-rs/utils'
 export * from './error'
 export * from './models'

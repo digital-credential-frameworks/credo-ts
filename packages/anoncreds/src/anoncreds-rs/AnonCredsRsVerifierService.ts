@@ -201,7 +201,6 @@ export class AnonCredsRsVerifierService implements AnonCredsVerifierService {
 
     let result = false
     const presentationJson = JsonTransformer.toJSON(options.presentation)
-    if ('presentation_submission' in presentationJson) presentationJson.presentation_submission = undefined
 
     let w3cPresentation: W3cPresentation | undefined
     try {

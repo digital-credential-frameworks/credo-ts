@@ -15,7 +15,6 @@ import { SCHEMA_ORG } from './schema_org'
 import { SECP256K1_V1 } from './secp256k1_v1'
 import { SECURITY_V1 } from './security_v1'
 import { SECURITY_V2 } from './security_v2'
-import { PRESENTATION_SUBMISSION } from './submission'
 import { UNDEFINED_TERMS_V2 } from './undefined_terms_v2'
 import { VC_REVOCATION_LIST_2020 } from './vc_revocation_list_2020'
 import { X25519_V1 } from './X25519_v1'
@@ -39,7 +38,6 @@ export const DEFAULT_CONTEXTS = {
   'https://w3.org/ns/did/v1': DID_V1,
   'https://www.w3.org/ns/odrl.jsonld': ODRL,
   'http://schema.org/': SCHEMA_ORG,
-  'https://identity.foundation/presentation-exchange/submission/v1': PRESENTATION_SUBMISSION,
   'https://purl.imsglobal.org/spec/ob/v3p0/context.json': PURL_OB_V3P0,
   'https://w3c-ccg.github.io/vc-status-rl-2020/contexts/vc-revocation-list-2020/v1.jsonld': VC_REVOCATION_LIST_2020,
   'https://w3id.org/security/data-integrity/v2': DATA_INTEGRITY_V2,

@@ -24,7 +24,6 @@ import {
 import {
   DidCommCredentialV2Protocol,
   DidCommDataIntegrityCredentialFormatService,
-  DidCommDifPresentationExchangeProofFormatService,
   DidCommModule,
   DidCommProofV2Protocol,
 } from '../../../../../../../didcomm/src'
@@ -96,10 +95,7 @@ const getAnonCredsJsonLdModules = (extraDidCommConfig: DidCommModuleConfigOption
       proofs: {
         proofProtocols: [
           new DidCommProofV2Protocol({
-            proofFormats: [
-              new AnonCredsDidCommProofFormatService(),
-              new DidCommDifPresentationExchangeProofFormatService(),
-            ],
+            proofFormats: [new AnonCredsDidCommProofFormatService()],
           }),
         ],
       },

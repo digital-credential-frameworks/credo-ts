@@ -432,13 +432,13 @@ describe('normalizeV2PlaintextToV1', () => {
       type: 'https://didcomm.org/present-proof/2.0/propose-presentation',
       body: { formats: [{ attach_id: 'anoncreds', format: 'anoncreds/proof-request@v1.0' }] },
       attachments: [
-        { id: 'dif', format: 'dif/presentation-exchange/definitions@v1.0', data: { json: { input_descriptors: [] } } },
+        { id: 'dcql', format: 'didcomm/dcql-request@v1.0', data: { json: { dcql_query: { credentials: [] } } } },
       ],
     })
 
     const message = JsonTransformer.fromJSON(v1, DidCommProposePresentationV2Message)
-    expect(message.formats.map(({ attachmentId }) => attachmentId)).toEqual(['anoncreds', 'dif'])
-    expect(message.proposalAttachments.map(({ id }) => id)).toEqual(['dif'])
+    expect(message.formats.map(({ attachmentId }) => attachmentId)).toEqual(['anoncreds', 'dcql'])
+    expect(message.proposalAttachments.map(({ id }) => id)).toEqual(['dcql'])
   })
 
   it('keeps a named attachment array sent in the body next to the rebuilt one', () => {
