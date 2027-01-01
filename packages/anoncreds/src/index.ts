@@ -9,6 +9,7 @@ export {
 export { AnonCredsApi } from './AnonCredsApi'
 export * from './AnonCredsApiOptions'
 export { AnonCredsModule } from './AnonCredsModule'
+export { getW3cAnonCredsCredentialMetadata } from './anoncreds-rs/utils'
 export {
   AnonCredsModuleConfig,
   type AnonCredsModuleConfigOptions,
@@ -22,9 +23,11 @@ export type { AnonCredsMigrationProvider } from './updates/AnonCredsMigrationPro
 export { type AnonCredsCredentialMetadata, type AnonCredsCredentialValue, dateToTimestamp } from './utils'
 export {
   fetchCredentialDefinition,
+  fetchCredentialDefinitions,
   fetchRevocationRegistryDefinition,
   fetchRevocationStatusList,
   fetchSchema,
+  fetchSchemas,
 } from './utils/anonCredsObjects'
 export { getCredentialsForAnonCredsProofRequest } from './utils/getCredentialsForAnonCredsRequest'
 export { storeLinkSecret } from './utils/linkSecret'

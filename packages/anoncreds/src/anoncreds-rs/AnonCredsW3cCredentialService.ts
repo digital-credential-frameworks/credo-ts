@@ -19,16 +19,17 @@ import {
   TypedArrayEncoder,
 } from '@credo-ts/core'
 import type { Descriptor, FieldV2, InputDescriptorV1, InputDescriptorV2 } from '@sphereon/pex-models'
+import { AnonCredsRsError } from '../error'
 import type { AnonCredsProofRequest, AnonCredsRequestedPredicate } from '../models'
-import type { CredentialWithRevocationMetadata } from '../models/utils'
-import type { AnonCredsCredentialProve, AnonCredsHolderService, CreateW3cPresentationOptions } from '../services'
+import type {
+  AnonCredsCredentialProve,
+  AnonCredsHolderService,
+  AnonCredsVerifierService,
+  CreateW3cPresentationOptions,
+} from '../services'
 import { AnonCredsHolderServiceSymbol, AnonCredsVerifierServiceSymbol } from '../services'
 import { fetchCredentialDefinitions, fetchSchemas } from '../utils/anonCredsObjects'
-import { bytesToBigint } from '../utils/bytesToBigint'
-import { assertLinkSecretsMatch } from '../utils/linkSecret'
 import { getAnonCredsTagsFromRecord } from '../utils/w3cAnonCredsUtils'
-import type { AnonCredsRsVerifierService } from './AnonCredsRsVerifierService'
-
 import { getW3cAnonCredsCredentialMetadata } from './utils'
 
 export type PathComponent = string | number
@@ -147,7 +148,7 @@ export class AnonCredsW3cCredentialService implements IAnonCredsW3cCredentialSer
     return propertyName
   }
 
-  public createAnonCredsProofRequestAndMetadata = async (
+  private createAnonCredsProofRequestAndMetadata = async (
     agentContext: AgentContext,
     presentationDefinition: DifPresentationExchangeDefinition,
     presentationSubmission: DifPresentationExchangeSubmission,
@@ -157,10 +158,12 @@ export class AnonCredsW3cCredentialService implements IAnonCredsW3cCredentialSer
     const credentialsProve: AnonCredsCredentialProve[] = []
     const schemaIds = new Set<string>()
     const credentialDefinitionIds = new Set<string>()
-    const credentialsWithMetadata: CredentialWithRevocationMetadata[] = []
+    const credentialsWithMetadata: CreateW3cPresentationOptions['credentialsWithRevocationMetadata'] = []
 
     const hash = Hasher.hash(TypedArrayEncoder.fromUtf8String(challenge), 'sha-256')
-    const nonce = bytesToBigint(hash).toString().slice(0, 20)
+    const nonce = BigInt(`0x${TypedArrayEncoder.toHex(hash)}`)
+      .toString()
+      .slice(0, 20)
 
     const anonCredsProofRequest: AnonCredsProofRequest = {
       version: '1.0',
@@ -260,7 +263,10 @@ export class AnonCredsW3cCredentialService implements IAnonCredsW3cCredentialSer
       .map((record) => getAnonCredsTagsFromRecord(record)?.anonCredsLinkSecretId)
       .filter((linkSecretId): linkSecretId is string => linkSecretId !== undefined)
 
-    const linkSecretId = assertLinkSecretsMatch(agentContext, linkSecrets)
+    const [linkSecretId] = linkSecrets
+    if (!linkSecrets.every((id) => id === linkSecretId)) {
+      throw new AnonCredsRsError('All credentials in a Proof should have been issued using the same Link Secret')
+    }
 
     const { anonCredsProofRequest, credentialDefinitionIds, schemaIds, credentialsProve, credentialsWithMetadata } =
       await this.createAnonCredsProofRequestAndMetadata(
@@ -317,7 +323,7 @@ export class AnonCredsW3cCredentialService implements IAnonCredsW3cCredentialSer
     const schemas = await fetchSchemas(agentContext, schemaIds)
 
     const anonCredsVerifierService =
-      agentContext.dependencyManager.resolve<AnonCredsRsVerifierService>(AnonCredsVerifierServiceSymbol)
+      agentContext.dependencyManager.resolve<AnonCredsVerifierService>(AnonCredsVerifierServiceSymbol)
 
     return await anonCredsVerifierService.verifyW3cPresentation(agentContext, {
       credentialsWithRevocationMetadata: credentialsWithMetadata,
