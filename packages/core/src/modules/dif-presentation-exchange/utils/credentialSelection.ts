@@ -10,10 +10,10 @@ import type {
   SubmissionRequirementMatchInputDescriptor,
 } from '@animo-id/pex/dist/main/lib/evaluation/core'
 import { SubmissionRequirementMatchType } from '@animo-id/pex/dist/main/lib/evaluation/core/index.js'
+import type { OriginalVerifiableCredential as SphereonOriginalVerifiableCredential } from '@animo-id/pex/dist/main/lib/types/PexCredentialMapper'
 import { JSONPath } from '@astronautlabs/jsonpath'
 import type { InputDescriptorV1, InputDescriptorV2, SubmissionRequirement } from '@sphereon/pex-models'
 import { Rules } from '@sphereon/pex-models'
-import type { AgentContext } from '../../../agent'
 import type { W3cCredentialRecord } from '../../vc'
 import { DifPresentationExchangeError } from '../DifPresentationExchangeError'
 import type {
@@ -22,16 +22,14 @@ import type {
   DifPexCredentialsForRequestSubmissionEntry,
   SubmissionEntryCredential,
 } from '../models'
-import { getSphereonOriginalVerifiableCredential } from './transform'
 
 export async function getCredentialsForRequest(
-  agentContext: AgentContext,
   // PEX instance with hasher defined
   pex: PEX,
   presentationDefinition: IPresentationDefinition,
   credentialRecords: Array<W3cCredentialRecord>
 ): Promise<DifPexCredentialsForRequest> {
-  const encodedCredentials = credentialRecords.map(getSphereonOriginalVerifiableCredential)
+  const encodedCredentials = credentialRecords.map((record) => record.encoded as SphereonOriginalVerifiableCredential)
   const selectResultsRaw = pex.selectFrom(presentationDefinition, encodedCredentials)
 
   const selectResults: CredentialRecordSelectResults = {
@@ -291,9 +289,6 @@ function getSubmissionForInputDescriptor(
       extractCredentialsFromInputDescriptorMatch(matchForInputDescriptor, verifiableCredentials)
     ),
   }
-
-  // return early if no matches.
-  if (!matchesForInputDescriptor?.length) return submissionEntry
 
   return submissionEntry
 }

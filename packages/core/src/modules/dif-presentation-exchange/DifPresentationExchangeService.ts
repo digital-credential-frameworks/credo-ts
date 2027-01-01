@@ -1,6 +1,10 @@
 import type { Checked, PresentationSignCallBackParams, Validated } from '@animo-id/pex'
 import { PEX, PresentationSubmissionLocation, Status } from '@animo-id/pex'
 import { PEVersion } from '@animo-id/pex/dist/main/lib/index.js'
+import type {
+  OriginalVerifiableCredential as SphereonOriginalVerifiableCredential,
+  OriginalVerifiablePresentation as SphereonOriginalVerifiablePresentation,
+} from '@animo-id/pex/dist/main/lib/types/PexCredentialMapper'
 import type { InputDescriptorV2 } from '@sphereon/pex-models'
 import type {
   W3CVerifiablePresentation as SphereonW3cVerifiablePresentation,
@@ -20,6 +24,8 @@ import {
   SignatureSuiteRegistry,
   W3cCredentialRepository,
   W3cCredentialService,
+  W3cJsonLdVerifiablePresentation,
+  W3cJwtVerifiablePresentation,
   W3cPresentation,
 } from '../vc'
 import type { IAnonCredsW3cCredentialService } from '../vc/anoncreds-w3c-credential'
@@ -37,14 +43,14 @@ import type {
   DifPresentationExchangeDefinitionV2,
   DifPresentationExchangeSubmission,
 } from './models'
-import type { PresentationToCreate } from './utils'
-import {
-  getCredentialsForRequest,
-  getPresentationsToCreate,
-  getSphereonOriginalVerifiableCredential,
-  getSphereonOriginalVerifiablePresentation,
-  getVerifiablePresentationFromEncoded,
-} from './utils'
+import { getCredentialsForRequest } from './utils/credentialSelection'
+
+interface PresentationToCreate {
+  claimFormat: ClaimFormat.JwtVp | ClaimFormat.LdpVp
+  // Signs the presentation. AnonCreds credentials can have no subject id.
+  subjectId?: string
+  verifiableCredentials: Array<{ credential: W3cCredentialRecord; inputDescriptorId: string }>
+}
 
 /**
  * @todo create a public api for using dif presentation exchange
@@ -60,7 +66,7 @@ export class DifPresentationExchangeService {
     presentationDefinition: DifPresentationExchangeDefinition
   ): Promise<DifPexCredentialsForRequest> {
     const credentialRecords = await this.queryCredentialForPresentationDefinition(agentContext, presentationDefinition)
-    return getCredentialsForRequest(agentContext, this.pex, presentationDefinition, credentialRecords)
+    return getCredentialsForRequest(this.pex, presentationDefinition, credentialRecords)
   }
 
   /**
@@ -124,7 +130,7 @@ export class DifPresentationExchangeService {
 
     const result = this.pex.evaluatePresentation(
       presentationDefinition,
-      getSphereonOriginalVerifiablePresentation(presentation),
+      presentation.encoded as SphereonOriginalVerifiablePresentation,
       {
         limitDisclosureSignatureSuites: ['DataIntegrityProof.anoncreds-2023'],
         ...(jwtVpSubmission && {
@@ -178,15 +184,31 @@ export class DifPresentationExchangeService {
   }> {
     const { presentationDefinition, domain, challenge } = options
 
-    const presentationsToCreate = getPresentationsToCreate(options.credentialsForInputDescriptor)
-    if (presentationsToCreate.length === 0) {
+    const verifiableCredentials = Object.entries(options.credentialsForInputDescriptor).flatMap(
+      ([inputDescriptorId, credentials]) =>
+        credentials.map(({ credentialRecord }) => ({ inputDescriptorId, credential: credentialRecord }))
+    )
+    if (verifiableCredentials.length === 0) {
       throw new DifPresentationExchangeError('No verifiable presentations created')
     }
-    // Credentials of different formats or subjects need a presentation each
-    if (presentationsToCreate.length > 1) {
+
+    // One presentation holds credentials of one format, signed by one subject
+    const { claimFormat, credentialSubjectIds } = verifiableCredentials[0].credential.firstCredential
+    const subjectId = credentialSubjectIds[0]
+    if (
+      verifiableCredentials.some(
+        ({ credential }) =>
+          credential.firstCredential.claimFormat !== claimFormat ||
+          credential.firstCredential.credentialSubjectIds[0] !== subjectId
+      )
+    ) {
       throw new DifPresentationExchangeError('Invalid amount of verifiable presentations. Only one is allowed.')
     }
-    const [presentationToCreate] = presentationsToCreate
+    const presentationToCreate: PresentationToCreate = {
+      claimFormat: claimFormat === ClaimFormat.LdpVc ? ClaimFormat.LdpVp : ClaimFormat.JwtVp,
+      subjectId,
+      verifiableCredentials,
+    }
 
     const inputDescriptorIds = presentationToCreate.verifiableCredentials.map((c) => c.inputDescriptorId)
     const inputDescriptorsForPresentation = (
@@ -201,8 +223,8 @@ export class DifPresentationExchangeService {
       submission_requirements: undefined,
     }
 
-    const credentialsForPresentation = presentationToCreate.verifiableCredentials.map((c) =>
-      getSphereonOriginalVerifiableCredential(c.credential)
+    const credentialsForPresentation = verifiableCredentials.map(
+      ({ credential }) => credential.encoded as SphereonOriginalVerifiableCredential
     )
 
     const extraProofOptions = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
@@ -229,7 +251,10 @@ export class DifPresentationExchangeService {
 
     const [encodedVerifiablePresentation] = verifiablePresentationResult.verifiablePresentations
     return {
-      verifiablePresentation: getVerifiablePresentationFromEncoded(encodedVerifiablePresentation),
+      verifiablePresentation:
+        typeof encodedVerifiablePresentation === 'string'
+          ? W3cJwtVerifiablePresentation.fromSerializedJwt(encodedVerifiablePresentation)
+          : JsonTransformer.fromJSON(encodedVerifiablePresentation, W3cJsonLdVerifiablePresentation),
       presentationSubmission: verifiablePresentationResult.presentationSubmission,
     }
   }
@@ -411,20 +436,43 @@ export class DifPresentationExchangeService {
         throw new CredoError('challenge MUST be provided when signing a Verifiable Presentation')
       }
 
-      if (presentationToCreate.claimFormat === ClaimFormat.JwtVp) {
-        if (!presentationToCreate.subjectIds) {
-          throw new DifPresentationExchangeError('Cannot create presentation for credentials without subject id')
-        }
-
-        // Determine a suitable verification method for the presentation
-        const verificationMethod = await this.getVerificationMethodForSubjectId(
-          agentContext,
-          presentationToCreate.subjectIds[0]
+      if (
+        presentationToCreate.claimFormat === ClaimFormat.LdpVp &&
+        this.shouldSignWithAnonCredsW3cService(presentationToCreate, presentationSubmission)
+      ) {
+        // make sure the descriptors format properties are set correctly
+        presentationSubmission.descriptor_map = presentationSubmission.descriptor_map.map((descriptor) => ({
+          ...descriptor,
+          format: 'di_vp',
+        }))
+        const anoncredsW3cCredentialService = agentContext.dependencyManager.resolve<IAnonCredsW3cCredentialService>(
+          AnonCredsW3cCredentialServiceSymbol
         )
+        const presentation = await anoncredsW3cCredentialService.createPresentation(agentContext, {
+          presentationDefinition,
+          presentationSubmission,
+          selectedCredentialRecords: presentationToCreate.verifiableCredentials.map((vc) => vc.credential),
+          challenge,
+        })
+        return {
+          ...presentation.toJSON(),
+          presentation_submission: presentationSubmission,
+        } as unknown as SphereonW3cVerifiablePresentation
+      }
 
-        const w3cPresentation = JsonTransformer.fromJSON(presentationInput, W3cPresentation)
-        w3cPresentation.holder = verificationMethod.controller
+      if (!presentationToCreate.subjectId) {
+        throw new DifPresentationExchangeError('Cannot create presentation for credentials without subject id')
+      }
 
+      // Determine a suitable verification method for the presentation
+      const verificationMethod = await this.getVerificationMethodForSubjectId(
+        agentContext,
+        presentationToCreate.subjectId
+      )
+      const w3cPresentation = JsonTransformer.fromJSON(presentationInput, W3cPresentation)
+      w3cPresentation.holder = verificationMethod.controller
+
+      if (presentationToCreate.claimFormat === ClaimFormat.JwtVp) {
         const signedPresentation = await this.w3cCredentialService.signPresentation<ClaimFormat.JwtVp>(agentContext, {
           format: ClaimFormat.JwtVp,
           alg: this.getSigningAlgorithmForJwtVc(presentationDefinition, verificationMethod),
@@ -436,56 +484,21 @@ export class DifPresentationExchangeService {
 
         return signedPresentation.encoded as W3CVerifiablePresentation
       }
-      if (presentationToCreate.claimFormat === ClaimFormat.LdpVp) {
-        if (this.shouldSignWithAnonCredsW3cService(presentationToCreate, presentationSubmission)) {
-          // make sure the descriptors format properties are set correctly
-          presentationSubmission.descriptor_map = presentationSubmission.descriptor_map.map((descriptor) => ({
-            ...descriptor,
-            format: 'di_vp',
-          }))
-          const anoncredsW3cCredentialService = agentContext.dependencyManager.resolve<IAnonCredsW3cCredentialService>(
-            AnonCredsW3cCredentialServiceSymbol
-          )
-          const presentation = await anoncredsW3cCredentialService.createPresentation(agentContext, {
-            presentationDefinition,
-            presentationSubmission,
-            selectedCredentialRecords: presentationToCreate.verifiableCredentials.map((vc) => vc.credential),
-            challenge,
-          })
-          return {
-            ...presentation.toJSON(),
-            presentation_submission: presentationSubmission,
-          } as unknown as SphereonW3cVerifiablePresentation
-        }
 
-        if (!presentationToCreate.subjectIds) {
-          throw new DifPresentationExchangeError('Cannot create presentation for credentials without subject id')
-        }
-        // Determine a suitable verification method for the presentation
-        const verificationMethod = await this.getVerificationMethodForSubjectId(
-          agentContext,
-          presentationToCreate.subjectIds[0]
-        )
+      const signedPresentation = await this.w3cCredentialService.signPresentation(agentContext, {
+        format: ClaimFormat.LdpVp,
+        // TODO: we should move the check for which proof to use for a presentation to earlier
+        // as then we know when determining which VPs to submit already if the proof types are supported
+        // by the verifier, and we can then just add this to the vpToCreate interface
+        proofType: this.getProofTypeForLdpVc(agentContext, presentationDefinition, verificationMethod),
+        proofPurpose: new purposes.AuthenticationProofPurpose({ challenge, domain }),
+        verificationMethod: verificationMethod.id,
+        presentation: w3cPresentation,
+        challenge,
+        domain,
+      })
 
-        const w3cPresentation = JsonTransformer.fromJSON(presentationInput, W3cPresentation)
-        w3cPresentation.holder = verificationMethod.controller
-
-        const signedPresentation = await this.w3cCredentialService.signPresentation(agentContext, {
-          format: ClaimFormat.LdpVp,
-          // TODO: we should move the check for which proof to use for a presentation to earlier
-          // as then we know when determining which VPs to submit already if the proof types are supported
-          // by the verifier, and we can then just add this to the vpToCreate interface
-          proofType: this.getProofTypeForLdpVc(agentContext, presentationDefinition, verificationMethod),
-          proofPurpose: new purposes.AuthenticationProofPurpose({ challenge, domain }),
-          verificationMethod: verificationMethod.id,
-          presentation: w3cPresentation,
-          challenge,
-          domain,
-        })
-
-        return signedPresentation.encoded as W3CVerifiablePresentation
-      }
-      throw new DifPresentationExchangeError('Only JWT and JSON-LD credentials are supported for a single presentation')
+      return signedPresentation.encoded as W3CVerifiablePresentation
     }
   }
 
