@@ -39,13 +39,14 @@ type Scope = nock.Scope
 export async function setupCrlAgent(options?: {
   revocationCheck?: X509RevocationCheckOptions
   cache?: InMemoryLruCache
+  validitySkewSeconds?: number
 }): Promise<CrlTestAgent> {
   const cache = options?.cache ?? new InMemoryLruCache({ limit: 100 })
 
   const { config, modules, dependencies } = getAgentOptions(
     'X509 CRL',
     undefined,
-    {},
+    { validitySkewSeconds: options?.validitySkewSeconds },
     {
       x509: new X509Module({ revocationCheck: options?.revocationCheck }),
       cache: new CacheModule({ cache }),

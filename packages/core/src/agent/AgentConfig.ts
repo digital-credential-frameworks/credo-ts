@@ -1,8 +1,8 @@
-import { DEFAULT_SKEW_TIME } from '../crypto/jose/jwt/JwtPayload'
 import type { Logger } from '../logger'
 import { ConsoleLogger, LogLevel } from '../logger'
 import type { InitConfig } from '../types'
 import { type FetchLimits, fetchWithTimeout } from '../utils/fetch'
+import { DEFAULT_SKEW_TIME } from '../utils/timestamp'
 import type { AgentDependencies } from './AgentDependencies'
 
 export class AgentConfig {
