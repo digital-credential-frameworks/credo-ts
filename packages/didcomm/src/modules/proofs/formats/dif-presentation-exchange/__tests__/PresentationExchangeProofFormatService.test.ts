@@ -5,7 +5,6 @@ import {
   DifPresentationExchangeService,
 } from '../../../../../../../core/src/modules/dif-presentation-exchange'
 import {
-  AnonCredsW3cCredentialServiceSymbol,
   CREDENTIALS_CONTEXT_V1_URL,
   W3cCredentialRecord,
   W3cCredentialRepository,
@@ -207,7 +206,7 @@ describe('Presentation Exchange ProofFormatService', () => {
   })
 
   describe('Process Presentation', () => {
-    test('routes anoncreds W3C credential presentations through the anoncreds W3C credential service', async () => {
+    test('verifies anoncreds W3C credential presentations only with the anonCreds option', async () => {
       type ProcessPresentationOptions = Parameters<
         DidCommDifPresentationExchangeProofFormatService['processPresentation']
       >[1]
@@ -266,30 +265,30 @@ describe('Presentation Exchange ProofFormatService', () => {
         .spyOn(W3cCredentialService.prototype, 'verifyPresentation')
         .mockResolvedValue(successfulVerificationResult)
 
-      const originalResolve = agent.dependencyManager.resolve.bind(agent.dependencyManager)
       const anoncredsCredentialService = {
+        createPresentation: vi.fn(),
         verifyPresentation: vi.fn().mockResolvedValue(true),
       }
-      const resolveSpy = vi.spyOn(agent.dependencyManager, 'resolve').mockImplementation((token: unknown) => {
-        if (token === AnonCredsW3cCredentialServiceSymbol) {
-          return anoncredsCredentialService as never
-        }
-
-        return originalResolve(token as never)
-      })
+      const processPresentationOptions = {
+        requestAttachment: requestAttachment as ProcessPresentationOptions['requestAttachment'],
+        attachment: attachment as ProcessPresentationOptions['attachment'],
+        proofRecord: mockProofRecord(),
+      }
 
       try {
-        const result = await pexFormatService.processPresentation(agent.context, {
-          requestAttachment: requestAttachment as ProcessPresentationOptions['requestAttachment'],
-          attachment: attachment as ProcessPresentationOptions['attachment'],
-          proofRecord: mockProofRecord(),
+        const withAnonCreds = new DidCommDifPresentationExchangeProofFormatService({
+          anonCreds: anoncredsCredentialService,
         })
-
-        expect(result).toBe(true)
+        expect(await withAnonCreds.processPresentation(agent.context, processPresentationOptions)).toBe(true)
         expect(anoncredsCredentialService.verifyPresentation).toHaveBeenCalledTimes(1)
         expect(genericVerifySpy).not.toHaveBeenCalled()
+
+        // Without the anonCreds option the presentation is rejected, and neither verifier runs
+        anoncredsCredentialService.verifyPresentation.mockClear()
+        expect(await pexFormatService.processPresentation(agent.context, processPresentationOptions)).toBe(false)
+        expect(anoncredsCredentialService.verifyPresentation).not.toHaveBeenCalled()
+        expect(genericVerifySpy).not.toHaveBeenCalled()
       } finally {
-        resolveSpy.mockRestore()
         validatePresentationDefinitionSpy.mockRestore()
         validatePresentationSubmissionSpy.mockRestore()
         validatePresentationSpy.mockRestore()

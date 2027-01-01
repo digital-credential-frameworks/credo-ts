@@ -1,13 +1,8 @@
-import type { AgentContext } from '../../../agent/context'
-import type {
-  DifPresentationExchangeDefinition,
-  DifPresentationExchangeSubmission,
-} from '../../dif-presentation-exchange'
-import type { W3cJsonLdVerifiablePresentation } from '../linked-data-proofs/models/W3cJsonLdVerifiablePresentation'
-import type { W3cPresentation } from '../models'
-import type { W3cCredentialRecord } from '../repository'
-
-export const ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE = 'anoncreds-2023' as const
+import type { AgentContext } from '../../agent/context'
+import type { W3cJsonLdVerifiablePresentation } from '../vc/linked-data-proofs/models/W3cJsonLdVerifiablePresentation'
+import type { W3cPresentation } from '../vc/models'
+import type { W3cCredentialRecord } from '../vc/repository'
+import type { DifPresentationExchangeDefinition, DifPresentationExchangeSubmission } from './models'
 
 export interface AnonCredsW3cCredentialCreatePresentation {
   selectedCredentialRecords: W3cCredentialRecord[]
@@ -23,11 +18,9 @@ export interface AnonCredsW3cCredentialVerifyPresentation {
   challenge: string
 }
 
-export const AnonCredsW3cCredentialServiceSymbol = Symbol('AnonCredsW3cCredentialService')
-
 /**
- * We keep this standalone and don't integrate it with for example the SignatureSuiteRegistry
- * due to its unique properties, in order to not pollute the existing apis.
+ * Presents and verifies AnonCreds credentials as W3C presentations for DIF Presentation Exchange.
+ * Pass an implementation as the `anonCreds` option to opt in.
  */
 export interface IAnonCredsW3cCredentialService {
   createPresentation(

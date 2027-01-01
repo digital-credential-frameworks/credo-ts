@@ -40,7 +40,7 @@ import type {
   RegisterRevocationStatusListReturnStateFinished,
   RegisterSchemaReturnStateFinished,
 } from '../src'
-import { AnonCredsModule } from '../src'
+import { AnonCredsModule, AnonCredsW3cCredentialService } from '../src'
 import type { AnonCredsDidCommOfferCredentialFormat } from '../src/didcomm'
 import {
   AnonCredsDidCommCredentialFormatService,
@@ -85,7 +85,9 @@ export const getAnonCredsModules = ({
   const anonCredsCredentialFormatService = new AnonCredsDidCommCredentialFormatService()
   const anonCredsRevocationNotificationFormatService = new AnonCredsDidCommRevocationNotificationFormatService()
   const anonCredsProofFormatService = new AnonCredsDidCommProofFormatService()
-  const presentationExchangeProofFormatService = new DidCommDifPresentationExchangeProofFormatService()
+  const presentationExchangeProofFormatService = new DidCommDifPresentationExchangeProofFormatService({
+    anonCreds: new AnonCredsW3cCredentialService(),
+  })
 
   const modules = {
     didcomm: new DidCommModule({

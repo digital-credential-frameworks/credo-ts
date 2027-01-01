@@ -2,6 +2,8 @@ import { IsEnum, IsOptional, IsString } from 'class-validator'
 
 import { IsUri } from '../../../utils/validators'
 
+export const ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE = 'anoncreds-2023' as const
+
 export interface AnonCredsW3cCredentialProofOptions {
   type: string
   cryptosuite: string

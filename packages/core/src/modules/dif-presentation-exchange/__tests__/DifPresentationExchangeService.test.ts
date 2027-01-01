@@ -37,6 +37,7 @@ import {
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../../vc/linked-data-proofs/signature-suites'
 import { DifPresentationExchangeError } from '../DifPresentationExchangeError'
 import { DifPresentationExchangeService } from '../DifPresentationExchangeService'
+import type { IAnonCredsW3cCredentialService } from '../IAnonCredsW3cCredentialService'
 import type { DifPresentationExchangeDefinitionV2 } from '../models'
 
 const agentContext = getAgentContext({
@@ -105,7 +106,7 @@ const degreeDefinition: DifPresentationExchangeDefinitionV2 = {
   ],
 }
 
-const pexService = new DifPresentationExchangeService(agentContext.dependencyManager.resolve(W3cCredentialService))
+const pexService = new DifPresentationExchangeService()
 
 const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
   id: '1ad8ea6e-ec51-4e14-b316-dd76a6275480',
@@ -292,6 +293,78 @@ describe('DifPresentationExchangeService', () => {
         requirement.submissionEntry.flatMap((entry) => entry.verifiableCredentials)
       )
     ).toEqual([])
+  })
+
+  describe('AnonCreds credentials', () => {
+    const anonCredsCredentialRecord = W3cCredentialRecord.fromCredential(
+      JsonTransformer.fromJSON(
+        {
+          '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/data-integrity/v2'],
+          type: ['VerifiableCredential'],
+          issuer: 'did:example:anoncreds-issuer',
+          issuanceDate: '2025-01-01T00:00:00Z',
+          credentialSubject: { id: 'did:example:holder' },
+          proof: {
+            type: 'DataIntegrityProof',
+            cryptosuite: 'anoncreds-2023',
+            proofPurpose: 'assertionMethod',
+            verificationMethod: 'did:example:anoncreds-issuer#keys-1',
+            proofValue: 'zProofValue',
+          },
+        },
+        W3cJsonLdVerifiableCredential
+      )
+    )
+    const anonCredsDefinition: DifPresentationExchangeDefinitionV2 = {
+      id: 'anoncreds-definition',
+      input_descriptors: [
+        {
+          id: 'anoncreds',
+          constraints: {
+            fields: [{ path: ['$.issuer'], filter: { type: 'string', const: 'did:example:anoncreds-issuer' } }],
+          },
+        },
+      ],
+    }
+    // pex selects credentials without calling the AnonCreds service
+    const pexServiceWithAnonCreds = new DifPresentationExchangeService({
+      anonCreds: {} as IAnonCredsW3cCredentialService,
+    })
+
+    beforeAll(async () => {
+      await w3cCredentialRepository.save(agentContext, anonCredsCredentialRecord)
+    })
+
+    afterAll(async () => {
+      await w3cCredentialRepository.delete(agentContext, anonCredsCredentialRecord)
+    })
+
+    test('are offered only with the anonCreds option', async () => {
+      const withoutOption = await pexService.getCredentialsForRequest(agentContext, anonCredsDefinition)
+      expect(withoutOption.areRequirementsSatisfied).toBe(false)
+      expect(withoutOption.requirements[0].submissionEntry[0].verifiableCredentials).toEqual([])
+
+      const withOption = await pexServiceWithAnonCreds.getCredentialsForRequest(agentContext, anonCredsDefinition)
+      expect(withOption.areRequirementsSatisfied).toBe(true)
+      expect(withOption.requirements[0].submissionEntry[0].verifiableCredentials).toEqual([
+        {
+          claimFormat: ClaimFormat.LdpVc,
+          credentialRecord: expect.objectContaining({ id: anonCredsCredentialRecord.id }),
+        },
+      ])
+    })
+
+    test('cannot be presented without the anonCreds option', async () => {
+      await expect(
+        pexService.createPresentation(agentContext, {
+          presentationDefinition: anonCredsDefinition,
+          credentialsForInputDescriptor: {
+            anoncreds: [{ claimFormat: ClaimFormat.LdpVc, credentialRecord: anonCredsCredentialRecord }],
+          },
+          challenge: 'challenge',
+        })
+      ).rejects.toThrow('AnonCreds credentials can only be presented with the anonCreds option')
+    })
   })
 
   test('selects the anoncreds W3C credential only for LDP presentations', () => {

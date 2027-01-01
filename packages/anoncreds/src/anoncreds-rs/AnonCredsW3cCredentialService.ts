@@ -14,7 +14,6 @@ import {
   CredoError,
   deepEquality,
   Hasher,
-  injectable,
   JsonTransformer,
   TypedArrayEncoder,
 } from '@credo-ts/core'
@@ -34,7 +33,10 @@ import { getW3cAnonCredsCredentialMetadata } from './utils'
 
 export type PathComponent = string | number
 
-@injectable()
+/**
+ * Presents and verifies AnonCreds credentials as W3C presentations for DIF Presentation Exchange. Pass an instance
+ * as the `anonCreds` option of the DIF Presentation Exchange proof format to opt in.
+ */
 export class AnonCredsW3cCredentialService implements IAnonCredsW3cCredentialService {
   private getDataIntegrityProof(credential: W3cJsonLdVerifiableCredential) {
     const cryptosuite = ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE
