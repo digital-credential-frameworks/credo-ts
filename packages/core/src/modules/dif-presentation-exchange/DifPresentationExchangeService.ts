@@ -56,6 +56,7 @@ import {
 
 /**
  * @todo create a public api for using dif presentation exchange
+ * @deprecated Moves to the `@credo-ts/didcomm-presentation-exchange` package in 0.8.
  */
 @injectable()
 export class DifPresentationExchangeService {

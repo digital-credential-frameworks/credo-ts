@@ -55,6 +55,11 @@ const PRESENTATION_EXCHANGE_PRESENTATION_PROPOSAL = 'dif/presentation-exchange/d
 const PRESENTATION_EXCHANGE_PRESENTATION_REQUEST = 'dif/presentation-exchange/definitions@v1.0'
 const PRESENTATION_EXCHANGE_PRESENTATION = 'dif/presentation-exchange/submission@v1.0'
 
+/**
+ * @deprecated Moves to the `@credo-ts/didcomm-presentation-exchange` package in 0.8, where the DCQL proof format is the
+ * bundled route for `ldp_vc`, `dc+sd-jwt` and `vc+sd-jwt` credentials, and the AnonCreds proof format (RFC 0771) the
+ * route for AnonCreds credentials.
+ */
 export class DidCommDifPresentationExchangeProofFormatService
   implements DidCommProofFormatService<DidCommDifPresentationExchangeProofFormat>
 {

@@ -23,11 +23,18 @@ export interface AnonCredsW3cCredentialVerifyPresentation {
   challenge: string
 }
 
+/**
+ * @deprecated Removed in 0.8. To present AnonCreds credentials over Presentation Exchange, pass the `AnonCredsW3cCredentialService`
+ * of `@credo-ts/didcomm-presentation-exchange/anoncreds` as the `anonCreds` option of its proof format.
+ */
 export const AnonCredsW3cCredentialServiceSymbol = Symbol('AnonCredsW3cCredentialService')
 
 /**
  * We keep this standalone and don't integrate it with for example the SignatureSuiteRegistry
  * due to its unique properties, in order to not pollute the existing apis.
+ *
+ * @deprecated Removed in 0.8. To present AnonCreds credentials over Presentation Exchange, pass the `AnonCredsW3cCredentialService`
+ * of `@credo-ts/didcomm-presentation-exchange/anoncreds` as the `anonCreds` option of its proof format.
  */
 export interface IAnonCredsW3cCredentialService {
   createPresentation(
