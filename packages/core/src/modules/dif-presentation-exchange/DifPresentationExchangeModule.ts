@@ -11,6 +11,6 @@ export class DifPresentationExchangeModule implements Module {
    */
   public register(dependencyManager: DependencyManager) {
     // service
-    dependencyManager.registerSingleton(DifPresentationExchangeService)
+    dependencyManager.registerInstance(DifPresentationExchangeService, new DifPresentationExchangeService())
   }
 }

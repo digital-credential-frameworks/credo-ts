@@ -1,11 +1,6 @@
 import 'reflect-metadata'
 
-export {
-  ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE,
-  AnonCredsW3cCredentialProof,
-  AnonCredsW3cCredentialServiceSymbol,
-  type IAnonCredsW3cCredentialService,
-} from '@credo-ts/core'
+export { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE, AnonCredsW3cCredentialProof } from '@credo-ts/core'
 export { AnonCredsApi } from './AnonCredsApi'
 export * from './AnonCredsApiOptions'
 export { AnonCredsModule } from './AnonCredsModule'
@@ -14,6 +9,8 @@ export {
   type AnonCredsModuleConfigOptions,
   type NativeAnoncredsLike,
 } from './AnonCredsModuleConfig'
+export { AnonCredsW3cCredentialService } from './anoncreds-rs/AnonCredsW3cCredentialService'
+export { getW3cAnonCredsCredentialMetadata } from './anoncreds-rs/utils'
 export * from './error'
 export * from './models'
 export * from './repository'
@@ -22,9 +19,11 @@ export type { AnonCredsMigrationProvider } from './updates/AnonCredsMigrationPro
 export { type AnonCredsCredentialMetadata, type AnonCredsCredentialValue, dateToTimestamp } from './utils'
 export {
   fetchCredentialDefinition,
+  fetchCredentialDefinitions,
   fetchRevocationRegistryDefinition,
   fetchRevocationStatusList,
   fetchSchema,
+  fetchSchemas,
 } from './utils/anonCredsObjects'
 export { getCredentialsForAnonCredsProofRequest } from './utils/getCredentialsForAnonCredsRequest'
 export { storeLinkSecret } from './utils/linkSecret'

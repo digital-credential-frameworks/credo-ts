@@ -10,7 +10,6 @@ import type {
 } from '@credo-ts/core'
 import {
   ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE,
-  AnonCredsW3cCredentialServiceSymbol,
   ClaimFormat,
   CredoError,
   DifPresentationExchangeService,
@@ -50,13 +49,25 @@ const PRESENTATION_EXCHANGE_PRESENTATION_PROPOSAL = 'dif/presentation-exchange/d
 const PRESENTATION_EXCHANGE_PRESENTATION_REQUEST = 'dif/presentation-exchange/definitions@v1.0'
 const PRESENTATION_EXCHANGE_PRESENTATION = 'dif/presentation-exchange/submission@v1.0'
 
+export interface DidCommDifPresentationExchangeProofFormatServiceOptions {
+  /**
+   * Presents and verifies AnonCreds credentials as W3C presentations. Without it, AnonCreds credentials are not
+   * offered for a request, and a presentation of them is rejected. RFC 0771 presents them either way.
+   */
+  anonCreds?: IAnonCredsW3cCredentialService
+}
+
 export class DidCommDifPresentationExchangeProofFormatService
   implements DidCommProofFormatService<DidCommDifPresentationExchangeProofFormat>
 {
   public readonly formatKey = 'presentationExchange' as const
 
-  private presentationExchangeService(agentContext: AgentContext) {
-    return agentContext.dependencyManager.resolve(DifPresentationExchangeService)
+  private readonly anonCreds?: IAnonCredsW3cCredentialService
+  private readonly presentationExchangeService: DifPresentationExchangeService
+
+  public constructor(options: DidCommDifPresentationExchangeProofFormatServiceOptions = {}) {
+    this.anonCreds = options.anonCreds
+    this.presentationExchangeService = new DifPresentationExchangeService({ anonCreds: options.anonCreds })
   }
 
   public supportsFormat(formatIdentifier: string): boolean {
@@ -71,8 +82,6 @@ export class DidCommDifPresentationExchangeProofFormatService
     agentContext: AgentContext,
     { proofFormats, attachmentId }: DidCommProofFormatCreateProposalOptions<DidCommDifPresentationExchangeProofFormat>
   ): Promise<DidCommProofFormatCreateReturn> {
-    const ps = this.presentationExchangeService(agentContext)
-
     const pexFormat = proofFormats.presentationExchange
     if (!pexFormat) {
       throw new CredoError('Missing Presentation Exchange format in create proposal attachment format')
@@ -80,7 +89,7 @@ export class DidCommDifPresentationExchangeProofFormatService
 
     const { presentationDefinition } = pexFormat
 
-    ps.validatePresentationDefinition(presentationDefinition)
+    this.presentationExchangeService.validatePresentationDefinition(presentationDefinition)
 
     const format = new DidCommProofFormatSpec({ format: PRESENTATION_EXCHANGE_PRESENTATION_PROPOSAL, attachmentId })
 
@@ -93,9 +102,8 @@ export class DidCommDifPresentationExchangeProofFormatService
     agentContext: AgentContext,
     { attachment }: DidCommProofFormatProcessOptions
   ): Promise<void> {
-    const ps = this.presentationExchangeService(agentContext)
     const proposal = attachment.getDataAsJson<DifPresentationExchangeProposal>()
-    ps.validatePresentationDefinition(proposal)
+    this.presentationExchangeService.validatePresentationDefinition(proposal)
   }
 
   public async acceptProposal(
@@ -106,8 +114,6 @@ export class DidCommDifPresentationExchangeProofFormatService
       proofFormats,
     }: DidCommProofFormatAcceptProposalOptions<DidCommDifPresentationExchangeProofFormat>
   ): Promise<DidCommProofFormatCreateReturn> {
-    const ps = this.presentationExchangeService(agentContext)
-
     const presentationExchangeFormat = proofFormats?.presentationExchange
 
     const format = new DidCommProofFormatSpec({
@@ -116,7 +122,7 @@ export class DidCommDifPresentationExchangeProofFormatService
     })
 
     const presentationDefinition = proposalAttachment.getDataAsJson<DifPresentationExchangeProposal>()
-    ps.validatePresentationDefinition(presentationDefinition)
+    this.presentationExchangeService.validatePresentationDefinition(presentationDefinition)
 
     const kms = agentContext.resolve(Kms.KeyManagementApi)
     const attachment = this.getFormatData(
@@ -140,8 +146,6 @@ export class DidCommDifPresentationExchangeProofFormatService
     agentContext: AgentContext,
     { attachmentId, proofFormats }: DidCommFormatCreateRequestOptions<DidCommDifPresentationExchangeProofFormat>
   ): Promise<DidCommProofFormatCreateReturn> {
-    const ps = this.presentationExchangeService(agentContext)
-
     const presentationExchangeFormat = proofFormats.presentationExchange
     if (!presentationExchangeFormat) {
       throw Error('Missing presentation exchange format in create request attachment format')
@@ -149,7 +153,7 @@ export class DidCommDifPresentationExchangeProofFormatService
 
     const { presentationDefinition, options } = presentationExchangeFormat
 
-    ps.validatePresentationDefinition(presentationDefinition)
+    this.presentationExchangeService.validatePresentationDefinition(presentationDefinition)
 
     const format = new DidCommProofFormatSpec({
       format: PRESENTATION_EXCHANGE_PRESENTATION_REQUEST,
@@ -176,10 +180,9 @@ export class DidCommDifPresentationExchangeProofFormatService
     agentContext: AgentContext,
     { attachment }: DidCommProofFormatProcessOptions
   ): Promise<void> {
-    const ps = this.presentationExchangeService(agentContext)
     const { presentation_definition: presentationDefinition } =
       attachment.getDataAsJson<DifPresentationExchangeRequest>()
-    ps.validatePresentationDefinition(presentationDefinition)
+    this.presentationExchangeService.validatePresentationDefinition(presentationDefinition)
   }
 
   public async acceptRequest(
@@ -190,8 +193,6 @@ export class DidCommDifPresentationExchangeProofFormatService
       proofFormats,
     }: DidCommProofFormatAcceptRequestOptions<DidCommDifPresentationExchangeProofFormat>
   ): Promise<DidCommProofFormatCreateReturn> {
-    const ps = this.presentationExchangeService(agentContext)
-
     const format = new DidCommProofFormatSpec({
       format: PRESENTATION_EXCHANGE_PRESENTATION,
       attachmentId,
@@ -204,12 +205,15 @@ export class DidCommDifPresentationExchangeProofFormatService
     if (proofFormats?.presentationExchange?.credentials) {
       credentials = proofFormats.presentationExchange.credentials
     } else {
-      const credentialsForRequest = await ps.getCredentialsForRequest(agentContext, presentationDefinition)
-      credentials = ps.selectCredentialsForRequest(credentialsForRequest)
+      const credentialsForRequest = await this.presentationExchangeService.getCredentialsForRequest(
+        agentContext,
+        presentationDefinition
+      )
+      credentials = this.presentationExchangeService.selectCredentialsForRequest(credentialsForRequest)
     }
 
     const kms = agentContext.resolve(Kms.KeyManagementApi)
-    const { verifiablePresentation } = await ps.createPresentation(agentContext, {
+    const { verifiablePresentation } = await this.presentationExchangeService.createPresentation(agentContext, {
       presentationDefinition,
       credentialsForInputDescriptor: credentials,
       challenge: options?.challenge ?? TypedArrayEncoder.toBase64Url(kms.randomBytes({ length: 32 })),
@@ -238,7 +242,6 @@ export class DidCommDifPresentationExchangeProofFormatService
     agentContext: AgentContext,
     { requestAttachment, attachment, proofRecord }: DidCommProofFormatProcessPresentationOptions
   ): Promise<boolean> {
-    const ps = this.presentationExchangeService(agentContext)
     const w3cCredentialService = agentContext.dependencyManager.resolve(W3cCredentialService)
 
     const request = requestAttachment.getDataAsJson<DifPresentationExchangeRequest>()
@@ -277,9 +280,9 @@ export class DidCommDifPresentationExchangeProofFormatService
     }
 
     try {
-      ps.validatePresentationDefinition(request.presentation_definition)
-      ps.validatePresentationSubmission(jsonPresentation.presentation_submission)
-      ps.validatePresentation(request.presentation_definition, parsedPresentation)
+      this.presentationExchangeService.validatePresentationDefinition(request.presentation_definition)
+      this.presentationExchangeService.validatePresentationSubmission(jsonPresentation.presentation_submission)
+      this.presentationExchangeService.validatePresentation(request.presentation_definition, parsedPresentation)
 
       let verificationResult: W3cVerifyPresentationResult
 
@@ -293,11 +296,21 @@ export class DidCommDifPresentationExchangeProofFormatService
           domain: request.options.domain,
         })
       } else if (parsedPresentation.claimFormat === ClaimFormat.LdpVp) {
-        if (this.shouldVerifyWithAnonCredsW3cService(parsedPresentation, jsonPresentation.presentation_submission)) {
-          const anoncredsW3cCredentialService = agentContext.dependencyManager.resolve<IAnonCredsW3cCredentialService>(
-            AnonCredsW3cCredentialServiceSymbol
+        if (
+          !this.anonCreds &&
+          parsedPresentation.anonCredsW3cCredentialCryptosuites.includes(ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE)
+        ) {
+          agentContext.config.logger.error(
+            'Received an AnonCreds presentation in PEX proof format, but the format has no anonCreds option.'
           )
-          const proofVerificationResult = await anoncredsW3cCredentialService.verifyPresentation(agentContext, {
+          return false
+        }
+
+        if (
+          this.anonCreds &&
+          this.shouldVerifyWithAnonCredsW3cService(parsedPresentation, jsonPresentation.presentation_submission)
+        ) {
+          const proofVerificationResult = await this.anonCreds.verifyPresentation(agentContext, {
             presentation: parsedPresentation as W3cJsonLdVerifiablePresentation,
             presentationDefinition: request.presentation_definition,
             presentationSubmission: jsonPresentation.presentation_submission,
@@ -350,13 +363,15 @@ export class DidCommDifPresentationExchangeProofFormatService
     agentContext: AgentContext,
     { requestAttachment }: DidCommProofFormatGetCredentialsForRequestOptions<DidCommDifPresentationExchangeProofFormat>
   ) {
-    const ps = this.presentationExchangeService(agentContext)
     const { presentation_definition: presentationDefinition } =
       requestAttachment.getDataAsJson<DifPresentationExchangeRequest>()
 
-    ps.validatePresentationDefinition(presentationDefinition)
+    this.presentationExchangeService.validatePresentationDefinition(presentationDefinition)
 
-    const presentationSubmission = await ps.getCredentialsForRequest(agentContext, presentationDefinition)
+    const presentationSubmission = await this.presentationExchangeService.getCredentialsForRequest(
+      agentContext,
+      presentationDefinition
+    )
     return presentationSubmission
   }
 
@@ -366,12 +381,14 @@ export class DidCommDifPresentationExchangeProofFormatService
       requestAttachment,
     }: DidCommProofFormatSelectCredentialsForRequestOptions<DidCommDifPresentationExchangeProofFormat>
   ) {
-    const ps = this.presentationExchangeService(agentContext)
     const { presentation_definition: presentationDefinition } =
       requestAttachment.getDataAsJson<DifPresentationExchangeRequest>()
 
-    const credentialsForRequest = await ps.getCredentialsForRequest(agentContext, presentationDefinition)
-    return { credentials: ps.selectCredentialsForRequest(credentialsForRequest) }
+    const credentialsForRequest = await this.presentationExchangeService.getCredentialsForRequest(
+      agentContext,
+      presentationDefinition
+    )
+    return { credentials: this.presentationExchangeService.selectCredentialsForRequest(credentialsForRequest) }
   }
 
   public async shouldAutoRespondToProposal(

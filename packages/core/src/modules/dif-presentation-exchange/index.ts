@@ -1,4 +1,5 @@
 export * from './DifPresentationExchangeError'
 export * from './DifPresentationExchangeModule'
 export * from './DifPresentationExchangeService'
+export * from './IAnonCredsW3cCredentialService'
 export * from './models'

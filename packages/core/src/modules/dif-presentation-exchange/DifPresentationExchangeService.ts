@@ -12,7 +12,6 @@ import type {
 } from '@sphereon/ssi-types'
 import type { AgentContext } from '../../agent'
 import { CredoError } from '../../error'
-import { injectable } from '../../plugins'
 import type { Query } from '../../storage/StorageService'
 import { JsonTransformer } from '../../utils'
 import type { VerificationMethod } from '../dids'
@@ -28,13 +27,10 @@ import {
   W3cJwtVerifiablePresentation,
   W3cPresentation,
 } from '../vc'
-import type { IAnonCredsW3cCredentialService } from '../vc/anoncreds-w3c-credential'
-import {
-  ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE,
-  AnonCredsW3cCredentialServiceSymbol,
-} from '../vc/anoncreds-w3c-credential'
+import { ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE } from '../vc/anoncreds-w3c-credential'
 import { purposes } from '../vc/linked-data-proofs/adapters/jsonld-signatures-adapter'
 import { DifPresentationExchangeError } from './DifPresentationExchangeError'
+import type { IAnonCredsW3cCredentialService } from './IAnonCredsW3cCredentialService'
 import type {
   DifPexCredentialsForRequest,
   DifPexInputDescriptorToCredentials,
@@ -52,21 +48,34 @@ interface PresentationToCreate {
   verifiableCredentials: Array<{ credential: W3cCredentialRecord; inputDescriptorId: string }>
 }
 
+export interface DifPresentationExchangeServiceOptions {
+  /**
+   * Presents and verifies AnonCreds credentials as W3C presentations. Without it, stored AnonCreds credentials are
+   * not offered for a presentation definition and cannot be presented.
+   */
+  anonCreds?: IAnonCredsW3cCredentialService
+}
+
 /**
  * @todo create a public api for using dif presentation exchange
  */
-@injectable()
 export class DifPresentationExchangeService {
   private pex = new PEX()
 
-  public constructor(private w3cCredentialService: W3cCredentialService) {}
+  public constructor(private options: DifPresentationExchangeServiceOptions = {}) {}
 
   public async getCredentialsForRequest(
     agentContext: AgentContext,
     presentationDefinition: DifPresentationExchangeDefinition
   ): Promise<DifPexCredentialsForRequest> {
     const credentialRecords = await this.queryCredentialForPresentationDefinition(agentContext, presentationDefinition)
-    return getCredentialsForRequest(this.pex, presentationDefinition, credentialRecords)
+    const presentableCredentialRecords = this.options.anonCreds
+      ? credentialRecords
+      : credentialRecords.filter(({ firstCredential }) => {
+          if (firstCredential.claimFormat !== ClaimFormat.LdpVc) return true
+          return !firstCredential.anonCredsW3cCredentialCryptosuites.includes(ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE)
+        })
+    return getCredentialsForRequest(this.pex, presentationDefinition, presentableCredentialRecords)
   }
 
   /**
@@ -132,7 +141,9 @@ export class DifPresentationExchangeService {
       presentationDefinition,
       presentation.encoded as SphereonOriginalVerifiablePresentation,
       {
-        limitDisclosureSignatureSuites: ['DataIntegrityProof.anoncreds-2023'],
+        ...(this.options.anonCreds && {
+          limitDisclosureSignatureSuites: [`DataIntegrityProof.${ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE}`],
+        }),
         ...(jwtVpSubmission && {
           presentationSubmission: {
             ...jwtVpSubmission,
@@ -227,7 +238,14 @@ export class DifPresentationExchangeService {
       ({ credential }) => credential.encoded as SphereonOriginalVerifiableCredential
     )
 
-    const extraProofOptions = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
+    const signWithAnonCreds = this.shouldSignWithAnonCredsW3cService(presentationToCreate)
+    if (signWithAnonCreds && !this.options.anonCreds) {
+      throw new DifPresentationExchangeError(
+        'AnonCreds credentials can only be presented with the anonCreds option of DIF Presentation Exchange'
+      )
+    }
+
+    const extraProofOptions = signWithAnonCreds
       ? {
           typeSupportsSelectiveDisclosure: true,
           type: `DataIntegrityProof.${ANONCREDS_W3C_CREDENTIAL_CRYPTOSUITE}`,
@@ -436,7 +454,9 @@ export class DifPresentationExchangeService {
         throw new CredoError('challenge MUST be provided when signing a Verifiable Presentation')
       }
 
+      const anonCreds = this.options.anonCreds
       if (
+        anonCreds &&
         presentationToCreate.claimFormat === ClaimFormat.LdpVp &&
         this.shouldSignWithAnonCredsW3cService(presentationToCreate, presentationSubmission)
       ) {
@@ -445,10 +465,7 @@ export class DifPresentationExchangeService {
           ...descriptor,
           format: 'di_vp',
         }))
-        const anoncredsW3cCredentialService = agentContext.dependencyManager.resolve<IAnonCredsW3cCredentialService>(
-          AnonCredsW3cCredentialServiceSymbol
-        )
-        const presentation = await anoncredsW3cCredentialService.createPresentation(agentContext, {
+        const presentation = await anonCreds.createPresentation(agentContext, {
           presentationDefinition,
           presentationSubmission,
           selectedCredentialRecords: presentationToCreate.verifiableCredentials.map((vc) => vc.credential),
@@ -472,8 +489,9 @@ export class DifPresentationExchangeService {
       const w3cPresentation = JsonTransformer.fromJSON(presentationInput, W3cPresentation)
       w3cPresentation.holder = verificationMethod.controller
 
+      const w3cCredentialService = agentContext.dependencyManager.resolve(W3cCredentialService)
       if (presentationToCreate.claimFormat === ClaimFormat.JwtVp) {
-        const signedPresentation = await this.w3cCredentialService.signPresentation<ClaimFormat.JwtVp>(agentContext, {
+        const signedPresentation = await w3cCredentialService.signPresentation<ClaimFormat.JwtVp>(agentContext, {
           format: ClaimFormat.JwtVp,
           alg: this.getSigningAlgorithmForJwtVc(presentationDefinition, verificationMethod),
           verificationMethod: verificationMethod.id,
@@ -485,7 +503,7 @@ export class DifPresentationExchangeService {
         return signedPresentation.encoded as W3CVerifiablePresentation
       }
 
-      const signedPresentation = await this.w3cCredentialService.signPresentation(agentContext, {
+      const signedPresentation = await w3cCredentialService.signPresentation(agentContext, {
         format: ClaimFormat.LdpVp,
         // TODO: we should move the check for which proof to use for a presentation to earlier
         // as then we know when determining which VPs to submit already if the proof types are supported
