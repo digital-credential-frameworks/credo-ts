@@ -1,4 +1,4 @@
-import type { AgentContext } from '@credo-ts/core'
+import type { AgentContext, DidDocument } from '@credo-ts/core'
 import {
   ClaimFormat,
   CredoError,
@@ -306,9 +306,20 @@ export class DidCommJsonLdCredentialFormatService
     // actually gets the key type(s)
     const keyType = w3cJsonLdCredentialService.getVerificationMethodTypesByProofType(proofType)
 
-    const verificationMethod = issuerDidDocument
-      .findVerificationMethodsByPurpose(['assertionMethod', 'verificationMethod'])
-      .find((method) => keyType.includes(method.type))
+    const findVerificationMethod = (didDocument: DidDocument) =>
+      didDocument
+        .findVerificationMethodsByPurpose(['assertionMethod', 'verificationMethod'])
+        .find((method) => keyType.includes(method.type))
+
+    let verificationMethod = findVerificationMethod(issuerDidDocument)
+    if (!verificationMethod && keyType.length > 0) {
+      // A did method that leaves the method type to the resolver (did:key) can give the key in the type the proof
+      // type requires
+      const { didDocument } = await didResolver.resolve(agentContext, credential.issuerId, {
+        publicKeyFormat: keyType[0],
+      })
+      verificationMethod = didDocument ? findVerificationMethod(didDocument) : undefined
+    }
 
     if (!verificationMethod) {
       throw new W3cJsonLdCredentialSigningNotSupportedError(

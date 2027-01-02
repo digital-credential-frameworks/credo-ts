@@ -13,7 +13,7 @@ const jsonldWithHasValue = jsonld as typeof jsonld & {
 
 type Ed25519Signature2020Options = Pick<
   JwsLinkedDataSignatureOptions,
-  'key' | 'proof' | 'date' | 'useNativeCanonize' | 'LDKeyClass'
+  'key' | 'proof' | 'date' | 'useNativeCanonize' | 'LDKeyClass' | 'verificationMethodDocumentLoader'
 >
 
 export class Ed25519Signature2020 extends JwsLinkedDataSignature {
@@ -58,6 +58,7 @@ export class Ed25519Signature2020 extends JwsLinkedDataSignature {
       proof: options.proof,
       date: options.date,
       useNativeCanonize: options.useNativeCanonize,
+      verificationMethodDocumentLoader: options.verificationMethodDocumentLoader,
     })
     this.requiredKeyType = 'Ed25519VerificationKey2020'
   }

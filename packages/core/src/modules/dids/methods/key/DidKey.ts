@@ -1,5 +1,5 @@
 import { PublicJwk } from '../../../kms'
-import { getDidDocumentForPublicJwk } from '../../domain/keyDidDocument'
+import { getDidDocumentForPublicJwk, getPublicKeyFormatsForPublicJwk } from '../../domain/keyDidDocument'
 import { parseDid } from '../../domain/parse'
 
 export class DidKey {
@@ -22,5 +22,18 @@ export class DidKey {
 
   public get didDocument() {
     return getDidDocumentForPublicJwk(this.did, this.publicJwk)
+  }
+
+  /**
+   * The did document with the key expressed as the given verification method type, see
+   * {@link getPublicKeyFormatsForPublicJwk}. The default type when omitted.
+   */
+  public getDidDocument({ publicKeyFormat }: { publicKeyFormat?: string } = {}) {
+    return getDidDocumentForPublicJwk(this.did, this.publicJwk, publicKeyFormat)
+  }
+
+  /** The verification method types the key of this did:key can be resolved as, the default first. */
+  public get publicKeyFormats() {
+    return getPublicKeyFormatsForPublicJwk(this.publicJwk)
   }
 }

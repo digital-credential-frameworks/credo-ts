@@ -19,9 +19,18 @@ export interface JwsLinkedDataSignatureOptions {
   date?: string
   contextUrl: string
   useNativeCanonize?: boolean
+
+  /**
+   * Loads the verification method of a proof to verify, in place of the document loader of the verify call. It lets
+   * the DID be resolved in the form the suite requires (the `publicKeyFormat` resolution option); the method is still
+   * checked with {@link JwsLinkedDataSignature.assertVerificationMethod}.
+   */
+  verificationMethodDocumentLoader?: DocumentLoader
 }
 
 export class JwsLinkedDataSignature extends LinkedDataSignature {
+  private readonly verificationMethodDocumentLoader?: DocumentLoader
+
   /**
    * @param options - Options hashmap.
    * @param options.type - Provided by subclass.
@@ -48,6 +57,8 @@ export class JwsLinkedDataSignature extends LinkedDataSignature {
    *   `sign()` operation.
    * @param [options.useNativeCanonize] - Whether to use a native
    *   canonize algorithm.
+   * @param [options.verificationMethodDocumentLoader] - Loads the
+   *   verification method of a proof to verify.
    */
   public constructor(options: JwsLinkedDataSignatureOptions) {
     super({
@@ -62,6 +73,7 @@ export class JwsLinkedDataSignature extends LinkedDataSignature {
       useNativeCanonize: options.useNativeCanonize,
     })
     this.alg = options.algorithm
+    this.verificationMethodDocumentLoader = options.verificationMethodDocumentLoader
   }
 
   /**
@@ -202,11 +214,12 @@ export class JwsLinkedDataSignature extends LinkedDataSignature {
       throw new Error('No "verificationMethod" found in proof.')
     }
 
-    if (!options.documentLoader) {
+    const documentLoader = this.verificationMethodDocumentLoader ?? options.documentLoader
+    if (!documentLoader) {
       throw new CredoError('Missing custom document loader. This is required for resolving verification methods.')
     }
 
-    const { document } = await options.documentLoader(verificationMethod)
+    const { document } = await documentLoader(verificationMethod)
 
     verificationMethod = typeof document === 'string' ? JSON.parse(document) : document
 
