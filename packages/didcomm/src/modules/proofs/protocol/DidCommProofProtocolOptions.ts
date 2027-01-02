@@ -21,15 +21,15 @@ import type { DidCommProofProtocol } from './DidCommProofProtocol'
  * @example
  * ```
  *
- * type RequestFormatData = ProofFormatDataMessagePayload<[IndyProofFormat, PresentationExchangeProofFormat], 'createRequest'>
+ * type RequestFormatData = ProofFormatDataMessagePayload<[IndyProofFormat, DidCommDcqlProofFormat], 'createRequest'>
  *
  * // equal to
  * type RequestFormatData = {
  *  indy: {
  *   // ... payload for indy proof request attachment as defined in RFC 0592 ...
  *  },
- *  presentationExchange: {
- *   // ... payload for presentation exchange request attachment as defined in RFC 0510 ...
+ *  dcql: {
+ *   // ... payload for the dcql request attachment ...
  *  }
  * }
  * ```

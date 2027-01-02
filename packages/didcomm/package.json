@@ -39,9 +39,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@animo-id/pex": "catalog:",
     "@askar-ts/nodejs": "catalog:",
-    "@sphereon/pex-models": "catalog:",
     "@types/luxon": "^3.7.6",
     "reflect-metadata": "catalog:",
     "typescript": "catalog:"

@@ -47,7 +47,6 @@ export {
   isShortFormDidPeer4,
 } from './modules/dids/methods/peer/peerDidNumAlgo4'
 export { DidRecordMetadataKeys } from './modules/dids/repository/didRecordMetadataTypes'
-export * from './modules/dif-presentation-exchange'
 export * from './modules/generic-records'
 /**
  * @deprecated import from `@credo-ts/core/kms` instead

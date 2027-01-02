@@ -7,7 +7,7 @@ import {
   DidCommAutoAcceptCredential,
   DidCommAutoAcceptProof,
   DidCommCredentialV2Protocol,
-  DidCommDifPresentationExchangeProofFormatService,
+  DidCommDcqlProofFormatService,
   DidCommHttpOutboundTransport,
   DidCommJsonLdCredentialFormatService,
   DidCommModule,
@@ -80,7 +80,7 @@ function getDemoModules(
         autoAcceptProofs: DidCommAutoAcceptProof.ContentApproved,
         proofProtocols: [
           new DidCommProofV2Protocol({
-            proofFormats: [new DidCommDifPresentationExchangeProofFormatService()],
+            proofFormats: [new DidCommDcqlProofFormatService()],
           }),
         ],
       },

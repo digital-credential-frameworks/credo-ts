@@ -4,7 +4,7 @@ This is the Credo demo. Walk through the Credo flow yourself together with agent
 
 Alice, a former student of Faber College, connects with the College, is issued a credential about her degree and then is asked by the College for a proof.
 
-The credential is a W3C Verifiable Credential in JSON-LD format (`ldp_vc`) signed with `Ed25519Signature2018`, issued over issue-credential v2. The proof uses DIF Presentation Exchange over present-proof v2. Faber and Alice each use a `did:key`, so the demo runs offline without a ledger.
+The credential is a W3C Verifiable Credential in JSON-LD format (`ldp_vc`) signed with `Ed25519Signature2018`, issued over issue-credential v2. The proof uses a DCQL query over present-proof v2. Faber and Alice each use a `did:key`, so the demo runs offline without a ledger.
 
 ## Features
 
@@ -86,7 +86,7 @@ To offer a credential:
 To request a proof:
 
 - Select 'request proof' in Faber
-- Faber sends a Presentation Exchange request for a degree credential that it issued
+- Faber sends a DCQL request for a degree credential that it issued
 - Go to Alice to accept the incoming proof request. She signs the presentation with her `did:key`
 - Faber verifies the presentation and prints the holder, issuer and claims
 

@@ -4,15 +4,15 @@
  * @example
  * ```
  *
- * type CreateRequestProofFormats = ProofFormatPayload<[IndyProofFormat, PresentationExchangeProofFormat], 'createRequest'>
+ * type CreateRequestProofFormats = ProofFormatPayload<[IndyProofFormat, DidCommDcqlProofFormat], 'createRequest'>
  *
  * // equal to
  * type CreateRequestProofFormats = {
  *  indy: {
  *   // ... params for indy create request ...
  *  },
- *  presentationExchange: {
- *  // ... params for pex create request ...
+ *  dcql: {
+ *  // ... params for dcql create request ...
  *  }
  * }
  * ```
@@ -30,15 +30,15 @@ export type DidCommProofFormatPayload<
  * @example
  * ```
  *
- * type SelectedCredentialsForRequest = ProofFormatCredentialForRequestPayload<[IndyProofFormat, PresentationExchangeProofFormat], 'selectCredentialsForRequest', 'output'>
+ * type SelectedCredentialsForRequest = ProofFormatCredentialForRequestPayload<[IndyProofFormat, DidCommDcqlProofFormat], 'selectCredentialsForRequest', 'output'>
  *
  * // equal to
  * type SelectedCredentialsForRequest = {
  *  indy: {
  *   // ... return value for indy selected credentials ...
  *  },
- *  presentationExchange: {
- *  // ... return value for presentation exchange selected credentials ...
+ *  dcql: {
+ *  // ... return value for dcql selected credentials ...
  *  }
  * }
  * ```
@@ -52,7 +52,7 @@ export type DidCommProofFormatCredentialForRequestPayload<
 }
 
 export interface DidCommProofFormat {
-  formatKey: string // e.g. 'presentationExchange', cannot be shared between different formats
+  formatKey: string // e.g. 'dcql', cannot be shared between different formats
 
   proofFormats: {
     createProposal: unknown

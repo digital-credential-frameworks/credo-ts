@@ -7,7 +7,6 @@ import {
   DidCommCredentialState,
   DidCommCredentialV2Protocol,
   DidCommDataIntegrityCredentialFormatService,
-  DidCommDifPresentationExchangeProofFormatService,
   DidCommModule,
   type DidCommModuleConfigOptions,
   DidCommProofEventTypes,
@@ -40,7 +39,7 @@ import type {
   RegisterRevocationStatusListReturnStateFinished,
   RegisterSchemaReturnStateFinished,
 } from '../src'
-import { AnonCredsModule, AnonCredsW3cCredentialService } from '../src'
+import { AnonCredsModule } from '../src'
 import type { AnonCredsDidCommOfferCredentialFormat } from '../src/didcomm'
 import {
   AnonCredsDidCommCredentialFormatService,
@@ -85,9 +84,6 @@ export const getAnonCredsModules = ({
   const anonCredsCredentialFormatService = new AnonCredsDidCommCredentialFormatService()
   const anonCredsRevocationNotificationFormatService = new AnonCredsDidCommRevocationNotificationFormatService()
   const anonCredsProofFormatService = new AnonCredsDidCommProofFormatService()
-  const presentationExchangeProofFormatService = new DidCommDifPresentationExchangeProofFormatService({
-    anonCreds: new AnonCredsW3cCredentialService(),
-  })
 
   const modules = {
     didcomm: new DidCommModule({
@@ -108,7 +104,7 @@ export const getAnonCredsModules = ({
         autoAcceptProofs,
         proofProtocols: [
           new DidCommProofV2Protocol({
-            proofFormats: [anonCredsProofFormatService, presentationExchangeProofFormatService],
+            proofFormats: [anonCredsProofFormatService],
           }),
         ],
       },

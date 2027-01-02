@@ -1,4 +1,4 @@
-import type { DcqlQuery, DifPresentationExchangeDefinitionV2 } from '@credo-ts/core'
+import type { DcqlQuery } from '@credo-ts/core'
 
 export const universityDegreeDcqlQuery: DcqlQuery = {
   credentials: [
@@ -12,7 +12,7 @@ export const universityDegreeDcqlQuery: DcqlQuery = {
   ],
 }
 
-export const openBadgePresentationDefinition: DifPresentationExchangeDefinitionV2 = {
+export const openBadgePresentationDefinition = {
   id: 'OpenBadgeCredential',
   input_descriptors: [
     {

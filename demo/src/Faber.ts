@@ -1,4 +1,9 @@
-import { CREDENTIALS_CONTEXT_V1_URL, deepEquality, type KeyDidCreateOptions, utils } from '@credo-ts/core'
+import {
+  CREDENTIALS_CONTEXT_V1_URL,
+  deepEquality,
+  type KeyDidCreateOptions,
+  type W3cJsonPresentation,
+} from '@credo-ts/core'
 import type {
   DidCommConnectionRecord,
   DidCommConnectionStateChangedEvent,
@@ -204,21 +209,17 @@ export class Faber extends BaseAgent {
       protocolVersion: 'v2',
       connectionId: connectionRecord.id,
       proofFormats: {
-        presentationExchange: {
-          presentationDefinition: {
-            id: utils.uuid(),
-            input_descriptors: [
+        dcql: {
+          dcqlQuery: {
+            credentials: [
               {
                 id: 'faber-degree',
-                name: 'Faber College degree',
-                purpose: 'Prove you hold a degree issued by Faber College',
-                schema: [{ uri: 'http://schema.org/' }],
-                constraints: {
-                  fields: [
-                    { path: ['$.issuer'], filter: { type: 'string', const: issuerDid } },
-                    { path: ['$.credentialSubject.hasCredential.name'] },
-                  ],
-                },
+                format: 'ldp_vc',
+                meta: { type_values: [['https://www.w3.org/2018/credentials#VerifiableCredential']] },
+                claims: [
+                  { path: ['issuer'], values: [issuerDid] },
+                  { path: ['credentialSubject', 'hasCredential', 'name'] },
+                ],
               },
             ],
           },
@@ -236,8 +237,10 @@ export class Faber extends BaseAgent {
     }
 
     const { presentation } = await this.agent.didcomm.proofs.getFormatData(proofExchangeRecordId)
-    const verifiablePresentation = presentation?.presentationExchange
-    if (!verifiablePresentation || typeof verifiablePresentation === 'string') return
+    // An ldp_vc query is answered with a JSON-LD presentation
+    const [encodedPresentation] = presentation?.dcql?.vp_token['faber-degree'] ?? []
+    if (!encodedPresentation || typeof encodedPresentation === 'string') return
+    const verifiablePresentation = encodedPresentation as W3cJsonPresentation
 
     console.log(greenText('\nPresentation verified!', true))
     console.log(purpleText(`Holder: ${Color.Reset}${verifiablePresentation.holder}`))

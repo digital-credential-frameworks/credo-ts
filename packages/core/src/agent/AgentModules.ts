@@ -3,7 +3,6 @@ import { CacheModule, type CacheModuleOptions, SingleContextStorageLruCache } fr
 import { DcqlModule } from '../modules/dcql/DcqlModule'
 import { DidsModule } from '../modules/dids'
 import type { DidsModuleConfigOptions } from '../modules/dids/DidsModuleConfig'
-import { DifPresentationExchangeModule } from '../modules/dif-presentation-exchange'
 import { GenericRecordsModule } from '../modules/generic-records'
 import { KeyManagementModule } from '../modules/kms'
 import type { KeyManagementModuleConfigOptions } from '../modules/kms/KeyManagementModuleConfig'
@@ -143,7 +142,6 @@ function getDefaultAgentModules() {
     w3cDataIntegrity: () => new W3cDataIntegrityModule(),
     cache: (options: CacheModuleOptions = { cache: new SingleContextStorageLruCache({ limit: 500 }) }) =>
       new CacheModule(options),
-    pex: () => new DifPresentationExchangeModule(),
     sdJwtVc: (options?: SdJwtVcModuleConfigOptions) => new SdJwtVcModule(options),
     x509: (options?: X509ModuleConfigOptions) => new X509Module(options),
     mdoc: () => new MdocModule(),
