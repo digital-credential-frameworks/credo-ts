@@ -25,6 +25,7 @@ import {
   SignatureSuiteRegistry,
   W3cCredential,
   W3cCredentialRecord,
+  W3cCredentialRepository,
   W3cCredentialService,
   W3cCredentialSubject,
   W3cIssuer,
@@ -36,8 +37,7 @@ import {
 import { Ed25519Signature2018, Ed25519Signature2020 } from '../../vc/linked-data-proofs/signature-suites'
 import { DifPresentationExchangeError } from '../DifPresentationExchangeError'
 import { DifPresentationExchangeService } from '../DifPresentationExchangeService'
-import { type DifPresentationExchangeDefinitionV2, type DifPresentationExchangeSubmission } from '../models'
-import { extractPresentationsWithDescriptorsFromSubmission } from '../utils'
+import type { DifPresentationExchangeDefinitionV2 } from '../models'
 
 const agentContext = getAgentContext({
   registerInstances: [
@@ -60,6 +60,51 @@ const sdJwtVcRecord = new SdJwtVcRecord({
   ],
 })
 const sdJwtVcRepository = agentContext.dependencyManager.resolve(SdJwtVcRepository)
+const w3cCredentialRepository = agentContext.dependencyManager.resolve(W3cCredentialRepository)
+
+// pex selects credentials without verifying them, so the proof is not a real signature
+const degreeCredential = (degreeType: string, proofValue: string) => ({
+  '@context': ['https://www.w3.org/2018/credentials/v1'],
+  type: ['VerifiableCredential'],
+  issuer: 'did:example:issuer',
+  issuanceDate: '2025-01-01T00:00:00Z',
+  credentialSubject: { id: 'did:example:holder', degree: { type: degreeType } },
+  proof: {
+    type: 'Ed25519Signature2018',
+    created: '2025-01-01T00:00:00Z',
+    proofPurpose: 'assertionMethod',
+    verificationMethod: 'did:example:issuer#key-1',
+    jws: proofValue,
+  },
+})
+const phd = degreeCredential('PhDDegree', 'phd-proof')
+const bsc = degreeCredential('BachelorDegree', 'bsc-proof')
+const phdCredentialRecord = W3cCredentialRecord.fromCredential(
+  JsonTransformer.fromJSON(phd, W3cJsonLdVerifiableCredential)
+)
+
+const degreeDefinition: DifPresentationExchangeDefinitionV2 = {
+  id: 'degree-definition',
+  name: 'Degree and licence',
+  purpose: 'To check your qualifications',
+  input_descriptors: [
+    {
+      id: 'licence',
+      group: ['A'],
+      constraints: {
+        fields: [{ path: ['$.credentialSubject.licence.type'], filter: { type: 'string', const: 'DriverLicence' } }],
+      },
+    },
+    {
+      id: 'phd',
+      group: ['B'],
+      constraints: {
+        fields: [{ path: ['$.credentialSubject.degree.type'], filter: { type: 'string', const: 'PhDDegree' } }],
+      },
+    },
+  ],
+}
+
 const pexService = new DifPresentationExchangeService(agentContext.dependencyManager.resolve(W3cCredentialService))
 
 const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
@@ -138,10 +183,11 @@ const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
 describe('DifPresentationExchangeService', () => {
   beforeAll(async () => {
     await sdJwtVcRepository.save(agentContext, sdJwtVcRecord)
+    await w3cCredentialRepository.save(agentContext, phdCredentialRecord)
   })
 
   test('handles request where two credentials are requested but only one available', async () => {
-    const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, presentationDefinition)
+    const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, degreeDefinition)
     expect(credentialsForRequest).toEqual({
       requirements: [
         {
@@ -149,7 +195,7 @@ describe('DifPresentationExchangeService', () => {
           needsCount: 1,
           submissionEntry: [
             {
-              inputDescriptorId: 'bf8669f4-0cf3-4d16-b72b-b47eb702a7cd',
+              inputDescriptorId: 'licence',
               name: undefined,
               purpose: undefined,
               verifiableCredentials: [],
@@ -162,35 +208,13 @@ describe('DifPresentationExchangeService', () => {
           needsCount: 1,
           submissionEntry: [
             {
-              inputDescriptorId: '99fce09b-a0d3-415b-b8a7-3eab8829babc',
+              inputDescriptorId: 'phd',
               name: undefined,
               purpose: undefined,
               verifiableCredentials: [
                 {
-                  credentialRecord: await sdJwtVcRepository.getById(agentContext, sdJwtVcRecord.id),
-                  disclosedPayload: {
-                    address: {},
-                    age_equal_or_over: {},
-                    birthdate: '1964-08-12',
-                    cnf: {
-                      jwk: {
-                        crv: 'P-256',
-                        kty: 'EC',
-                        x: 'HsK_xN_yIU8yijuoAZXlnwEEM4fXYzuMFgyM19JdX1I',
-                        y: 'ADv6zeT9wbh1SFq0mxNG11Fnx-9xWRDW0G_17WREzQI',
-                      },
-                    },
-                    exp: 1733571327,
-                    family_name: 'MUSTERMANN',
-                    given_name: 'ERIKA',
-                    iat: 1732361727,
-                    iss: 'https://demo.pid-issuer.bundesdruckerei.de/c1',
-                    issuing_authority: 'DE',
-                    issuing_country: 'DE',
-                    place_of_birth: {},
-                    vct: 'https://example.bmi.bund.de/credential/pid/1.0',
-                  },
-                  claimFormat: 'dc+sd-jwt',
+                  credentialRecord: await w3cCredentialRepository.getById(agentContext, phdCredentialRecord.id),
+                  claimFormat: 'ldp_vc',
                 },
               ],
             },
@@ -199,14 +223,14 @@ describe('DifPresentationExchangeService', () => {
         },
       ],
       areRequirementsSatisfied: false,
-      name: 'PID and MDL - Rent a Car (vc+sd-jwt)',
-      purpose: 'To secure your car reservations and finalize the transaction, we require the following attributes',
+      name: 'Degree and licence',
+      purpose: 'To check your qualifications',
     })
   })
 
   test('handles request with submission requirements where two credentials are requested but only one available', async () => {
     const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, {
-      ...presentationDefinition,
+      ...degreeDefinition,
       submission_requirements: [
         {
           rule: 'pick',
@@ -226,7 +250,7 @@ describe('DifPresentationExchangeService', () => {
           needsCount: 1,
           submissionEntry: [
             {
-              inputDescriptorId: 'bf8669f4-0cf3-4d16-b72b-b47eb702a7cd',
+              inputDescriptorId: 'licence',
               name: undefined,
               purpose: undefined,
               verifiableCredentials: [],
@@ -239,35 +263,13 @@ describe('DifPresentationExchangeService', () => {
           needsCount: 1,
           submissionEntry: [
             {
-              inputDescriptorId: '99fce09b-a0d3-415b-b8a7-3eab8829babc',
+              inputDescriptorId: 'phd',
               name: undefined,
               purpose: undefined,
               verifiableCredentials: [
                 {
-                  credentialRecord: await sdJwtVcRepository.getById(agentContext, sdJwtVcRecord.id),
-                  disclosedPayload: {
-                    address: {},
-                    age_equal_or_over: {},
-                    birthdate: '1964-08-12',
-                    cnf: {
-                      jwk: {
-                        crv: 'P-256',
-                        kty: 'EC',
-                        x: 'HsK_xN_yIU8yijuoAZXlnwEEM4fXYzuMFgyM19JdX1I',
-                        y: 'ADv6zeT9wbh1SFq0mxNG11Fnx-9xWRDW0G_17WREzQI',
-                      },
-                    },
-                    exp: 1733571327,
-                    family_name: 'MUSTERMANN',
-                    given_name: 'ERIKA',
-                    iat: 1732361727,
-                    iss: 'https://demo.pid-issuer.bundesdruckerei.de/c1',
-                    issuing_authority: 'DE',
-                    issuing_country: 'DE',
-                    place_of_birth: {},
-                    vct: 'https://example.bmi.bund.de/credential/pid/1.0',
-                  },
-                  claimFormat: 'dc+sd-jwt',
+                  credentialRecord: await w3cCredentialRepository.getById(agentContext, phdCredentialRecord.id),
+                  claimFormat: 'ldp_vc',
                 },
               ],
             },
@@ -276,9 +278,20 @@ describe('DifPresentationExchangeService', () => {
         },
       ],
       areRequirementsSatisfied: false,
-      name: 'PID and MDL - Rent a Car (vc+sd-jwt)',
-      purpose: 'To secure your car reservations and finalize the transaction, we require the following attributes',
+      name: 'Degree and licence',
+      purpose: 'To check your qualifications',
     })
+  })
+
+  test('does not offer SD-JWT credentials', async () => {
+    const credentialsForRequest = await pexService.getCredentialsForRequest(agentContext, presentationDefinition)
+
+    expect(credentialsForRequest.areRequirementsSatisfied).toBe(false)
+    expect(
+      credentialsForRequest.requirements.flatMap((requirement) =>
+        requirement.submissionEntry.flatMap((entry) => entry.verifiableCredentials)
+      )
+    ).toEqual([])
   })
 
   test('selects the anoncreds W3C credential only for LDP presentations', () => {
@@ -488,50 +501,23 @@ describe('DifPresentationExchangeService', () => {
     expect(getProofTypeForLdpVc).toThrow("No signature suite supports the verification method type 'Multikey'")
   })
 
-  describe('ldp_vp and jwt_vp with an external submission', () => {
+  test('evaluates the credential that the submission in the presentation points at', () => {
     const definition: DifPresentationExchangeDefinitionV2 = {
       id: 'degree-definition',
-      input_descriptors: [
-        {
-          id: 'phd',
-          constraints: {
-            fields: [
-              {
-                // pex evaluates a jwt_vc on its JWT payload
-                path: ['$.credentialSubject.degree.type', '$.vc.credentialSubject.degree.type'],
-                filter: { type: 'string', const: 'PhDDegree' },
-              },
-            ],
-          },
-        },
-      ],
+      input_descriptors: [degreeDefinition.input_descriptors[1]],
     }
-
-    // Proofs differ per credential, because pex matches an extracted credential to the presentation by its proof
-    const degreeCredential = (degreeType: string, name: string, proofValue: string) => ({
-      '@context': ['https://www.w3.org/2018/credentials/v1'],
-      type: ['VerifiableCredential'],
-      issuer: 'did:example:issuer',
-      issuanceDate: '2025-01-01T00:00:00Z',
-      credentialSubject: { id: 'did:example:holder', name, degree: { type: degreeType } },
-      proof: {
-        type: 'Ed25519Signature2018',
-        created: '2025-01-01T00:00:00Z',
-        proofPurpose: 'assertionMethod',
-        verificationMethod: 'did:example:issuer#key-1',
-        jws: proofValue,
-      },
-    })
-    const phd = degreeCredential('PhDDegree', 'Alice', 'phd-proof')
-    const bsc = degreeCredential('BachelorDegree', 'Alice', 'bsc-proof')
-
-    const presentation = (verifiableCredential: unknown[], extra: Record<string, unknown> = {}) =>
+    const presentation = (verifiableCredential: unknown[]) =>
       JsonTransformer.fromJSON(
         {
           '@context': ['https://www.w3.org/2018/credentials/v1'],
           type: ['VerifiablePresentation'],
           holder: 'did:example:holder',
           verifiableCredential,
+          presentation_submission: {
+            id: 'submission',
+            definition_id: definition.id,
+            descriptor_map: [{ id: 'phd', format: 'ldp_vc', path: '$.verifiableCredential[1]' }],
+          },
           proof: {
             type: 'Ed25519Signature2018',
             created: '2025-01-01T00:00:00Z',
@@ -540,55 +526,34 @@ describe('DifPresentationExchangeService', () => {
             challenge: 'challenge',
             jws: 'vp-proof',
           },
-          ...extra,
         },
         W3cJsonLdVerifiablePresentation
       )
 
-    const submission = (
-      descriptor: Pick<DifPresentationExchangeSubmission['descriptor_map'][number], 'path' | 'path_nested' | 'format'>
-    ): DifPresentationExchangeSubmission => ({
-      id: 'submission',
-      definition_id: definition.id,
-      descriptor_map: [{ id: 'phd', ...descriptor }],
-    })
-    const nestedAt = (path: string) =>
-      submission({ format: 'ldp_vp', path: '$', path_nested: { id: 'phd', format: 'ldp_vc', path } })
+    expect(() => pexService.validatePresentation(definition, presentation([phd, bsc]))).toThrow(
+      DifPresentationExchangeError
+    )
+    expect(() => pexService.validatePresentation(definition, presentation([bsc, phd]))).not.toThrow()
+  })
 
-    test.each([
-      ['in path_nested', nestedAt('$.fakeCred')],
-      ['in path', submission({ format: 'dc+sd-jwt', path: '$.fakeCred' })],
-    ])('rejects a credential outside verifiableCredential %s', (_, presentationSubmission) => {
-      const fakeCred = degreeCredential('PhDDegree', 'Mallory', 'fake-proof')
-      const { proof: _proof, ...fakeCredWithoutProof } = fakeCred
-
-      for (const fake of [fakeCred, fakeCredWithoutProof, { ...fakeCred, proof: phd.proof }]) {
-        const vp = presentation([phd], { fakeCred: fake })
-        expect(() => extractPresentationsWithDescriptorsFromSubmission(vp, presentationSubmission, definition)).toThrow(
-          'Unable to extract'
-        )
-      }
-    })
-
-    test('evaluates the credential that path_nested points at', () => {
-      expect(() =>
-        pexService.validatePresentation(definition, presentation([phd, bsc]), nestedAt('$.verifiableCredential[1]'))
-      ).toThrow(DifPresentationExchangeError)
-
-      const vp = presentation([bsc, phd])
-      const presentationSubmission = nestedAt('$.verifiableCredential[1]')
-      pexService.validatePresentation(definition, vp, presentationSubmission)
-      const [descriptor] = extractPresentationsWithDescriptorsFromSubmission(vp, presentationSubmission, definition)
-      expect(descriptor.credential).toBe((vp.verifiableCredential as unknown[])[1])
-    })
-
-    // Not signed, because pex and the extraction don't verify signatures
+  test('evaluates the jwt_vp credential that the submission in the vp claim points at', () => {
+    const definition: DifPresentationExchangeDefinitionV2 = {
+      id: 'degree-definition',
+      input_descriptors: [
+        {
+          id: 'phd',
+          constraints: {
+            fields: [{ path: ['$.vc.credentialSubject.degree.type'], filter: { type: 'string', const: 'PhDDegree' } }],
+          },
+        },
+      ],
+    }
+    // Not signed, because pex doesn't verify signatures
     const jwt = (payload: Record<string, unknown>) =>
       `${JsonEncoder.toBase64Url({ alg: 'EdDSA', typ: 'JWT' })}.${JsonEncoder.toBase64Url(payload)}.c2lnbmF0dXJl`
     const jwtCredential = ({ proof: _proof, ...vc }: typeof phd) =>
       jwt({ iss: vc.issuer, sub: vc.credentialSubject.id, nbf: Date.parse(vc.issuanceDate) / 1000, vc })
-
-    const jwtPresentation = (verifiableCredential: Array<typeof phd>, extra: Record<string, unknown> = {}) =>
+    const presentation = (verifiableCredential: Array<typeof phd>) =>
       W3cJwtVerifiablePresentation.fromSerializedJwt(
         jwt({
           iss: 'did:example:holder',
@@ -597,39 +562,42 @@ describe('DifPresentationExchangeService', () => {
             '@context': ['https://www.w3.org/2018/credentials/v1'],
             type: ['VerifiablePresentation'],
             verifiableCredential: verifiableCredential.map(jwtCredential),
+            presentation_submission: {
+              id: 'submission',
+              definition_id: definition.id,
+              descriptor_map: [{ id: 'phd', format: 'jwt_vc', path: '$.verifiableCredential[1]' }],
+            },
           },
-          ...extra,
         })
       )
 
-    const jwtNestedAt = (path: string) =>
-      submission({ format: 'jwt_vp', path: '$', path_nested: { id: 'phd', format: 'jwt_vc', path } })
+    expect(() => pexService.validatePresentation(definition, presentation([phd, bsc]))).toThrow(
+      DifPresentationExchangeError
+    )
+    expect(() => pexService.validatePresentation(definition, presentation([bsc, phd]))).not.toThrow()
+  })
 
-    test.each([
-      ['in path_nested', jwtNestedAt('$.vp.jwt.payload.additionalClaims.fakeCred')],
-      ['in path', submission({ format: 'dc+sd-jwt', path: '$.jwt.payload.additionalClaims.fakeCred' })],
-    ])('rejects a jwt_vp credential outside verifiableCredential %s', (_, presentationSubmission) => {
-      const vp = jwtPresentation([phd], { fakeCred: degreeCredential('PhDDegree', 'Mallory', 'fake-proof') })
-      expect(() => extractPresentationsWithDescriptorsFromSubmission(vp, presentationSubmission, definition)).toThrow(
-        'Unable to extract'
+  test('throws before signing when the credentials need several presentations', async () => {
+    const otherSubjectCredentialRecord = W3cCredentialRecord.fromCredential(
+      JsonTransformer.fromJSON(
+        { ...phd, credentialSubject: { ...phd.credentialSubject, id: 'did:example:other-holder' } },
+        W3cJsonLdVerifiableCredential
       )
-    })
+    )
+    const signPresentation = vi.spyOn(W3cCredentialService.prototype, 'signPresentation')
 
-    test('evaluates the jwt_vp credential that path_nested points at', () => {
-      expect(() =>
-        pexService.validatePresentation(
-          definition,
-          jwtPresentation([phd, bsc]),
-          jwtNestedAt('$.vp.verifiableCredential[1]')
-        )
-      ).toThrow(DifPresentationExchangeError)
-
-      const vp = jwtPresentation([bsc, phd])
-      const presentationSubmission = jwtNestedAt('$.vp.verifiableCredential[1]')
-      pexService.validatePresentation(definition, vp, presentationSubmission)
-      const [descriptor] = extractPresentationsWithDescriptorsFromSubmission(vp, presentationSubmission, definition)
-      expect(descriptor.credential).toBe((vp.verifiableCredential as unknown[])[1])
-    })
+    await expect(
+      pexService.createPresentation(agentContext, {
+        presentationDefinition: degreeDefinition,
+        credentialsForInputDescriptor: {
+          licence: [{ claimFormat: ClaimFormat.LdpVc, credentialRecord: otherSubjectCredentialRecord }],
+          phd: [{ claimFormat: ClaimFormat.LdpVc, credentialRecord: phdCredentialRecord }],
+        },
+        challenge: 'challenge',
+      })
+    ).rejects.toThrow('Invalid amount of verifiable presentations. Only one is allowed.')
+    expect(signPresentation).not.toHaveBeenCalled()
+    signPresentation.mockRestore()
   })
 
   describe('createPresentation for ldp_vc with an Ed25519VerificationKey2020 holder method', () => {
@@ -645,6 +613,7 @@ describe('DifPresentationExchangeService', () => {
     const challenge = 'challenge-123'
     const domain = 'verifier.example.com'
     let credentialRecord: W3cCredentialRecord
+    let jwtCredentialRecord: W3cCredentialRecord
 
     beforeAll(async () => {
       await agent.initialize()
@@ -681,6 +650,20 @@ describe('DifPresentationExchangeService', () => {
         verificationMethod: `${issuerDid}#${DidKey.fromDid(issuerDid).publicJwk.fingerprint}`,
       })
       credentialRecord = W3cCredentialRecord.fromCredential(credential)
+
+      const jwtCredential = await agent.w3cCredentials.signCredential({
+        format: ClaimFormat.JwtVc,
+        alg: 'EdDSA',
+        credential: new W3cCredential({
+          context: ['https://www.w3.org/2018/credentials/v1'],
+          type: ['VerifiableCredential'],
+          issuer: new W3cIssuer({ id: issuerDid }),
+          credentialSubject: new W3cCredentialSubject({ id: holderDid, claims: { degree: { type: 'PhDDegree' } } }),
+          issuanceDate: w3cDate(Date.now()),
+        }),
+        verificationMethod: `${issuerDid}#${DidKey.fromDid(issuerDid).publicJwk.fingerprint}`,
+      })
+      jwtCredentialRecord = W3cCredentialRecord.fromCredential(jwtCredential)
     })
 
     afterAll(async () => {
@@ -713,11 +696,46 @@ describe('DifPresentationExchangeService', () => {
       ],
       ['with proof_type 2020 in the input descriptor', { inputDescriptor: ['Ed25519Signature2020'] }],
     ])('signs with Ed25519Signature2020 %s', async (_, proofTypes) => {
-      const { verifiablePresentations } = await createPresentation(proofTypes)
-      const presentation = verifiablePresentations[0] as W3cJsonLdVerifiablePresentation
+      const { verifiablePresentation } = await createPresentation(proofTypes)
+      const presentation = verifiablePresentation as W3cJsonLdVerifiablePresentation
 
       expect(presentation.proof).toMatchObject({ type: 'Ed25519Signature2020', verificationMethod: holderKid })
       const verification = await agent.w3cCredentials.verifyPresentation({ presentation, challenge, domain })
+      expect(verification.isValid).toBe(true)
+    })
+
+    test('creates a jwt_vp that validatePresentation accepts', async () => {
+      const service = agent.dependencyManager.resolve(DifPresentationExchangeService)
+      const presentationDefinition: DifPresentationExchangeDefinitionV2 = {
+        id: 'jwt-definition',
+        input_descriptors: [
+          {
+            id: 'phd',
+            constraints: {
+              fields: [
+                { path: ['$.vc.credentialSubject.degree.type'], filter: { type: 'string', const: 'PhDDegree' } },
+              ],
+            },
+          },
+        ],
+      }
+
+      const { verifiablePresentation } = await service.createPresentation(agent.context, {
+        presentationDefinition,
+        credentialsForInputDescriptor: {
+          phd: [{ claimFormat: ClaimFormat.JwtVc, credentialRecord: jwtCredentialRecord }],
+        },
+        challenge,
+        domain,
+      })
+
+      expect(verifiablePresentation).toBeInstanceOf(W3cJwtVerifiablePresentation)
+      expect(() => service.validatePresentation(presentationDefinition, verifiablePresentation)).not.toThrow()
+      const verification = await agent.w3cCredentials.verifyPresentation({
+        presentation: verifiablePresentation as W3cJwtVerifiablePresentation,
+        challenge,
+        domain,
+      })
       expect(verification.isValid).toBe(true)
     })
 

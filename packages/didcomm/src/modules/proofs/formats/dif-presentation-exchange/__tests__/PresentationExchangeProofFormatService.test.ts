@@ -1,4 +1,3 @@
-import { PresentationSubmissionLocation } from '@animo-id/pex'
 import { Agent } from '../../../../../../../core/src/agent/Agent'
 import type { DifPresentationExchangeDefinitionV1 } from '../../../../../../../core/src/index'
 import {
@@ -84,9 +83,7 @@ const verifiablePresentation = new W3cJsonLdVerifiablePresentation({
 vi.spyOn(W3cCredentialRepository.prototype, 'findByQuery').mockResolvedValue([mockCredentialRecord])
 vi.spyOn(DifPresentationExchangeService.prototype, 'createPresentation').mockResolvedValue({
   presentationSubmission,
-  verifiablePresentations: [verifiablePresentation],
-  presentationSubmissionLocation: PresentationSubmissionLocation.PRESENTATION,
-  encodedVerifiablePresentations: [verifiablePresentation.toJSON()],
+  verifiablePresentation,
 })
 
 describe('Presentation Exchange ProofFormatService', () => {
