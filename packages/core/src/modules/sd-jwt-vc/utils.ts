@@ -3,16 +3,27 @@ import { AgentContext } from '../../agent'
 import type { HashName } from '../../crypto'
 import { CredoError } from '../../error'
 import { TypedArrayEncoder } from '../../utils'
-import { type DidPurpose, DidsApi, getPublicJwkFromVerificationMethod, parseDid } from '../dids'
+import {
+  type DidPurpose,
+  type DidResolutionOptions,
+  DidsApi,
+  getPublicJwkFromVerificationMethod,
+  isDidX509,
+  parseDid,
+} from '../dids'
 import { isKnownJwaSignatureAlgorithm, type Jwk, KeyManagementApi, PublicJwk } from '../kms'
 import type { EncodedX509Certificate } from '../x509/X509ServiceOptions'
 import { SdJwtVcError } from './SdJwtVcError'
 import type { SdJwtVcHolderBinding, SdJwtVcIssuer } from './SdJwtVcOptions'
 
-export async function resolveSigningPublicJwkFromDidUrl(agentContext: AgentContext, didUrl: string) {
+export async function resolveSigningPublicJwkFromDidUrl(
+  agentContext: AgentContext,
+  didUrl: string,
+  resolutionOptions?: DidResolutionOptions
+) {
   const dids = agentContext.dependencyManager.resolve(DidsApi)
 
-  const { publicJwk } = await dids.resolveVerificationMethodFromCreatedDidRecord(didUrl)
+  const { publicJwk } = await dids.resolveVerificationMethodFromCreatedDidRecord(didUrl, undefined, resolutionOptions)
   return publicJwk
 }
 
@@ -206,6 +217,20 @@ export function parseHolderBindingFromCredential(payload?: Record<string, unknow
   throw new CredoError("Unsupported credential holder binding. Only 'did' and 'jwk' are supported at the moment.")
 }
 
+function parseX5cHeader(header: Record<string, unknown>) {
+  if (!Array.isArray(header.x5c)) {
+    throw new SdJwtVcError('Invalid x5c header in credential. Not an array.')
+  }
+  if (header.x5c.length === 0) {
+    throw new SdJwtVcError('Invalid x5c header in credential. Empty array.')
+  }
+  if (header.x5c.some((x5c) => typeof x5c !== 'string')) {
+    throw new SdJwtVcError('Invalid x5c header in credential. Not an array of strings.')
+  }
+
+  return header.x5c as EncodedX509Certificate[]
+}
+
 export function parseIssuerFromCredential(
   header?: Record<string, unknown>,
   payload?: Record<string, unknown>
@@ -213,20 +238,31 @@ export function parseIssuerFromCredential(
   if (!payload || !header) throw new SdJwtVcError('SD-JWT is missing payload')
   const iss = payload.iss as string | undefined
 
-  if (header?.x5c) {
-    if (!Array.isArray(header.x5c)) {
-      throw new SdJwtVcError('Invalid x5c header in credential. Not an array.')
+  // A did:x509 issuer is bound to the did in `iss`, the `x5c` header is only the evidence to resolve that did.
+  // It must therefore never be handled as a plain x5c issuer, which would ignore `iss`.
+  if (iss && isDidX509(iss)) {
+    if (!header.kid || typeof header.kid !== 'string') {
+      throw new SdJwtVcError(
+        "Credential with a did:x509 issuer does not contain a kid in the header. A kid referencing a key in the did document is required, the 'x5c' header alone is not enough."
+      )
     }
-    if (header.x5c.length === 0) {
-      throw new SdJwtVcError('Invalid x5c header in credential. Empty array.')
-    }
-    if (header.x5c.some((x5c) => typeof x5c !== 'string')) {
-      throw new SdJwtVcError('Invalid x5c header in credential. Not an array of strings.')
+    if (!header.x5c) {
+      throw new SdJwtVcError(
+        "Credential with a did:x509 issuer does not contain an 'x5c' header. The certificate chain is required to resolve the did."
+      )
     }
 
     return {
+      method: 'did',
+      didUrl: getIssuerDidUrl(iss, header.kid),
+      x5c: parseX5cHeader(header),
+    }
+  }
+
+  if (header?.x5c) {
+    return {
       method: 'x5c',
-      x5c: header.x5c,
+      x5c: parseX5cHeader(header),
       issuer: iss,
     }
   }
