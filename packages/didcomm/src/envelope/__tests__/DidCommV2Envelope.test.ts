@@ -1091,6 +1091,111 @@ describe('DidCommV2Envelope', () => {
       expect(plaintextMessage.from).toBe(didState.did)
     })
 
+    const packSignedAndAnoncrypted = async (
+      signed: Awaited<ReturnType<typeof signWithDid>>,
+      recipient: Awaited<ReturnType<typeof createKeyAgreementDid>>
+    ) =>
+      agent.dependencyManager
+        .resolve(DidCommV2EnvelopeService)
+        .packAnoncrypt(agent.context, JsonEncoder.toUint8Array(signed), {
+          recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+        })
+
+    it('returns the signer of an anoncrypted signed message apart from the authenticated sender', async () => {
+      const signer = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const signed = await signWithDid(signer.did, { from: signer.did, to: [recipient.did] })
+      const encrypted = await packSignedAndAnoncrypted(signed, recipient)
+
+      const { authenticatedSenderDid, signerDid, plaintextMessage, senderKey } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      // Anyone holding the signed message can add the anoncrypt layer, so it proves no sender
+      expect(authenticatedSenderDid).toBeUndefined()
+      expect(signerDid).toBe(signer.did)
+      expect(plaintextMessage.from).toBe(signer.did)
+      // Nothing in the envelope names a key of the sender to encrypt a return route reply to
+      expect(senderKey).toBeUndefined()
+    })
+
+    it('names the signer of an anoncrypted signed message in from as unpackSigned does', async () => {
+      const recipient = await createKeyAgreementDid()
+      const { keyId, publicJwk } = await agent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+      const { didState } = await agent.dids.create<PeerDidNumAlgo4CreateOptions>({
+        method: 'peer',
+        didDocument: new DidDocumentBuilder('')
+          .addAuthentication(
+            getEd25519VerificationKey2018({
+              id: '#key-1',
+              publicJwk: Kms.PublicJwk.fromPublicJwk(publicJwk) as Kms.PublicJwk<Kms.Ed25519PublicJwk>,
+              controller: '#id',
+            })
+          )
+          .build(),
+        options: {
+          numAlgo: PeerDidNumAlgo.ShortFormAndLongForm,
+          keys: [{ didDocumentRelativeKeyId: '#key-1', kmsKeyId: keyId }],
+        },
+      })
+      if (!didState.did) throw new Error(`Unable to create did: ${JSON.stringify(didState)}`)
+      // The signer names its did:peer:4 by the short form
+      const shortFormDid = getShortFormDidPeer4(didState.did)
+      const signed = await agent.dependencyManager.resolve(DidCommV2EnvelopeService).signPlaintext(
+        agent.context,
+        {
+          id: utils.uuid(),
+          type: DidCommTrustPingMessage.type.messageTypeUri,
+          from: shortFormDid,
+          to: [recipient.did],
+        },
+        { key: { keyId }, kid: `${shortFormDid}#key-1`, alg: 'EdDSA' }
+      )
+      const encrypted = await packSignedAndAnoncrypted(signed, recipient)
+
+      const envelope = agent.dependencyManager.resolve(DidCommV2Envelope)
+      const { signerDid, plaintextMessage } = await envelope.unpack(agent.context, encrypted)
+      const standalone = await envelope.unpackSigned(agent.context, signed)
+
+      expect(signerDid).toBe(didState.did)
+      expect(plaintextMessage.from).toBe(didState.did)
+      expect(plaintextMessage.from).toBe(standalone.plaintextMessage.from)
+    })
+
+    it('rejects an anoncrypted signed message whose inner to does not name us', async () => {
+      const signer = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const signed = await signWithDid(signer.did, { from: signer.did, to: ['did:example:someone-else'] })
+      const encrypted = await packSignedAndAnoncrypted(signed, recipient)
+
+      await expect(agent.dependencyManager.resolve(DidCommV2Envelope).unpack(agent.context, encrypted)).rejects.toThrow(
+        /signed and encrypted message 'to' does not contain the DID/
+      )
+    })
+
+    it('has no authenticated sender for an anoncrypted message that is not signed', async () => {
+      const sender = await createKeyAgreementDid()
+      const recipient = await createKeyAgreementDid()
+      const envelopeService = agent.dependencyManager.resolve(DidCommV2EnvelopeService)
+      const plaintext = {
+        id: utils.uuid(),
+        type: DidCommTrustPingMessage.type.messageTypeUri,
+        from: sender.did,
+        to: [recipient.did],
+      }
+      const encrypted = await envelopeService.packAnoncrypt(agent.context, plaintext, {
+        recipients: [{ key: recipient.publicJwk, kid: recipient.didUrl }],
+      })
+
+      const { authenticatedSenderDid, signerDid, plaintextMessage } = await agent.dependencyManager
+        .resolve(DidCommV2Envelope)
+        .unpack(agent.context, encrypted)
+
+      expect(authenticatedSenderDid).toBeUndefined()
+      expect(signerDid).toBeUndefined()
+      expect(plaintextMessage.from).toBe(sender.did)
+    })
+
     it.each([
       { case: 'is absent', to: undefined },
       { case: 'names only another DID', to: ['did:example:someone-else'] },

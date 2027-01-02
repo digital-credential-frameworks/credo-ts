@@ -31,6 +31,7 @@ import {
   DidCommProblemReportReason,
   type DidCommRouting,
 } from './models'
+import type { MessageContextParams } from './models/DidCommInboundMessageContext'
 import {
   DidCommConnectionService,
   DidCommConnectionsModuleConfig,
@@ -181,57 +182,86 @@ export class DidCommMessageReceiver {
         )
       }
     } else {
-      // One query finds the connections with the signer however long `to` is, and `to` decides between them
-      const candidates = await this.connectionService.findAllByQuery(agentContext, {
-        $or: [{ theirDid: signerDid }, { previousTheirDids: [signerDid] }],
-      })
-      const to = getRecipientDids(plaintextMessage)
-      const currentPeerOf = candidates.filter((candidate) => candidate.theirDid === signerDid)
-      // A pair of DIDs needs one current DID, so a message between DIDs that both parties rotated away from has none
-      const signedFor = candidates
-        .map((candidate) => {
-          const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
-            (did): did is string => did !== undefined
-          )
-          const toIndex = toRecordFormRecipients(to, ourDids).findIndex((did) => ourDids.includes(did))
-          return { candidate, toIndex }
-        })
-        .filter(({ toIndex }) => toIndex !== -1)
-        // Storage returns connections in no set order, so `to` and then age chooses between them, as findByDids does
-        .sort(
-          (a, b) =>
-            Number(a.candidate.theirDid !== signerDid) - Number(b.candidate.theirDid !== signerDid) ||
-            a.toIndex - b.toIndex ||
-            a.candidate.createdAt.getTime() - b.candidate.createdAt.getTime()
-        )
-        .map(({ candidate }) => candidate)
-      const found = signedFor[0] ?? (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
-
-      // DIDComm v2.1 DID Rotation: messages sent before a rotation that arrive after it MUST be ignored
-      if (found && this.isSupersededTheirDid(found, signerDid)) {
-        this.logger.debug('Ignoring v2 signed message from a superseded peer DID', {
-          connectionId: found.id,
-          senderDid: signerDid,
-        })
-        return
-      }
-
-      // Nothing but `to` ties a signature to a recipient, so a message signed for someone else gets no connection:
-      // https://identity.foundation/didcomm-messaging/spec/v2.1/#didcomm-signed-messages
-      const isSignedForUs = found !== null && signedFor.includes(found)
-      const signerIsPeer = found?.theirDid !== undefined && found.theirDid === signerDid
-      // As for encrypted messages, only a ready connection reaches the handlers
-      connection = found?.isReady && signerIsPeer && isSignedForUs ? found : undefined
-      if (found && !connection) {
-        this.logger.debug('Processing v2 signed message without its connection', {
-          connectionId: found.id,
-          senderDid: signerDid,
-          signerIsPeer,
-          isSignedForUs,
-        })
-      }
+      const found = await this.findSignedMessageConnection(agentContext, signerDid, getRecipientDids(plaintextMessage))
+      if (found.superseded) return
+      connection = found.connection
     }
 
+    await this.dispatchSignedMessage(agentContext, plaintextMessage, signerDid, connection, { receivedAt })
+  }
+
+  /**
+   * The connection a signed message goes with when the transport gives none. Only an existing, ready connection whose
+   * peer is the signer and whose DID `to` names: a signed message opens no connection, because anyone holding a copy
+   * of it can send it again, wrapped in anoncrypt or not. `superseded` is set when the signer is a DID the peer
+   * rotated away from, and the message is then ignored.
+   */
+  private async findSignedMessageConnection(
+    agentContext: AgentContext,
+    signerDid: string,
+    to: string[]
+  ): Promise<{ connection?: DidCommConnectionRecord; superseded: boolean }> {
+    // One query finds the connections with the signer however long `to` is, and `to` decides between them
+    const candidates = await this.connectionService.findAllByQuery(agentContext, {
+      $or: [{ theirDid: signerDid }, { previousTheirDids: [signerDid] }],
+    })
+    const currentPeerOf = candidates.filter((candidate) => candidate.theirDid === signerDid)
+    // A pair of DIDs needs one current DID, so a message between DIDs that both parties rotated away from has none
+    const signedFor = candidates
+      .map((candidate) => {
+        const ourDids = [candidate.did, ...(candidate.theirDid === signerDid ? candidate.previousDids : [])].filter(
+          (did): did is string => did !== undefined
+        )
+        const toIndex = toRecordFormRecipients(to, ourDids).findIndex((did) => ourDids.includes(did))
+        return { candidate, toIndex }
+      })
+      .filter(({ toIndex }) => toIndex !== -1)
+      // Storage returns connections in no set order, so `to` and then age chooses between them, as findByDids does
+      .sort(
+        (a, b) =>
+          Number(a.candidate.theirDid !== signerDid) - Number(b.candidate.theirDid !== signerDid) ||
+          a.toIndex - b.toIndex ||
+          a.candidate.createdAt.getTime() - b.candidate.createdAt.getTime()
+      )
+      .map(({ candidate }) => candidate)
+    const found = signedFor[0] ?? (currentPeerOf.length === 1 ? currentPeerOf[0] : null)
+
+    // DIDComm v2.1 DID Rotation: messages sent before a rotation that arrive after it MUST be ignored
+    if (found && this.isSupersededTheirDid(found, signerDid)) {
+      this.logger.debug('Ignoring v2 signed message from a superseded peer DID', {
+        connectionId: found.id,
+        senderDid: signerDid,
+      })
+      return { superseded: true }
+    }
+
+    // Nothing but `to` ties a signature to a recipient, so a message signed for someone else gets no connection:
+    // https://identity.foundation/didcomm-messaging/spec/v2.1/#didcomm-signed-messages
+    const isSignedForUs = found !== null && signedFor.includes(found)
+    const signerIsPeer = found?.theirDid !== undefined && found.theirDid === signerDid
+    // As for encrypted messages, only a ready connection reaches the handlers
+    const connection = found?.isReady && signerIsPeer && isSignedForUs ? found : undefined
+    if (found && !connection) {
+      this.logger.debug('Processing v2 signed message without its connection', {
+        connectionId: found.id,
+        senderDid: signerDid,
+        signerIsPeer,
+        isSignedForUs,
+      })
+    }
+    return { connection, superseded: false }
+  }
+
+  private async dispatchSignedMessage(
+    agentContext: AgentContext,
+    plaintextMessage: DidCommPlaintextMessage,
+    signerDid: string,
+    connection: DidCommConnectionRecord | undefined,
+    context: Pick<
+      MessageContextParams,
+      'receivedAt' | 'recipientDid' | 'recipientKey' | 'recipientKeyAgreementKey' | 'encryptedMessage'
+    >
+  ) {
     // As for an encrypted message, handlers get our DID in `to` in the form of its stored record
     const ourDids = [connection?.did, ...(connection?.previousDids ?? [])].filter(
       (did): did is string => did !== undefined
@@ -244,10 +274,10 @@ export class DidCommMessageReceiver {
       connection
     )
     const messageContext = new DidCommInboundMessageContext(message, {
+      ...context,
       connection,
       senderDid: signerDid,
       agentContext,
-      receivedAt,
       didcommVersion: 'v2',
     })
     await this.dispatcher.dispatch(messageContext)
@@ -270,6 +300,30 @@ export class DidCommMessageReceiver {
       `Received message with type '${plaintextMessage['@type']}', recipient key ${recipientKey?.fingerprint} and sender key ${senderKey?.fingerprint}`
     )
     this.logger.debug(`Contents of received message with type '${plaintextMessage['@type']}'`, plaintextMessage)
+
+    // anoncrypt(sign(m)) proves no more than sign(m), since anyone holding the signed message can add the anoncrypt
+    // layer, so it gets the rules of a standalone signed message: no first message connection, from_prior or reuse
+    const { signerDid } = decryptedMessage
+    if (signerDid && !authenticatedSenderDid) {
+      // Our DID is the one the kid named, which unpack checked the signed `to` contains
+      if (!recipientDid) {
+        throw new CredoError('DIDComm v2 anoncrypted signed message has no recipient DID from the envelope kid')
+      }
+      const { connection, superseded } = await this.findSignedMessageConnection(agentContext, signerDid, [recipientDid])
+      // The envelope names no key of the sender to encrypt a return route reply to, so the session is not kept
+      if (superseded || isSessionOpeningMessage) await session?.close()
+      if (superseded) return
+
+      const recipient = splitEnvelopeKey(recipientKey)
+      await this.dispatchSignedMessage(agentContext, plaintextMessage, signerDid, connection, {
+        receivedAt,
+        recipientDid,
+        recipientKey: recipient.ed25519Key,
+        recipientKeyAgreementKey: recipient.keyAgreementKey,
+        encryptedMessage,
+      })
+      return
+    }
 
     const { connection, linkedByFromPrior, linkedBySupersededKey } = await this.findConnection(
       agentContext,
